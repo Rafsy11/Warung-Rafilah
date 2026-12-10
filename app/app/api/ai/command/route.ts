@@ -13,6 +13,7 @@ interface AiIntent {
   customer_phone?: string; barcode?: string; unit?: string; category?: string;
   discount_name?: string; discount_type?: string; discount_value_type?: string; discount_value?: number;
   discount_min_purchase?: number; toggle_active?: boolean; settle_amount?: number;
+  filter_old_price?: number; tier_min_qty?: number; tier_price?: number; tier_name?: string;
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -102,6 +103,48 @@ function fallbackIntentClassifier(p: string): AiIntent {
   const reduceMatch = text.match(/(?:kurang|kurangi|potong|rusak|shrinkage)\s+(?:stok\s+)?(.+?)\s+(\d+)/i);
   if (reduceMatch) {
     return { action: 'REDUCE', product_query: reduceMatch[1].trim(), quantity: parseInt(reduceMatch[2], 10) };
+  }
+
+  // Bulk price update pattern (e.g. "seluruh mie yang berharga 3000, sekarang naik ke 3500. jika beli 3 harganya 10000")
+  const bulkMatch = text.match(/(?:seluruh|semua)\s+([^,]+?)(?:\s+yang\s+(?:berharga|harga)\s+(\d+))?[,\s]+(?:sekarang\s+)?(?:naik|turun|ubah|ganti)?\s*(?:ke|jadi|menjadi)\s*(\d+)/i);
+  if (bulkMatch) {
+    const pQuery = bulkMatch[1].trim();
+    const oldPrice = bulkMatch[2] ? parseInt(bulkMatch[2], 10) : undefined;
+    const newPrice = parseInt(bulkMatch[3], 10);
+    
+    // Check if there is also tiered pricing: "jika beli 3 harganya 10000"
+    const tierMatch = text.match(/(?:jika\s+)?(?:beli|ambil|min(?:imum)?)\s*(\d+)\s*(?:harganya|jadi|harga|seharga|total)\s*(\d+)/i);
+    let tQty: number | undefined;
+    let tPrice: number | undefined;
+    if (tierMatch) {
+      tQty = parseInt(tierMatch[1], 10);
+      const totalTier = parseInt(tierMatch[2], 10);
+      tPrice = tQty > 0 ? totalTier / tQty : undefined;
+    }
+
+    return {
+      action: 'BULK_EDIT_PRICE',
+      product_query: pQuery,
+      filter_old_price: oldPrice,
+      new_sell_price: newPrice,
+      tier_min_qty: tQty,
+      tier_price: tPrice,
+      tier_name: tQty ? `Beli ${tQty}` : undefined,
+    };
+  }
+
+  // Standalone tier pricing pattern (e.g. "grosir indomie goreng beli 3 harga 10000")
+  const tierMatch = text.match(/(?:grosir|tier)\s+(.+?)\s+(?:beli|ambil|min)\s*(\d+)\s*(?:harga|harganya|jadi|total)\s*(\d+)/i);
+  if (tierMatch) {
+    const tQty = parseInt(tierMatch[2], 10);
+    const totalTier = parseInt(tierMatch[3], 10);
+    return {
+      action: 'SET_PRICING_TIER',
+      product_query: tierMatch[1].trim(),
+      tier_min_qty: tQty,
+      tier_price: tQty > 0 ? totalTier / tQty : undefined,
+      tier_name: `Beli ${tQty}`
+    };
   }
 
   return {
@@ -249,9 +292,11 @@ Tentukan action yang paling tepat berdasarkan pesan owner. Pilih SATU action:
 6. INQUIRY_CONSIGNMENT — daftar produk konsinyasi
 7. INQUIRY_STOCK_HISTORY — riwayat mutasi stok produk tertentu
 8. ADD_PRODUCT — tambah produk baru (butuh: barcode, nama, satuan, harga jual, harga modal, stok awal)
-9. EDIT_PRODUCT_PRICE — ubah harga jual/modal produk
-10. EDIT_PRODUCT_REORDER — ubah batas reorder/minimum stok produk
-11. DELETE_PRODUCT — hapus/nonaktifkan produk
+9. EDIT_PRODUCT_PRICE — ubah harga jual/modal produk tunggal
+10. BULK_EDIT_PRICE — ubah harga banyak produk sekaligus berdasarkan kata kunci/kategori dan harga lama (misal: "seluruh mie yang berharga 3000 naik ke 3500. jika beli 3 harganya 10000")
+11. SET_PRICING_TIER — atur harga grosir/tier bertingkat (misal: "beli 3 harga 10000" / "grosir isi 12 harga 25000")
+12. EDIT_PRODUCT_REORDER — ubah batas reorder/minimum stok produk
+13. DELETE_PRODUCT — hapus/nonaktifkan produk
 
 === PENJUALAN & KEUANGAN ===
 12. INQUIRY_SALES — ringkasan penjualan hari ini
@@ -306,6 +351,10 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
   "discount_min_purchase": <angka minimum pembelian untuk promo, 0 jika tidak ada>,
   "toggle_active": <true jika mengaktifkan, false jika menonaktifkan, null jika tidak relevan>,
   "settle_amount": <angka nominal pembayaran hutang, 0 jika lunas penuh>,
+  "filter_old_price": <angka patokan harga lama jika diminta (misal 3000 pada "harga 3000 naik ke 3500"), 0 jika tidak ada>,
+  "tier_min_qty": <angka minimum pembelian untuk harga grosir (misal 3 pada "beli 3 harga 10000"), 0 jika tidak ada>,
+  "tier_price": <angka harga satuan atau paket grosir yang disebut user (misal 10000 atau 3333.33), 0 jika tidak ada>,
+  "tier_name": "<nama tier, misal 'Beli 3' atau 'Grosir', kosong jika tidak ada>",
   "direct_response": "<jawaban langsung untuk GREET/HELP/UNKNOWN>"
 }`;
 
@@ -335,9 +384,9 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
         }
 
         if (!rawText && geminiKey) {
-          // Try gemini-2.0-flash first
+          // Try gemini-2.5-flash first
           let gemRes = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${geminiKey}`,
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiKey}`,
             {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
@@ -347,6 +396,21 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
               }),
             }
           );
+
+          if (!gemRes.ok) {
+            // Fallback to gemini-2.0-flash
+            gemRes = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${geminiKey}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  contents: [{ parts: [{ text: systemPrompt }] }],
+                  generationConfig: { responseMimeType: 'application/json', temperature: 0.1 },
+                }),
+              }
+            );
+          }
 
           if (!gemRes.ok) {
             // Fallback to gemini-1.5-flash
@@ -386,7 +450,7 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
         new_sell_price, new_cost_price, new_reorder_threshold, new_credit_limit,
         customer_phone, barcode, unit, category,
         discount_name, discount_type, discount_value_type, discount_value, discount_min_purchase,
-        toggle_active, settle_amount,
+        toggle_active, settle_amount, filter_old_price, tier_min_qty, tier_price, tier_name,
       } = p;
 
       // ── Direct text responses ─────────────────────────────────────────────
@@ -678,6 +742,119 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
         if (new_sell_price && Number(new_sell_price) > 0) changes.push(`Harga Jual: *${idr(Number(prod.sell_price))}* → *${idr(Number(new_sell_price))}*`);
         if (new_cost_price && Number(new_cost_price) > 0) changes.push(`Modal: *${idr(Number(prod.cost_price))}* → *${idr(Number(new_cost_price))}*`);
         return NextResponse.json({ success: true, message: `✅ Harga *${prod.name}* berhasil diperbarui.\n${changes.join('\n')}` });
+      }
+
+      // ── BULK_EDIT_PRICE ───────────────────────────────────────────────────
+      if (action === 'BULK_EDIT_PRICE') {
+        if (!product_query) return NextResponse.json({ success: false, message: 'Sebutkan kategori atau nama produk yang ingin diubah harganya (contoh: "seluruh mie").' });
+        if (!new_sell_price && !new_cost_price) return NextResponse.json({ success: false, message: 'Sebutkan harga baru yang diinginkan.' });
+
+        let whereClause = `is_active = true AND (name ILIKE $1 OR category ILIKE $1)`;
+        const filterVals: any[] = [`%${product_query}%`];
+        if (filter_old_price && Number(filter_old_price) > 0) {
+          filterVals.push(Number(filter_old_price));
+          whereClause += ` AND sell_price = $${filterVals.length}`;
+        }
+
+        const matchRes = await client.query(
+          `SELECT id, name, sell_price, cost_price, unit FROM warung.products WHERE ${whereClause} ORDER BY name ASC`,
+          filterVals
+        );
+
+        if (!matchRes.rows.length) {
+          return NextResponse.json({
+            success: false,
+            message: `Tidak ditemukan produk "${product_query}"${filter_old_price ? ` dengan harga ${idr(Number(filter_old_price))}` : ''}.`
+          });
+        }
+
+        await beginTransaction(client);
+        await client.query(`SELECT set_config('app.price_change_source', 'ai_command', true)`);
+
+        const ids = matchRes.rows.map((p: { id: string }) => p.id);
+        const setClauses: string[] = ['updated_at = now()'];
+        const updateVals: any[] = [];
+
+        if (new_sell_price && Number(new_sell_price) > 0) {
+          updateVals.push(Number(new_sell_price));
+          setClauses.push(`sell_price = $${updateVals.length}`);
+        }
+        if (new_cost_price && Number(new_cost_price) > 0) {
+          updateVals.push(Number(new_cost_price));
+          setClauses.push(`cost_price = $${updateVals.length}`);
+        }
+        updateVals.push(ids);
+        const updateQuery = `UPDATE warung.products SET ${setClauses.join(', ')} WHERE id = ANY($${updateVals.length}) RETURNING id, name, sell_price`;
+        const updated = await client.query(updateQuery, updateVals);
+
+        let tierMsg = '';
+        if (tier_min_qty && Number(tier_min_qty) > 0 && tier_price && Number(tier_price) > 0) {
+          let finalTierPrice = Number(tier_price);
+          // If LLM or user provided bundle total instead of unit price (e.g. 10000 for 3 pcs when single is 3500)
+          if (Number(tier_min_qty) > 1 && new_sell_price && finalTierPrice > Number(new_sell_price)) {
+            finalTierPrice = Math.round((finalTierPrice / Number(tier_min_qty)) * 100) / 100;
+          }
+
+          const tName = tier_name?.trim() || `Beli ${tier_min_qty}`;
+          for (const pid of ids) {
+            await client.query(
+              `INSERT INTO warung.product_pricing_tiers (product_id, min_qty, tier_price, name)
+               VALUES ($1, $2, $3, $4)
+               ON CONFLICT (product_id, min_qty) DO UPDATE SET tier_price = EXCLUDED.tier_price, name = EXCLUDED.name`,
+              [pid, Number(tier_min_qty), finalTierPrice, tName]
+            );
+          }
+          const totalBundle = Math.round(finalTierPrice * Number(tier_min_qty));
+          tierMsg = `\n• Harga Grosir: Beli ≥${tier_min_qty} = *${idr(totalBundle)}* (@${idr(Math.round(finalTierPrice))})`;
+        }
+
+        await client.query('COMMIT');
+
+        const samples = updated.rows.slice(0, 5).map((x: { name: string }) => x.name).join(', ');
+        const extra = updated.rows.length > 5 ? ` dan ${updated.rows.length - 5} lainnya` : '';
+        return NextResponse.json({
+          success: true,
+          message: `✅ Berhasil memperbarui harga *${updated.rows.length} produk* ("${product_query}"${filter_old_price ? ` @${idr(Number(filter_old_price))}` : ''}):\n• Harga Baru: *${idr(Number(new_sell_price))}*${tierMsg}\n\nItem: ${samples}${extra}.`
+        });
+      }
+
+      // ── SET_PRICING_TIER ──────────────────────────────────────────────────
+      if (action === 'SET_PRICING_TIER') {
+        if (!product_query) return NextResponse.json({ success: false, message: 'Sebutkan nama produk untuk harga grosir.' });
+        if (!tier_min_qty || Number(tier_min_qty) <= 0 || !tier_price || Number(tier_price) <= 0) {
+          return NextResponse.json({ success: false, message: 'Sebutkan jumlah minimal dan harganya. Contoh: "grosir Indomie Goreng beli 3 harga 10000"' });
+        }
+
+        const matchRes = await client.query(
+          `SELECT id, name, sell_price, unit FROM warung.products WHERE name ILIKE $1 AND is_active=true`,
+          [`%${product_query}%`]
+        );
+        if (!matchRes.rows.length) return NextResponse.json({ success: false, message: `Produk "${product_query}" tidak ditemukan.` });
+
+        let finalTierPrice = Number(tier_price);
+        const avgSellPrice = matchRes.rows.reduce((sum: number, r: { sell_price: string | number }) => sum + Number(r.sell_price), 0) / matchRes.rows.length;
+        if (Number(tier_min_qty) > 1 && finalTierPrice > avgSellPrice) {
+          finalTierPrice = Math.round((finalTierPrice / Number(tier_min_qty)) * 100) / 100;
+        }
+
+        await beginTransaction(client);
+        const tName = tier_name?.trim() || `Beli ${tier_min_qty}`;
+        for (const p of matchRes.rows) {
+          await client.query(
+            `INSERT INTO warung.product_pricing_tiers (product_id, min_qty, tier_price, name)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (product_id, min_qty) DO UPDATE SET tier_price = EXCLUDED.tier_price, name = EXCLUDED.name`,
+            [p.id, Number(tier_min_qty), finalTierPrice, tName]
+          );
+        }
+        await client.query('COMMIT');
+
+        const totalBundle = Math.round(finalTierPrice * Number(tier_min_qty));
+        const names = matchRes.rows.map((x: { name: string }) => x.name).join(', ');
+        return NextResponse.json({
+          success: true,
+          message: `✅ Harga grosir berhasil diatur untuk *${matchRes.rows.length} produk* (${names}):\n• Aturan: Beli ≥${tier_min_qty} ${matchRes.rows[0].unit} = *${idr(totalBundle)}* (@${idr(Math.round(finalTierPrice))})`
+        });
       }
 
       // ── EDIT_PRODUCT_REORDER ──────────────────────────────────────────────
