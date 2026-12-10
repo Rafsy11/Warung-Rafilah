@@ -157,7 +157,10 @@ export default function PosDashboard() {
           setUserRole(data.role); setUserId(data.id);
           try {
             const savedMode = localStorage.getItem('pos_preferred_mode') as 'warung' | 'agent' | 'admin' | null;
-            if (savedMode && (data.role === 'owner' || savedMode !== 'admin')) {
+            const requestedMode = new URLSearchParams(window.location.search).get('mode');
+            if (requestedMode === 'warung' || requestedMode === 'agent' || (requestedMode === 'admin' && data.role === 'owner')) {
+              setMode(requestedMode);
+            } else if (savedMode && (data.role === 'owner' || savedMode !== 'admin')) {
               setMode(savedMode);
             } else if (data.role === 'owner' && !savedMode) {
               setMode('admin');
@@ -188,12 +191,11 @@ export default function PosDashboard() {
   }, []);
 
   // ── Mode switch ──────────────────────────────────────────────────────────────
-  const handleF1 = useCallback(() => { handleModeChange('warung'); setCart([]); }, [handleModeChange]);
-  const handleF2 = useCallback(() => { handleModeChange('agent');  setCart([]); }, [handleModeChange]);
+  const handleF1 = useCallback(() => { handleModeChange('warung'); }, [handleModeChange]);
+  const handleF2 = useCallback(() => { handleModeChange('agent'); }, [handleModeChange]);
   const handleF3 = useCallback(() => { 
     if (userRole === 'owner') { 
       handleModeChange('admin'); 
-      setCart([]); 
     } else if (mode === 'warung') {
       const discountInput = document.getElementById('input-discount') as HTMLInputElement | null;
       if (discountInput) {

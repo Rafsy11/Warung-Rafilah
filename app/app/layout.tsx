@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import "./pos-workspace.css";
+import { PwaRegistration } from '@/components/pwa/PwaRegistration';
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -12,6 +13,12 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   title: "Warung Rafilah POS",
   description: "Warung Rafilah POS - Hybrid System",
+  applicationName: "Warung POS",
+  manifest: "/manifest.json",
+  icons: {
+    icon: "/logo.png",
+    apple: "/logo.png",
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
@@ -28,7 +35,6 @@ export default function RootLayout({
   return (
     <html lang="id" className="h-full antialiased" suppressHydrationWarning>
       <head>
-        <link rel="manifest" href="/manifest.json" />
         <meta name="theme-color" content="#0f172a" />
         <script
           dangerouslySetInnerHTML={{
@@ -42,16 +48,11 @@ export default function RootLayout({
                 }
               } catch (_) {}
 
-              if ('serviceWorker' in navigator && window.location.protocol !== 'http:') {
-                window.addEventListener('load', () => {
-                  navigator.serviceWorker.register('/sw.js').catch(() => {});
-                });
-              }
             `,
           }}
         />
       </head>
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col"><PwaRegistration>{children}</PwaRegistration></body>
     </html>
   );
 }

@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getJwtSecret } from '@/lib/runtime-env';
 
 const SESSION_COOKIE = process.env.SESSION_COOKIE_NAME || 'pos_session';
-const PUBLIC_PATHS   = ['/login', '/api/auth/login', '/api/health'];
+const PUBLIC_PATHS   = ['/login', '/api/auth/login', '/api/health', '/manifest.json', '/sw.js', '/offline.html', '/offline.js'];
 const JWT_SECRET = getJwtSecret();
 
 async function verifyToken(token: string): Promise<Record<string, unknown> | null> {
@@ -125,6 +125,8 @@ export async function proxy(req: NextRequest) {
     }
     const loginUrl = req.nextUrl.clone();
     loginUrl.pathname = '/login';
+    loginUrl.search = '';
+    loginUrl.searchParams.set('next', pathname + req.nextUrl.search);
     return applySecurityHeaders(NextResponse.redirect(loginUrl));
   }
 
@@ -136,6 +138,9 @@ export async function proxy(req: NextRequest) {
       headers: requestHeaders,
     },
   });
+
+  // Authenticated pages and API data must not be shared by an HTTP cache.
+  response.headers.set('Cache-Control', 'private, no-store');
 
   return applySecurityHeaders(response);
 }

@@ -1,8 +1,9 @@
 "use client";
 
-import type { CashSession, Discount } from '@/types/api';
+import type { CashSession } from '@/types/api';
 import React, { useState } from 'react';
-import { Store, Wallet, Shield, Sparkles, Menu, X, Printer, Calculator, Keyboard, BarChart3, Sun, Moon, LogOut, RefreshCw } from 'lucide-react';
+import { Store, Wallet, Shield, Sparkles, Menu, X, Printer, Calculator, Keyboard, House, Sun, Moon, LogOut, RefreshCw } from 'lucide-react';
+import Link from 'next/link';
 
 interface BottomNavProps {
   mode: 'warung' | 'agent' | 'admin';
@@ -54,6 +55,7 @@ export default function BottomNav({
               </div>
               <button
                 onClick={() => setShowMenu(false)}
+                aria-label="Tutup menu operasional"
                 className="p-1 text-on-surface-variant hover:text-on-surface rounded-lg bg-surface-container-high cursor-pointer"
               >
                 <X size={18} />
@@ -61,6 +63,7 @@ export default function BottomNav({
             </div>
 
             <div className="grid grid-cols-3 gap-2">
+              {userRole === 'owner' && onToggleAi && <button onClick={() => { onToggleAi(); setShowMenu(false); }} className="flex flex-col items-center justify-center p-3 rounded-xl bg-surface-container-low border border-outline-variant text-on-surface"><Sparkles size={20} /><span className="text-xs mt-1">Velo AI</span></button>}
               <button
                 onClick={() => { onReprint?.(); setShowMenu(false); }}
                 disabled={!onReprint}
@@ -137,9 +140,11 @@ export default function BottomNav({
         aria-label="Mobile Navigation"
         className="fixed bottom-0 inset-x-0 h-16 bg-surface-container/95 backdrop-blur-md border-t border-outline-variant flex items-center justify-around z-40 sm:hidden px-2 shadow-lg"
       >
+        <Link href="/mobile" className="flex flex-col items-center justify-center flex-1 min-h-11 text-on-surface-variant"><House size={20} /><span className="text-xs mt-0.5">Beranda</span></Link>
         {/* Mode Kasir / Warung */}
         <button
           onClick={() => onModeChange('warung')}
+          aria-pressed={mode === 'warung'}
           className={`flex flex-col items-center justify-center flex-1 py-1 rounded-xl transition-all cursor-pointer ${
             mode === 'warung'
               ? 'text-primary font-bold bg-primary-container/30'
@@ -153,6 +158,7 @@ export default function BottomNav({
         {/* Mode Agent */}
         <button
           onClick={() => onModeChange('agent')}
+          aria-pressed={mode === 'agent'}
           className={`flex flex-col items-center justify-center flex-1 py-1 rounded-xl transition-all cursor-pointer ${
             mode === 'agent'
               ? 'text-primary font-bold bg-primary-container/30'
@@ -167,6 +173,7 @@ export default function BottomNav({
         {userRole === 'owner' && (
           <button
             onClick={() => onModeChange('admin')}
+            aria-pressed={mode === 'admin'}
             className={`flex flex-col items-center justify-center flex-1 py-1 rounded-xl transition-all cursor-pointer ${
               mode === 'admin'
                 ? 'text-primary font-bold bg-primary-container/30'
@@ -175,17 +182,6 @@ export default function BottomNav({
           >
             <Shield size={20} className={mode === 'admin' ? 'scale-110 transition-transform' : ''} />
             <span className="text-[10px] mt-0.5">Admin</span>
-          </button>
-        )}
-
-        {/* Velo AI (Owner Only) */}
-        {userRole === 'owner' && onToggleAi && (
-          <button
-            onClick={onToggleAi}
-            className="flex flex-col items-center justify-center flex-1 py-1 rounded-xl text-on-surface-variant hover:text-primary transition-all cursor-pointer"
-          >
-            <Sparkles size={20} className="text-secondary animate-pulse" />
-            <span className="text-[10px] mt-0.5">Velo AI</span>
           </button>
         )}
 

@@ -1,4 +1,19 @@
 /* Operate surfaces: one workspace, restrained sections, readable transaction data. */
+.camera-dialog { margin: auto; width: min(100% - 24px, 480px); max-height: calc(100dvh - 24px); padding: 20px; border: 1px solid var(--outline-variant); border-radius: 12px; background: var(--surface-container-lowest); color: var(--on-surface); overflow: auto; }
+.camera-dialog::backdrop { background: #000a; }
+.camera-dialog header { display: flex; align-items: center; justify-content: space-between; }
+.camera-dialog h2 { font-size: 20px; }
+.camera-dialog button { min-height: 44px; padding: 8px 12px; border-radius: 7px; cursor: pointer; }
+.camera-dialog p { margin-block: 12px; color: var(--on-surface-variant); font-size: 14px; }
+.camera-view { min-height: 170px; width: 100%; background: var(--surface-dim); overflow: hidden; border-radius: 8px; }
+.camera-view video { width: 100%; max-height: 48dvh; object-fit: contain; }
+.camera-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.camera-actions button { display: flex; align-items: center; gap: 8px; background: var(--surface-container-high); }
+.camera-actions .camera-primary { background: #245fb7; color: white; }
+.camera-dialog button:disabled { opacity: .6; cursor: wait; }
+.camera-manual { margin-top: 12px; text-decoration: underline; text-underline-offset: 3px; }
+.camera-status [role=alert] { color: var(--error); }
+.camera-status strong { overflow-wrap: anywhere; }
 #pos-header { gap: 20px; box-shadow: none; }
 #brand-title { white-space: nowrap; font-size: 14px; }
 #brand-identity figure { border-radius: 8px; box-shadow: none; }
@@ -10,6 +25,10 @@
 #btn-close-shift { min-height: 36px; white-space: nowrap; }
 #btn-user-dropdown-toggle { border-radius: 8px; min-height: 36px; }
 #pos-footer { border-top: 1px solid var(--outline-variant); background: var(--background); }
+
+/* Keep installed mobile browsers clear of the system gesture area. */
+#pos-main-layout { padding-bottom: env(safe-area-inset-bottom); }
+#mobile-bottom-nav { padding-bottom: env(safe-area-inset-bottom); height: calc(4rem + env(safe-area-inset-bottom)); }
 
 #cart-table-section { border-radius: 10px; box-shadow: none; background: var(--surface-container-lowest); }
 #cart-table-footer { border-top: 0; border-bottom: 1px solid var(--outline-variant); padding: 14px; background: var(--surface-container-lowest); }
@@ -85,6 +104,7 @@
   .pos-payment-group input { min-height: 44px; font-size: 16px; }
   .pos-payment-group button { min-height: 40px; }
   #admin-sidebar-nav { padding: 0 0 8px; gap: 6px; scrollbar-width: thin; }
+  #pos-main-content { padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
   .pos-operational-notice { gap: 8px; font-size: 12px; align-items: flex-start; }
   .pos-operational-notice > svg { margin-top: 6px; }
   .pos-operational-notice > span { padding-top: 6px; }

@@ -4,6 +4,7 @@ import React, { useState, useCallback, useRef, useEffect } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff, ShieldCheck, Loader2, AlertCircle } from 'lucide-react';
+import { clearMobileSnapshot } from '@/lib/mobile-snapshot';
 
 
 export default function LoginPage() {
@@ -20,7 +21,8 @@ export default function LoginPage() {
 
   // Auto-focus username on mount
   useEffect(() => {
-    inputRef.current?.focus();
+    clearMobileSnapshot();
+    if (window.matchMedia('(pointer: fine)').matches) inputRef.current?.focus();
   }, []);
 
   // Real-time countdown timer for rate limit lockout
@@ -70,7 +72,11 @@ export default function LoginPage() {
         }
 
         // Successful login — redirect to POS
-        router.push('/');
+        clearMobileSnapshot();
+        const next = new URLSearchParams(window.location.search).get('next');
+        const target = next && /^\/(?:mobile|pos\/reports)(?:[/?#]|$)/.test(next) ? next
+          : window.matchMedia('(max-width: 639px)').matches ? '/mobile' : '/';
+        router.push(target);
         router.refresh();
       } catch {
         setError('Koneksi bermasalah. Periksa server.');

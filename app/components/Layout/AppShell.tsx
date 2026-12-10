@@ -6,6 +6,8 @@ import { RefreshCw, Printer, BarChart3, Sun, Moon, LogOut, Sparkles, Keyboard, C
 import { useRouter } from 'next/navigation';
 import NetworkStatusModal from '@/components/pos/NetworkStatusModal';
 import BottomNav from '@/components/Layout/BottomNav';
+import Link from 'next/link';
+import { clearMobileSnapshot } from '@/lib/mobile-snapshot';
 
 
 
@@ -67,6 +69,7 @@ export default function AppShell({
     try {
       const res = await fetch('/api/auth/logout', { method: 'POST' });
       if (res.ok) {
+        clearMobileSnapshot();
         router.push('/login');
         router.refresh();
       }
@@ -329,6 +332,7 @@ export default function AppShell({
             
             {showUserDropdown && (
               <div id="user-dropdown-menu" role="menu" className="absolute right-0 mt-2 w-48 bg-surface-container border border-outline-variant rounded-xl shadow-xl py-1.5 z-50 animate-in fade-in-50 slide-in-from-top-2 duration-150">
+                <Link href="/mobile" role="menuitem" className="block px-4 py-3 text-sm hover:bg-surface-container-high">Operasional mobile</Link>
                 <button
                   id="btn-logout"
                   role="menuitem"

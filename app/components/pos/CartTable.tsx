@@ -42,7 +42,7 @@ export default function CartTable({
 
   // Focus input on mount and whenever mode or items count changes
   useEffect(() => {
-    inputRef.current?.focus();
+    if (window.matchMedia('(pointer: fine)').matches) inputRef.current?.focus();
   }, [mode, items.length]);
 
   // Layanan Digital states
@@ -191,7 +191,6 @@ export default function CartTable({
               onKeyDown={handleKeyDown}
               placeholder={mode === 'warung' ? "Scan barcode / cari barang" : "Cari transaksi agen"}
               className="w-full bg-surface-container border border-outline-variant/60 rounded-xl pl-10 pr-24 py-2.5 text-on-surface font-label-md text-label-md focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all placeholder:text-on-surface-variant/40 shadow-inner font-mono font-semibold"
-              autoFocus
               aria-label="Scan atau Cari Barcode Produk"
             />
             <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
