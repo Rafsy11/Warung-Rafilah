@@ -41,3 +41,15 @@ app/test-results/
 .agents/rules/graphify.md
 .agents/workflows/graphify.md
 graphify-out/
+
+# Rust & rust-anything build/runtime artifacts
+app/rust/**/target/
+app/rust/**/.rust-anything/
+app/rust/**/pkg/
+app/rust/**/*.node
+app/rust/**/*.pdb
+app/rust/**/*.so
+app/rust/**/*.dylib
+app/rust/**/*.dll
+app/rust/app-cases/shadow/
+app/rust/**/*.journal.jsonl

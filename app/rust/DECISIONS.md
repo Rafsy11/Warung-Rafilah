@@ -1,0 +1,39 @@
+# Architecture Decision Records — Warung Rafilah POS Rust Migration
+
+Source of truth for the whole-app Rust migration under `app/rust/`. ADRs are numbered sequentially and never renumbered; changed decisions supersede earlier ones with a new ADR.
+
+## ADR-001: Hybrid Backend-to-Rust Architecture with Static SPA Frontend at Cutover
+Status: accepted (2026-12-13)
+Context: `rust-anything analyze app --whole-app` scanned 82 source files (17,402 LOC) and classified 29 React/Tailwind/PWA `.tsx` UI files (~11,500 LOC) plus browser-only helpers (`lib/useDeferredEffect.ts`, `lib/camera-errors.ts`, `lib/mobile-api.ts`, `lib/mobile-snapshot.ts`, `lib/keyboard/useGlobalHotkeys.ts`, `lib/print/bluetooth.ts`, `lib/print/receipt.ts`, `lib/cache/product-cache.ts`) as `keep`. Target production hardware is an Intel N355 / 8 GB DDR5 / Ubuntu 24.04 counter PC currently capping `pos_nextjs` at 300 MB RAM (`NODE_OPTIONS="--max-old-space-size=180"`).
+Decision: Port 100% of the server-side backend (53 API route files / 71 HTTP handlers), middleware (`proxy.ts`), CUPS TCP proxy (`lib/print/proxy.ts`), server utilities (`lib/*.ts`), and operational scripts (`scripts/*.mjs`) to a single compiled Rust binary (`axum` 0.8 + `sqlx` 0.8 + `tokio`). During migration, the Rust Axum front door (`app/rust/app`) owns port `3000` and proxies unported routes and UI pages to the original Next.js server. At cutover (`app lift`), serve the compiled React/Tailwind/PWA frontend directly from Axum via `tower-http::services::ServeDir`, eliminating Node.js from production without rewriting 11,500 LOC of POS UI.
+Consequences: Rules in full Rust ownership of HTTP/auth/financial/print/ops runtime (~20–50 MB steady-state RSS, zero V8 GC pauses). Rules out rewriting React components into Leptos/Dioxus WASM in this migration. Client-side `lib/cache/product-cache.ts` and `lib/print/receipt.ts` remain browser fetch helpers while server-side receipt generation (`app/api/print/route.ts`) and CUPS proxy (`lib/print/proxy.ts`) port to Rust.
+
+## ADR-002: HTTP and Validation Equivalence Bar
+Status: accepted (2026-12-13)
+Context: All POS frontend screens and tests consume `{ error: { code, message } }` JSON envelopes, exact HTTP status codes, and Indonesian error messages (from `lib/validation.ts`, `lib/rbac.ts`, `lib/rate-limiter.ts`, `proxy.ts`, and inline `zod` v4 schemas across 10 files).
+Decision: Preserve exact HTTP status codes, JSON response structures (`{ error: { code, message } }`), security headers (`X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `X-XSS-Protection`, `Permissions-Policy`, `Strict-Transport-Security`, `Cache-Control: private, no-store`), and Indonesian validation/error wording byte-for-byte. Run `app record` and unit `record` with exact error body comparison (`--error-bodies exact`). Any unavoidable low-level `zod` edge-case wording difference must be explicitly approved by the user before being recorded in `known-diffs.jsonl`.
+Consequences: Rules out `--error-bodies status-only` or silent rewording of Indonesian messages. Requires custom Rust validators or `garde` with explicit Indonesian error strings matching `zod` schemas in Wave 0–6.
+
+## ADR-003: Database Driver, Precision, Concurrency Locks, and Password Hashing
+Status: accepted (2026-12-13)
+Context: Production uses PostgreSQL 16 (`warung`, `agent`, `core` schemas) with `NUMERIC(12,2)` monetary columns, `Asia/Jakarta` session timezone, `pg_advisory_xact_lock(824731)` on every financial mutation, `pg_advisory_lock(824730)` in migrations, `pgcrypto` / `bcryptjs` cost-12 PIN hashes (`$2a$`/`$2b$`), and existing SQL migrations in `db/init/` and `app/migrations/`.
+Decision: Use `sqlx` 0.8 (`postgres`, `runtime-tokio`, `rust_decimal`, `chrono`, `uuid`, `json`) with runtime-checked queries, `PgPoolOptions` (`min_connections = 2`, `max_connections = 8`, `idle_timeout = 30s`, `acquire_timeout = 5s`), and an `after_connect` hook setting `SET timezone = 'Asia/Jakarta'` and `SET statement_timeout = 10000`. Represent monetary/NUMERIC columns with `rust_decimal::Decimal` (never `f64` for DB financial math). Preserve `SELECT pg_advisory_xact_lock(824731)` before row locks on all financial mutations (`begin_transaction`). Use the `bcrypt` crate (cost 12) verified against existing `$2a$`/`$2b$` `core.users.pin_hash` rows. Reuse existing SQL files in `db/init/` and `app/migrations/` verbatim via native Rust `migrate`, `assert-schema`, `verify-upgrade`, and `reset-admin-pin` subcommands.
+Consequences: Guarantees zero financial rounding drift and 100% compatibility with existing `pgdata` volumes, rollback to Next.js, and existing admin/cashier PIN hashes.
+
+## ADR-004: Disabled Webhooks, External HTTP Effects, and AI Command Regex Engine
+Status: accepted (2026-12-13)
+Context: `app/api/webhooks/qris/route.ts` is intentionally disabled (`404 "Endpoint Disabled"`). `app/api/customers/[id]/send-debt-alert/route.ts` calls WAHA over HTTP, and `app/api/ai/command/route.ts` (1,051 LOC) runs 21 regexes in its prompt sanitizer and fallback intent classifier plus outbound Gemini/OpenAI-compatible HTTP calls.
+Decision: Keep `POST /api/webhooks/qris` returning exact `404` (`Endpoint Disabled`) in Wave 1. Port `send-debt-alert` and `ai/command` in Wave 6 using `reqwest` (rustls TLS) and `regex` / `fancy-regex` (with explicit ASCII/non-Unicode matching flags matching JS RegExp semantics without `/u`), recording external HTTP calls via `rust-anything app record --effects http` and canned responses (`--effect-response`).
+Consequences: Keeps Wave 1–5 free of external HTTP/LLM nondeterminism while guaranteeing 100% backend coverage (0% fallback rate) by Checkpoint 6.
+
+## ADR-005: Target Build Platforms, Native Windows Toolchain, and Container Packaging
+Status: accepted (2026-12-13)
+Context: Production deploys via `docker-compose.yml` on `x86_64` Ubuntu 24.04 (`pos_nextjs` container slot, network alias `nextjs`, port `3000`, `cups-client` for `lp -o raw`). Local development runs on Windows 11 with Rust `1.100.1` (`x86_64-pc-windows-msvc`), Visual Studio 2022 Community MSVC Build Tools (`vcvars64.bat`, `cl.exe`, `link.exe`), Node `25.9.0`, and Docker Desktop (WSL2).
+Decision: Build and gate napi-rs unit crates natively on Windows using `vcvars64.bat` (`MSVC 14.44`) or `--allocator rusty_alloc` when pure-Rust allocation is preferred. Run isolated PostgreSQL 16 behavioral recording (`pos_test_*`) and production release packaging via Docker targeting `x86_64-unknown-linux-gnu` (`rust:1.100-slim` builder -> `debian:bookworm-slim` runtime + `cups-client` + non-root user), preserving container name `pos_nextjs`, alias `nextjs`, port `3000`, `/api/health` healthcheck, and entrypoint `warung-pos assert-schema && exec warung-pos serve`.
+Consequences: Enables fast local unit porting on Windows while matching the exact Linux runtime and CUPS CLI environment of the production counter PC.
+
+## ADR-006: Wave Checkpoints, Shadow Verification, and Reversible Cutover Policy
+Status: accepted (2026-12-13)
+Context: Warung Rafilah POS handles live cash, QRIS, debt, consignment, and AmarthaFin float ledgers; silent regressions or irreversible cutovers are unacceptable.
+Decision: Execute migration in 7 waves (Wave 0–6). Stop for explicit user review after every wave checkpoint with updated `app/rust/MAP.md`, `app/rust/PORT_MAP.md`, `app/rust/HANDOFF.md`, per-crate `gate` verdicts, `app replay` pass/fallback rate, and `obligations --check` blocker count. Never loosen `gate` verdicts or waive/attest/bind obligations without explicit user approval. Before cutover, verify under `rust-anything app shadow` against real cashier workflows, and deliver an interactive `app/rust/cutover.sh` preserving the original Next.js container image for instant rollback.
+Consequences: Original TypeScript codebase under `app/` remains unmodified as ground-truth reference throughout Waves 0–6 until explicit user-approved cutover.

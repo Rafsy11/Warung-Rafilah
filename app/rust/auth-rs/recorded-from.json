@@ -1,0 +1,66 @@
+{
+  "unit": "lib/auth.ts",
+  "files": 1,
+  "fingerprint": "bd61bf58955e08fb",
+  "file_sha256": {
+    "lib/auth.ts": "240787bb566c17a1054dee9e02cf2cfc44706bca21a9c5ce69537f841767d85d"
+  },
+  "closure": 2,
+  "loosened": {
+    "float_tolerance": null,
+    "ignore_key_order": false,
+    "messages": true,
+    "no_messages": false
+  },
+  "time_zone": {
+    "TZ": null
+  },
+  "locale": {
+    "LC_ALL": null,
+    "LC_CTYPE": null,
+    "LC_MESSAGES": null,
+    "LANG": null
+  },
+  "cases": 261,
+  "cases_hash": "1b6aff987fa50fe7",
+  "coverage": {
+    "lines": 7,
+    "reached": 5,
+    "files": [
+      {
+        "file": "lib/auth.ts",
+        "lines": 7,
+        "reached": 5,
+        "missed": "4-5"
+      }
+    ]
+  },
+  "generated": 261,
+  "dropped": 0,
+  "inapplicable": 0,
+  "explored": [],
+  "sources": true,
+  "ran": [
+    "lib/auth.ts"
+  ],
+  "runtime": {
+    "program": "node",
+    "version": "v25.9.0",
+    "v8": "14.1.146.11-node.25",
+    "icu": "78.2",
+    "unicode": "17.0",
+    "tz": "2026a",
+    "cldr": "48.0",
+    "intl_locale": "en-US"
+  },
+  "invocation": {
+    "args": [
+      "record",
+      "app/rust/auth-rs",
+      "--inputs",
+      "app/rust/auth-rs/inputs.jsonl",
+      "--messages"
+    ],
+    "cwd": "../../.."
+  }
+}

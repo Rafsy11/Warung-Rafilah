@@ -1,0 +1,261 @@
+{"fn":"verifyPin","args":["é","abc"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["{name} has {count} items","ünïcödé"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ΟΣSRC/A/B","ΣΊΣΥΦΟΣsrc/a/b.ts"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["{name} has {count} items","Hello World"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["key_name-1","﻿bom"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["﻿bom","a.b.cabc"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["line1\nline2","İstanbul"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a","ab"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ΣΊΣΥΦΟΣ","emoji 👍🏽 mix"],"ok":false,"post":true}
+{"fn":"verifyPin","args":[":","{name} has {count} items"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["./x/**/*.json",""],"ok":false,"post":true}
+{"fn":"verifyPin","args":[".leading","n"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a😀b😀cstraße",""],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a:b:c","a"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["straße","t"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["line1\nline2","hello"],"ok":false,"post":true}
+{"fn":"verifyPin","args":[" ","  padded  "],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ünïcödé","hello world"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["hello","hello"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["日本語のテキストHello World","abc"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a..b","  padded  "],"ok":false,"post":true}
+{"fn":"verifyPin","args":["key_name-1",":Hello World"],"ok":false,"post":true}
+{"fn":"verifyPin","args":[":","./x/**/*.json"],"ok":false,"post":true}
+{"fn":"verifyPin","args":[".leading","l"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["abc","abc"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["line1\nline2","\nl"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["Hello World","HELLO"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["added  ","é  padded  "],"ok":false,"post":true}
+{"fn":"verifyPin","args":["İstanbul","  padded  "],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a😀b😀c",".leading"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["abc","Hello World"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["😀b😀","a😀b😀c"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ns:key.path","a"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["./x/**/*.json","  padded  a:b:c"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["{name} has {count} items","src/a/b.ts"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["line1\nline2","line1\nline2"],"ok":false,"post":true}
+{"fn":"verifyPin","args":[":",".leading"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["hello world","d"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ΣΊΣΥΦΟΣ","tab\tseparated"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a😀b😀csrc/a/b.ts","t"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["hello","  padded  "],"ok":false,"post":true}
+{"fn":"verifyPin","args":["trailing.hello world","a..b"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a..b",".b"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["straße","abc"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["日本語のテキスト","ab"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["abc","a😀b😀c"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["key_name-1","abc"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["Hello World","İstanbul"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["日本語のテキスト","HELLOns:key.path"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["hello","日本語のテキスト"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["",""],"ok":false,"post":true}
+{"fn":"verifyPin","args":["line1\nline2","HELLO"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["or","hello world"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["trailing.",""],"ok":false,"post":true}
+{"fn":"verifyPin","args":["  padded  ","{name} has {count} itemstab\tseparated"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["abc","aba:b:c"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["日本語のテキスト日本語のテキスト","日本語のテキスト日本語のテキスト"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["HELLO",""],"ok":false,"post":true}
+{"fn":"verifyPin","args":["é","Hello Worldünïcödé"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["éHello World","😀Hello World"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a:b:c","ΣΊΣΥΦΟΣ"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["trailing.  padded  ","tab\tseparated"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["abc","日本語のテキスト"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["emoji 👍🏽 mix","HELLOHELLO"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a.b.c","emoji 👍🏽 mix"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["straße",""],"ok":false,"post":true}
+{"fn":"verifyPin","args":["me-1","key_name-1"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ab","é{name} has {count} items"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["src/a/b.ts","c/a/b.ts"],"ok":false,"post":true}
+{"fn":"verifyPin","args":[":","Hello World"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["é","straße"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["line1\nline2","hello world"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ab","abcünïcödé"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a",":é"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a:b:chello world","ΣΊΣΥΦΟΣ"],"ok":false,"post":true}
+{"fn":"verifyPin","args":[":line1\nline2","Hello World"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ünïcödé","ünïcödéns:key.path"],"ok":false,"post":true}
+{"fn":"verifyPin","args":[".leadingé","src/a/b.ts"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["hello","ns:key.path"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["TE","{name} has {count} items"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["İstanbul","a:b:c"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["tab\tseparateda😀b😀c","./x/**/*.json"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ab","emoji 👍🏽 mix"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["src/a/b.ts","😀"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a:b:c","hello  padded  "],"ok":false,"post":true}
+{"fn":"verifyPin","args":["abc﻿bom","  padded  "],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a😀b😀cemoji 👍🏽 mix","a:b:c"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["trailing.",":"],"ok":false,"post":true}
+{"fn":"verifyPin","args":[":",":"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["line1\nline2","{name} has {count} items"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["日本語のテキストa","abc"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["tab\tseparatedstraße",""],"ok":false,"post":true}
+{"fn":"verifyPin","args":["trailing.","hello"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["﻿bom","a..ba"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a.b.c","Hello Worldkey_name-1"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ns:key.patha:b:c",":"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["trailing.","Hello World"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["hello","HELLOtab\tseparated"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a:b:c","  padded  "],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ount} ","{name} has {count} items"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["line1\nline2","ns:key.path"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ünïcödé","src/a/b.ts"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["hello world","line1\nline2"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["﻿bom","ΣΊΣΥΦΟΣ"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ns:key.patha:b:c","THA"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["é","{name} has {count} items"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["line1\nline2{name} has {count} items","a..b  padded  "],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ns:key.path","emoji 👍🏽 mix"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ns:key.path",":a.b.c"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["  padded  ",".leading"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["asrc/a/b.ts","key_name-1"],"ok":false,"post":true}
+{"fn":"verifyPin","args":[":","a😀b😀c"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ns:key.path","é"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a.b.c","B.C"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a😀b😀c","Hello World{name} has {count} items"],"ok":false,"post":true}
+{"fn":"verifyPin","args":[".leadinga😀b😀c","😀"],"ok":false,"post":true}
+{"fn":"verifyPin","args":[" World.","Hello World./x/**/*.json"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["straße{name} has {count} items","a.b.c"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["語のテキ","ΣΊΣΥΦΟΣ日本語のテキスト"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ΣΊΣΥΦΟΣ","HELLO"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["é","́"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a","a"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a:b:c","./x/**/*.jsontab\tseparated"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a:b:c",":b"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ab日本語のテキスト",".leadingİstanbul"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["./x/**/*.json","*.jso"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["line1\nline2","日本語のテキスト"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["😀","😀"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["abhello","tab\tseparated"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["İstanbul","anbul"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["{name} has {count} items","./x/**/*.json"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["İstanbul","emoji 👍🏽 mix"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a😀b😀c","😀"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["hello","ab"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["./x/**/*.json",".leading"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a😀b😀c","﻿bom"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ΣΊΣΥΦΟΣ日本語のテキスト","ns:key.path"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["İstanbul","a..b"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a..b","Hello World"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["hello worldHELLO","key_name-1"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ΣΊΣΥΦΟΣ","Σ"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["key_name-1","ΣΊΣΥΦΟΣ"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["straße","key_name-1"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ab","  padded  "],"ok":false,"post":true}
+{"fn":"verifyPin","args":["İstanbulhello world","é"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["hello","{name} has {count} items"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["straßeemoji 👍🏽 mix","oji 👍🏽"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["{name} has {count} items","emoji 👍🏽 mix"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a..b",""],"ok":false,"post":true}
+{"fn":"verifyPin","args":["İstanbul","a😀b😀c"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["hello worlda","tab\tseparated"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["  padded  ","emoji 👍🏽 mix"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["HELLO","line1\nline2"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["{name} has {count} items","ab.leading"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["Hello World","{name} has {count} items"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["  padded  "," "],"ok":false,"post":true}
+{"fn":"verifyPin","args":["src/a/b.ts","line1\nline2hello"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["src/a/b.ts","日本語のテキスト"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["HELLO",":"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["  padded  ab","emoji 👍🏽 mix"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["日本語のテキストa:b:c",""],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a..b","key_name-1:"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["hello world","a"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ab","ab"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["{name} has {count} items","😀.leading"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ns:key.path","S:KEY.PATH"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["İstanbul","hello world"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ji 👍🏽 mi","aemoji 👍🏽 mix"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["é","É"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["","ünïcödé"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["日本語のテキスト","﻿bom"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["  padded  ","./x/**/*.json"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["HELLOstraße","abc"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["İstanbul","UL"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["HELLOa:b:c","日本語のテキスト😀"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a.b.c","a.b.c"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["hellohello world","line1\nline2"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["trailing.","a.b.cHello World"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["","日本語のテキスト"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["NS:KEY.","ns:key.path"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ΣΊΣΥΦΟΣabc","😀"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["Hello World","a..b"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["emoji 👍🏽 mix","ji"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ab","tab\tseparated"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a😀b😀c","é"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ünïcödé","﻿bomHELLO"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["日本語のテキスト:","aba.b.c"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["abc","HELLO"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ΣΊΣΥΦΟΣ","a:b:c"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["emoji 👍🏽 mix","hello"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["İstanbulemoji 👍🏽 mix","tab\tseparated"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["key_name-1","a:b:c"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a.b.c","key_name-1"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["  padded  ","  padded  line1\nline2"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["straße","a.b.c"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["{name} has {count} items","key_name-1"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["日本語のテキスト","tab\tseparated"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a:b:c",".leading"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["  padded  ","src/a/b.ts"],"ok":false,"post":true}
+{"fn":"verifyPin","args":[".leading","ab"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["héllo wörld","abc"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["👍🏽 thumbs","abc"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["日本語","abc"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["","abc"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["İstanbul","abc"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ılık ırmak","abc"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["👨‍👩‍👧 family","abc"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a b","abc"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["ΣΊΣΥΦΟΣ","abc"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a😀b","abc"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["﻿bom","abc"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a²b x½ y①","abc"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["aⅠb Ⅻ","abc"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["a𐐀b 𝐀bc","abc"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["कि ٣٤","abc"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["é","héllo wörld"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["é","👍🏽 thumbs"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["é","日本語"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["é",""],"ok":false,"post":true}
+{"fn":"verifyPin","args":["é","é"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["é","İstanbul"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["é","ılık ırmak"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["é","👨‍👩‍👧 family"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["é","a b"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["é","ΣΊΣΥΦΟΣ"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["é","a😀b"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["é","﻿bom"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["é","a²b x½ y①"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["é","aⅠb Ⅻ"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["é","a𐐀b 𝐀bc"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["é","कि ٣٤"],"ok":false,"post":true}
+{"fn":"verifyPin","args":["123456","$2b$12$/Zu3X33QAsQJfvnw9cTjzeNUYF84vYr3sfVkd3Si2UfOJQkWXjbri"],"ok":true,"post":true,"from":{"source":"inputs","line":1,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["wrong","$2b$12$/Zu3X33QAsQJfvnw9cTjzeNUYF84vYr3sfVkd3Si2UfOJQkWXjbri"],"ok":false,"post":true,"from":{"source":"inputs","line":2,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["123456","$2a$12$/Zu3X33QAsQJfvnw9cTjzeNUYF84vYr3sfVkd3Si2UfOJQkWXjbri"],"ok":true,"post":true,"from":{"source":"inputs","line":3,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["wrong","$2a$12$/Zu3X33QAsQJfvnw9cTjzeNUYF84vYr3sfVkd3Si2UfOJQkWXjbri"],"ok":false,"post":true,"from":{"source":"inputs","line":4,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["admin1234","$2b$12$pXpWI9kHR/FSA7vADLUZdO9FORKWYhazmsTtSNILVuNBuEeVUNzra"],"ok":true,"post":true,"from":{"source":"inputs","line":5,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","$2b$04$LqiaBgG9OqfdpF2Ckh1dpONdAkRpFMMGr7V48Fc/YMXeWb025rpIC"],"ok":true,"post":true,"from":{"source":"inputs","line":6,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaz","$2b$04$LqiaBgG9OqfdpF2Ckh1dpONdAkRpFMMGr7V48Fc/YMXeWb025rpIC"],"ok":true,"post":true,"from":{"source":"inputs","line":7,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["pin-kopi-😀","$2b$04$NxXszJrlbxBhw7Wd93OtUuElID/sXyHI5YQlBduT1Yrq0Vhj3a.Tm"],"ok":true,"post":true,"from":{"source":"inputs","line":8,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["abc\u0000def","$2b$04$052fDPOlUki4v2XnWQBamuDkn6Otp.lCxt24TRez4ueOAaIB1i96S"],"ok":true,"post":true,"from":{"source":"inputs","line":9,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["abc\u0000xyz","$2b$04$052fDPOlUki4v2XnWQBamuDkn6Otp.lCxt24TRez4ueOAaIB1i96S"],"ok":false,"post":true,"from":{"source":"inputs","line":10,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["123456","not-a-valid-hash"],"ok":false,"post":true,"from":{"source":"inputs","line":11,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["",""],"ok":false,"post":true,"from":{"source":"inputs","line":12,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["123456","$2b$12$short"],"ok":false,"post":true,"from":{"source":"inputs","line":13,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["123456","$2y$04$ImJiTSDwyoi6HZG6kW2mDesaLOBLZc1G.oBlcGVnfYy.2GllqhJwK"],"ok":true,"post":true,"from":{"source":"inputs","line":14,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["123456","$2x$04$ImJiTSDwyoi6HZG6kW2mDesaLOBLZc1G.oBlcGVnfYy.2GllqhJwK"],"error":"Invalid salt revision: x$","error_type":"Error","post":true,"from":{"source":"inputs","line":15,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["123456","$2b$4$$ImJiTSDwyoi6HZG6kW2mDesaLOBLZc1G.oBlcGVnfYy.2GllqhJwK"],"ok":false,"post":true,"from":{"source":"inputs","line":16,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["123456","$2b$+4$ImJiTSDwyoi6HZG6kW2mDesaLOBLZc1G.oBlcGVnfYy.2GllqhJwK"],"ok":false,"post":true,"from":{"source":"inputs","line":17,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["123456","2b$$04$ImJiTSDwyoi6HZG6kW2mDesaLOBLZc1G.oBlcGVnfYy.2GllqhJwK"],"error":"Invalid salt version: 2b","error_type":"Error","post":true,"from":{"source":"inputs","line":18,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["123456","2b$04$$ImJiTSDwyoi6HZG6kW2mDesaLOBLZc1G.oBlcGVnfYy.2GllqhJwK"],"error":"Invalid salt version: 2b","error_type":"Error","post":true,"from":{"source":"inputs","line":19,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["123456","2b$04$ImJiTSDwyoi6HZG6kW2mDesaLOBLZc1G.oBlcGVnfYy.2GllqhJwK$"],"error":"Invalid salt version: 2b","error_type":"Error","post":true,"from":{"source":"inputs","line":20,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["123456","$$2b$4$ImJiTSDwyoi6HZG6kW2mDesaLOBLZc1G.oBlcGVnfYy.2GllqhJwK"],"error":"Invalid salt version: $$","error_type":"Error","post":true,"from":{"source":"inputs","line":21,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["123456","aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],"error":"Invalid salt version: aa","error_type":"Error","post":true,"from":{"source":"inputs","line":22,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["123456","éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"],"error":"Invalid salt version: éé","error_type":"Error","post":true,"from":{"source":"inputs","line":23,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["123456","$2z$04$ImJiTSDwyoi6HZG6kW2mDesaLOBLZc1G.oBlcGVnfYy.2GllqhJwK"],"error":"Invalid salt revision: z$","error_type":"Error","post":true,"from":{"source":"inputs","line":24,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["123456","$2b$03$ImJiTSDwyoi6HZG6kW2mDesaLOBLZc1G.oBlcGVnfYy.2GllqhJwK"],"error":"Illegal number of rounds (4-31): 3","error_type":"Error","post":true,"from":{"source":"inputs","line":25,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["123456","$2b$32$ImJiTSDwyoi6HZG6kW2mDesaLOBLZc1G.oBlcGVnfYy.2GllqhJwK"],"error":"Illegal number of rounds (4-31): 32","error_type":"Error","post":true,"from":{"source":"inputs","line":26,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["123456","$2b$04XImJiTSDwyoi6HZG6kW2mDesaLOBLZc1G.oBlcGVnfYy.2GllqhJwK"],"error":"Missing salt rounds","error_type":"Error","post":true,"from":{"source":"inputs","line":27,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["123456","$2b$04$!!!!!!!!!!!!!!!!!!!!!!saLOBLZc1G.oBlcGVnfYy.2GllqhJwK"],"error":"Illegal salt length: 0 != 16","error_type":"Error","post":true,"from":{"source":"inputs","line":28,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["123456","$2b$ab$ImJiTSDwyoi6HZG6kW2mDesaLOBLZc1G.oBlcGVnfYy.2GllqhJwK"],"ok":false,"post":true,"from":{"source":"inputs","line":29,"file":"app/rust/auth-rs/inputs.jsonl"}}
+{"fn":"verifyPin","args":["123456","$2b$04 ImJiTSDwyoi6HZG6kW2mDesaLOBLZc1G.oBlcGVnfYy.2GllqhJwK"],"ok":false,"post":true,"from":{"source":"inputs","line":30,"file":"app/rust/auth-rs/inputs.jsonl"}}

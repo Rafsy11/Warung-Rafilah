@@ -1,0 +1,45 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "lib/auth.ts",
+  "language": "ts",
+  "kind": "napi",
+  "crate_name": "auth-rs",
+  "exports": [
+    {
+      "name": "verifyPin",
+      "file": "lib/auth.ts",
+      "line": 7,
+      "params": [
+        {
+          "name": "pin",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "hash",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "Promise<boolean>",
+      "is_async": true,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "hashPin",
+      "file": "lib/auth.ts",
+      "line": 3,
+      "reason": "nondeterministic random bcrypt salt; verified via verifyPin round-trip"
+    }
+  ],
+  "messages": true,
+  "end_state": "scaffold"
+}
