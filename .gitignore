@@ -38,3 +38,6 @@ ssl/*.pem
 app/lint-results.json
 app/test-results/
 
+.agents/rules/graphify.md
+.agents/workflows/graphify.md
+graphify-out/
