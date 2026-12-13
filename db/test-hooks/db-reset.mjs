@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -16,6 +17,52 @@ if (!/^pos_test_[a-z0-9_]+$/.test(dbName)) {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '../..');
 const appDir = path.join(repoRoot, 'app');
+
+const JWT_SECRET = (process.env.JWT_SECRET || '').trim() || 'fallback_dev_secret';
+const SESSION_EXP = 4070908800; // 2099-01-01T00:00:00Z
+
+export function signDeterministicToken({ sub, username, full_name, role, jti }) {
+  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+  const payload = Buffer.from(
+    JSON.stringify({ sub, username, full_name, role, jti, exp: SESSION_EXP })
+  ).toString('base64url');
+  const signature = crypto
+    .createHmac('sha256', JWT_SECRET)
+    .update(`${header}.${payload}`)
+    .digest('base64url');
+  return `${header}.${payload}.${signature}`;
+}
+
+export const FIXED_SESSIONS = {
+  owner: {
+    sub: '00000000-0000-4000-8000-000000000001',
+    username: 'admin',
+    full_name: 'Store Owner',
+    role: 'owner',
+    jti: '90000000-0000-4000-8000-000000000001',
+  },
+  ownerLogout: {
+    sub: '00000000-0000-4000-8000-000000000001',
+    username: 'admin',
+    full_name: 'Store Owner',
+    role: 'owner',
+    jti: '90000000-0000-4000-8000-000000000099',
+  },
+  cashier: {
+    sub: '11111111-1111-4111-8111-111111111111',
+    username: 'kasir1',
+    full_name: 'Kasir Test',
+    role: 'cashier',
+    jti: '90000000-0000-4000-8000-000000000002',
+  },
+  agent: {
+    sub: '22222222-2222-4222-8222-222222222222',
+    username: 'agen1',
+    full_name: 'Agen Test',
+    role: 'agent_operator',
+    jti: '90000000-0000-4000-8000-000000000003',
+  },
+};
 
 const client = new pg.Client({
   host: process.env.PGHOST || '127.0.0.1',
@@ -36,9 +83,9 @@ try {
   await client.query(await readFile(path.join(repoRoot, 'db/init/002_local_master_products.sql'), 'utf8'));
   await migrate(client, path.join(appDir, 'migrations'));
 
-  // Deterministic seed fixtures for whole-app HTTP behavioral recording.
+  // Pin deterministic UUID and fast test bcrypt hash for admin + role fixtures.
   await client.query(
-    "UPDATE core.users SET pin_hash = crypt('admin1234', gen_salt('bf', 4)) WHERE username = 'admin'"
+    "UPDATE core.users SET id = '00000000-0000-4000-8000-000000000001', pin_hash = crypt('admin1234', gen_salt('bf', 4)) WHERE username = 'admin'"
   );
   await client.query(`
     INSERT INTO core.users (id, username, pin_hash, full_name, role, is_active)
@@ -47,6 +94,16 @@ try {
       ('22222222-2222-4222-8222-222222222222', 'agen1',  crypt('123456', gen_salt('bf', 4)), 'Agen Test',  'agent_operator', true)
     ON CONFLICT (username) DO NOTHING
   `);
+
+  for (const claims of Object.values(FIXED_SESSIONS)) {
+    const token = signDeterministicToken(claims);
+    const hash = crypto.createHash('sha256').update(token).digest('hex');
+    await client.query(
+      'INSERT INTO core.sessions (token_hash, user_id, expires_at) VALUES ($1, $2, to_timestamp($3)) ON CONFLICT DO NOTHING',
+      [hash, claims.sub, SESSION_EXP]
+    );
+  }
+
   await client.query(`
     INSERT INTO warung.products (id, barcode, name, category, unit, cost_price, sell_price, stock_qty, reorder_threshold)
     VALUES

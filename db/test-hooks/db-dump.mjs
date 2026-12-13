@@ -20,6 +20,8 @@ const client = new pg.Client({
 
 const TABLES = [
   ['core', 'users', 'SELECT username, full_name, role, is_active FROM core.users ORDER BY username'],
+  ['core', 'sessions_count', 'SELECT count(*)::text AS active_sessions FROM core.sessions WHERE expires_at > now()'],
+  ['core', 'audit_logs', 'SELECT action, status, error_message FROM core.audit_logs ORDER BY id'],
   ['warung', 'products', 'SELECT barcode, name, cost_price::text, sell_price::text, stock_qty::text, is_active FROM warung.products ORDER BY barcode'],
   ['warung', 'customers', 'SELECT name, phone, current_debt::text, credit_limit::text, is_active FROM warung.customers ORDER BY name'],
   ['warung', 'discounts', 'SELECT name, discount_type, value_type, discount_value::text, min_purchase_amount::text, is_active FROM warung.discounts ORDER BY name'],
