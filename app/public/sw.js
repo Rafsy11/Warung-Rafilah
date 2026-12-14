@@ -1,7 +1,7 @@
 /* Public offline shell only. Authenticated responses and transactions are never cached. */
-const CACHE_NAME = 'warung-pos-public-v3';
+const CACHE_NAME = 'fahinex-pos-public-v4';
 const OFFLINE_PAGE = '/offline.html';
-const PUBLIC_ASSETS = [OFFLINE_PAGE, '/offline.js', '/manifest.json', '/logo-192.png', '/logo-512.png'];
+const PUBLIC_ASSETS = [OFFLINE_PAGE, '/offline.js', '/manifest.json', '/favicon.svg', '/logo-192.png', '/logo-512.png'];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(
@@ -13,7 +13,7 @@ self.addEventListener('install', event => {
 
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(
-    keys.filter(key => key.startsWith('warung-pos-') && key !== CACHE_NAME).map(key => caches.delete(key))
+    keys.filter(key => (key.startsWith('warung-pos-') || key.startsWith('fahinex-pos-')) && key !== CACHE_NAME).map(key => caches.delete(key))
   )));
 });
 
