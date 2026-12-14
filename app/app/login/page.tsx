@@ -23,7 +23,7 @@ export default function LoginPage() {
   const [error, setError]                   = useState('');
   const [shake, setShake]                   = useState(false);
   const [lockoutSeconds, setLockoutSeconds] = useState(0);
-  const [isDark, setIsDark]                 = useState(false);
+  const [isDark, setIsDark]                 = useState(true);
 
   useEffect(() => {
     clearMobileSnapshot();
@@ -31,13 +31,26 @@ export default function LoginPage() {
       setIsDark(document.documentElement.classList.contains('dark'));
     }, 0);
     if (window.matchMedia('(pointer: fine)').matches) inputRef.current?.focus();
-    return () => clearTimeout(timer);
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === 'theme') {
+        const nextDark = e.newValue !== 'light';
+        setIsDark(nextDark);
+        document.documentElement.classList.toggle('dark', nextDark);
+        document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', nextDark ? 'dark' : 'light');
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('storage', handleStorage);
+    };
   }, []);
 
   const toggleTheme = useCallback(() => {
     const nextDark = !isDark;
     setIsDark(nextDark);
     document.documentElement.classList.toggle('dark', nextDark);
+    document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', nextDark ? 'dark' : 'light');
     try {
       localStorage.setItem('theme', nextDark ? 'dark' : 'light');
     } catch { /* ignore storage restrictions */ }
@@ -118,16 +131,16 @@ export default function LoginPage() {
         {isDark ? <Sun size={18} /> : <Moon size={18} />}
       </button>
 
-      {/* Left Brand Anchor Panel (Desktop >= 1024px) */}
-      <aside className="hidden lg:flex lg:w-[42%] xl:w-[40%] bg-[#044A4D] text-white flex-col justify-between p-12 xl:p-14 shrink-0 border-r border-white/10">
+      {/* Left Brand Anchor Panel (Desktop >= 1024px) — Dominant Obsidian Black */}
+      <aside className="hidden lg:flex lg:w-[42%] xl:w-[40%] bg-[#050507] text-white flex-col justify-between p-12 xl:p-14 shrink-0 border-r border-outline-variant relative">
         <div className="flex flex-col gap-10">
           <FahinexLogo variant="horizontal" tone="reversed" size="lg" />
 
-          <div className="flex flex-col gap-4 max-w-md">
+          <div className="flex flex-col gap-4 max-w-md border-l-2 border-[#008080] pl-5">
             <h1 className="font-heading text-3xl xl:text-4xl font-bold tracking-[-0.02em] leading-[1.18] text-white">
               Operasional UMKM Modern, Cepat &amp; Terukur.
             </h1>
-            <p className="text-sm leading-relaxed text-[#CCFBF1]/90">
+            <p className="text-sm leading-relaxed text-zinc-400">
               Point of Sale kasir, layanan agen digital, kontrol stok multi-satuan, dan asisten operasional terintegrasi dalam satu ruang kerja bersih.
             </p>
           </div>
@@ -136,9 +149,9 @@ export default function LoginPage() {
             {HIGHLIGHTS.map((item) => (
               <li
                 key={item}
-                className="flex items-center gap-3 px-4 py-2.5 rounded-lg bg-white/8 border border-white/10 text-xs font-medium text-[#F4F8F8]"
+                className="flex items-center gap-3 px-4 py-2.5 rounded-lg bg-[#101114] border border-[#262932] text-xs font-medium text-zinc-200"
               >
-                <span className="w-5 h-5 rounded-md bg-[#14B8A6]/20 text-[#5EEAD4] flex items-center justify-center shrink-0">
+                <span className="w-5 h-5 rounded-md bg-[#0D2B2B] text-[#5EEAD4] flex items-center justify-center shrink-0">
                   <Check size={13} strokeWidth={2.5} />
                 </span>
                 <span>{item}</span>
@@ -147,7 +160,7 @@ export default function LoginPage() {
           </ul>
         </div>
 
-        <footer className="text-xs font-mono text-[#9BB5B7]">
+        <footer className="text-xs font-mono text-zinc-500">
           Fahinex POS v2.4.0 · Merchant: Warung Rafilah
         </footer>
       </aside>

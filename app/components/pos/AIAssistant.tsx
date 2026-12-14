@@ -315,8 +315,8 @@ export default function AIAssistant({ userRole, userId, isOpen = false, onClose 
         aria-label="Asisten Operasional Velo"
         className="bg-surface-container-lowest rounded-t-2xl sm:rounded-2xl border border-outline-variant shadow-sm w-full sm:w-88 md:w-96 h-[85dvh] sm:h-[540px] flex flex-col overflow-hidden animate-in slide-in-from-bottom sm:slide-in-from-top-2 fade-in duration-150"
       >
-        {/* Header — Deep Petroleum Teal #044A4D with Reversed Sculpted F Mark */}
-        <header id="ai-assistant-header" className="bg-[#044A4D] text-white px-4 py-3 flex items-center justify-between shrink-0">
+        {/* Header — Obsidian Black in Dark Mode / Deep Petroleum in Light Mode */}
+        <header id="ai-assistant-header" className="bg-[#044A4D] dark:bg-[#050507] dark:border-b dark:border-outline-variant text-white px-4 py-3 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
             <FahinexLogo variant="mark" tone="reversed" size="xs" />
             <div className="flex flex-col">

@@ -30,8 +30,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#FFFFFF" },
-    { media: "(prefers-color-scheme: dark)", color: "#044A4D" },
+    { media: "(prefers-color-scheme: dark)", color: "#070709" },
+    { media: "(prefers-color-scheme: light)", color: "#070709" },
   ],
 };
 
@@ -49,7 +49,7 @@ export const metadata: Metadata = {
   },
   appleWebApp: {
     capable: true,
-    statusBarStyle: "default",
+    statusBarStyle: "black-translucent",
     title: "Fahinex POS",
   },
 };
@@ -62,19 +62,23 @@ export default function RootLayout({
   return (
     <html
       lang="id"
-      className={`h-full antialiased ${plusJakartaSans.variable} ${inter.variable} ${jetbrainsMono.variable}`}
+      className={`dark h-full antialiased ${plusJakartaSans.variable} ${inter.variable} ${jetbrainsMono.variable}`}
       suppressHydrationWarning
     >
       <head>
+        <meta name="color-scheme" content="dark light" />
         <script
           dangerouslySetInnerHTML={{
             __html: `
               try {
                 const savedTheme = localStorage.getItem('theme');
-                if (savedTheme === 'dark') {
-                  document.documentElement.classList.add('dark');
-                } else {
+                const meta = document.querySelector('meta[name="color-scheme"]');
+                if (savedTheme === 'light') {
                   document.documentElement.classList.remove('dark');
+                  if (meta) meta.setAttribute('content', 'light');
+                } else {
+                  document.documentElement.classList.add('dark');
+                  if (meta) meta.setAttribute('content', 'dark');
                 }
               } catch (_) {}
             `,

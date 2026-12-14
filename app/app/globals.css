@@ -51,11 +51,11 @@
   --color-accent-green: var(--accent-green);
 }
 
-/* ── Fahinex Brand Identity v1.0 — Monochromatic Teal System (Light Default) ── */
+/* ── Fahinex Light Mode (available via theme toggle) ── */
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
+  --target-size: 24px;
 
-  /* Surfaces (Pure White 35–40% + Alabaster Mist) */
   --background: #F4F8F8;
   --on-background: #0F172A;
   --surface-container-lowest: #FFFFFF;
@@ -68,14 +68,13 @@
   --surface-bright: #FFFFFF;
   --on-surface: #0F172A;
   --on-surface-variant: #475569;
-  --inverse-surface: #044A4D;
+  --inverse-surface: #070709;
   --inverse-on-surface: #FFFFFF;
 
-  /* Borders & Outlines (Cool Slate Grey muted family) */
   --outline: #64748B;
   --outline-variant: #D4E2E2;
 
-  /* Primary: Fahinex Core Teal #008080 (4.77:1 AA with #FFFFFF) */
+  /* Fahinex Core Teal #008080 (4.77:1 AA with #FFFFFF) */
   --primary: #008080;
   --primary-hover: #044A4D;
   --on-primary: #FFFFFF;
@@ -88,7 +87,6 @@
   --inverse-primary: #14B8A6;
   --surface-tint: #008080;
 
-  /* Secondary: Deep Petroleum Teal #044A4D (10.05:1 AAA with #FFFFFF) */
   --secondary: #044A4D;
   --on-secondary: #FFFFFF;
   --secondary-container: #D6ECEC;
@@ -98,7 +96,6 @@
   --on-secondary-fixed: #044A4D;
   --on-secondary-fixed-variant: #006B6B;
 
-  /* Tertiary / Signal Teal (Digital UI hover, active indicator & charts ONLY) */
   --signal-teal: #14B8A6;
   --petroleum: #044A4D;
   --tertiary: #0F766E;
@@ -110,7 +107,6 @@
   --on-tertiary-fixed: #044A4D;
   --on-tertiary-fixed-variant: #0F766E;
 
-  /* Semantic Status Tokens (WCAG AA on Light Canvas) */
   --success: #0F766E;
   --success-container: #DCFCE7;
   --on-success-container: #065F46;
@@ -122,22 +118,22 @@
   --error-container: #FEE2E2;
   --on-error-container: #991B1B;
 
-  /* POS Mode & Legacy Alias Tokens */
   --warung: #008080;
   --agentmode: #044A4D;
   --accent-amber: #B45309;
   --accent-orange: #C2410C;
   --accent-green: #0F766E;
 
-  /* Flat Elevation System */
-  --shadow-subtle: 0 1px 2px rgba(4, 74, 77, 0.05);
-  --shadow-card: 0 2px 6px rgba(4, 74, 77, 0.06);
+  --shadow-subtle: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --shadow-card: 0 2px 6px rgba(0, 0, 0, 0.08);
+
+  --scrollbar-thumb: #94A3B8;
+  --scrollbar-track: transparent;
 
   --font-family-heading: var(--font-jakarta), 'Plus Jakarta Sans', system-ui, sans-serif;
   --font-family-sans: var(--font-inter), 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-family-mono: var(--font-jetbrains-mono), 'JetBrains Mono', ui-monospace, monospace;
 
-  /* Typographic Scale Tokens */
   --text-label-sm: 12px;
   --text-label-sm--line-height: 16px;
   --text-label-sm--font-weight: 500;
@@ -158,71 +154,94 @@
   --text-display-price--line-height: 36px;
   --text-display-price--letter-spacing: -0.025em;
   --text-display-price--font-weight: 700;
+
+  accent-color: var(--primary);
 }
 
-/* ── Fahinex Deep Petroleum Teal Dark Mode ── */
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+}
+
+/* ── Dominant Obsidian Black Theme (Default) + Fahinex Teal Accents ── */
 .dark {
   color-scheme: dark;
 
-  --background: #06181A;
-  --on-background: #F4F8F8;
-  --surface-container-lowest: #0B2225;
-  --surface-container-low: #0F2C30;
-  --surface-container: #102F33;
-  --surface-container-high: #163C40;
-  --surface-container-highest: #1D494E;
-  --surface-dim: #081D20;
-  --surface-variant: #0F2C30;
-  --surface-bright: #1B464B;
-  --on-surface: #F4F8F8;
-  --on-surface-variant: #9BB5B7;
-  --inverse-surface: #F4F8F8;
-  --inverse-on-surface: #0F172A;
+  --background: #070709;
+  --on-background: #F4F4F5;
+  --surface-container-lowest: #101114;
+  --surface-container-low: #15171C;
+  --surface-container: #121317;
+  --surface-container-high: #1D2027;
+  --surface-container-highest: #262A33;
+  --surface-dim: #0B0C0F;
+  --surface-variant: #15171C;
+  --surface-bright: #2A2E38;
+  --on-surface: #F4F4F5;
+  --on-surface-variant: #A1A1AA;
+  --inverse-surface: #F4F4F5;
+  --inverse-on-surface: #09090B;
 
-  --outline: #5E8386;
-  --outline-variant: #1E4A4E;
+  --outline: #525866;
+  --outline-variant: #262932;
 
-  /* On dark petroleum surfaces, Signal Teal #14B8A6 achieves 6.8:1 AA with #06181A, dark ink #042F31 on fills */
-  --primary: #14B8A6;
-  --primary-hover: #2DD4BF;
-  --on-primary: #042F31;
-  --primary-container: #044A4D;
-  --on-primary-container: #CCFBF1;
+  /* Core Teal #008080 with Pure White text (4.77:1 AA), hover deepens/brightens cleanly */
+  --primary: #008080;
+  --primary-hover: #0D9488;
+  --on-primary: #FFFFFF;
+  --primary-container: #0D2B2B;
+  --on-primary-container: #5EEAD4;
 
-  --secondary: #5EEAD4;
+  /* Signal Teal for icons/links on black surfaces; neutral obsidian for secondary surfaces */
+  --secondary: #14B8A6;
   --on-secondary: #042F31;
-  --secondary-container: #123C40;
-  --on-secondary-container: #CCFBF1;
+  --secondary-container: #1B1E24;
+  --on-secondary-container: #F4F4F5;
 
   --tertiary: #2DD4BF;
   --on-tertiary: #042F31;
-  --tertiary-container: #0D3A3E;
-  --on-tertiary-container: #CCFBF1;
+  --tertiary-container: #0D2B2B;
+  --on-tertiary-container: #99F6E4;
 
   --signal-teal: #14B8A6;
   --petroleum: #044A4D;
 
   --success: #34D399;
-  --success-container: #0A2E25;
+  --success-container: #09261E;
   --on-success-container: #6EE7B7;
   --warning: #FBBF24;
-  --warning-container: #33250B;
+  --warning-container: #2A1F0A;
   --on-warning-container: #FDE68A;
   --error: #F87171;
-  --on-error: #3B0A0A;
-  --error-container: #3B181C;
-  --on-error-container: #FECACA;
+  --on-error: #2B0808;
+  --error-container: #2F1215;
+  --on-error-container: #FCA5A5;
 
-  --warung: #14B8A6;
-  --agentmode: #5EEAD4;
+  --warung: #008080;
+  --agentmode: #14B8A6;
   --accent-amber: #FBBF24;
   --accent-orange: #FB923C;
   --accent-green: #34D399;
+
+  --scrollbar-thumb: #3F4452;
+  --scrollbar-track: #0B0C0F;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
 }
 
 @custom-variant dark (&:is(.dark *));
 
 @layer base {
+  html {
+    scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+  }
   body {
     font-family: var(--font-family-sans);
     background: var(--background);
@@ -234,6 +253,7 @@
     flex-direction: column;
     font-size: 14px;
     line-height: 1.5;
+    overflow-wrap: break-word;
     -webkit-font-smoothing: antialiased;
   }
   h1, h2, h3, h4, h5, h6 {
@@ -242,11 +262,128 @@
     line-height: 1.22;
     letter-spacing: -0.015em;
   }
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+  p, li {
+    text-wrap: pretty;
+  }
+  :where(a, code) {
+    overflow-wrap: anywhere;
+  }
+  img, video {
+    max-inline-size: 100%;
+    block-size: auto;
+  }
   button, input, select, textarea { font: inherit; }
   button { touch-action: manipulation; }
-  input, textarea { caret-color: var(--primary); }
+  :where(button, select, textarea, input:not([type="checkbox"], [type="radio"]), [role="button"]) {
+    min-block-size: var(--target-size);
+  }
+  input, textarea { caret-color: var(--signal-teal); }
   ::selection { background: var(--primary-container); color: var(--on-primary-container); }
-  input::placeholder, textarea::placeholder { color: var(--on-surface-variant); opacity: 0.75; }
+  input::placeholder, textarea::placeholder { color: var(--on-surface-variant); opacity: 0.72; }
+}
+
+/* ── Modern Web Guidance: Native Top-Layer Modal <dialog> ── */
+dialog.app-modal-dialog {
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--outline-variant);
+  border-radius: 16px;
+  background: var(--surface-container-lowest);
+  color: var(--on-surface);
+  max-inline-size: min(calc(100dvw - 1.25rem), 42rem);
+  max-block-size: calc(100dvh - 1.5rem);
+  inline-size: min(calc(100dvw - 1.25rem), var(--modal-max-w, 36rem));
+  overflow: hidden;
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.2s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.app-modal-dialog {
+    transform: translateY(8px) scale(0.97);
+  }
+}
+
+dialog.app-modal-dialog:modal {
+  /* MANDATORY: stop scroll gestures chaining from dialog to underlying page */
+  overscroll-behavior: contain;
+}
+
+dialog.app-modal-dialog[open]:where(:not([data-closing])) {
+  display: flex;
+  flex-direction: column;
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.app-modal-dialog[open]:where(:not([data-closing])) {
+    transform: translateY(0) scale(1);
+  }
+}
+
+@starting-style {
+  dialog.app-modal-dialog[open]:where(:not([data-closing])) {
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    dialog.app-modal-dialog[open]:where(:not([data-closing])) {
+      transform: translateY(8px) scale(0.97);
+    }
+  }
+}
+
+dialog.app-modal-dialog::backdrop {
+  /* MANDATORY: make ::backdrop a non-scrollable scroll container to trap page scroll */
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgba(0, 0, 0, 0);
+  backdrop-filter: blur(0px);
+  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-duration: 0.2s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+dialog.app-modal-dialog[open]:where(:not([data-closing]))::backdrop {
+  background-color: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(3px);
+}
+
+@starting-style {
+  dialog.app-modal-dialog[open]:where(:not([data-closing]))::backdrop {
+    background-color: rgba(0, 0, 0, 0);
+    backdrop-filter: blur(0px);
+  }
+}
+
+@media (max-width: 639px) {
+  dialog.app-modal-dialog {
+    max-inline-size: calc(100dvw - 0.75rem);
+    inline-size: calc(100dvw - 0.75rem);
+    max-block-size: calc(100dvh - 1rem - env(safe-area-inset-bottom, 0px));
+    border-radius: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.app-modal-dialog,
+  dialog.app-modal-dialog::backdrop {
+    transition-duration: 0.08s;
+  }
+}
+
+/* ── Modern Web Guidance: Accessible Container-Query Scrollable Table Region ── */
+.responsive-table-region {
+  overflow: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+  overscroll-behavior: contain;
 }
 
 /* Numerical Data Standardization (Tabular Nums & Slashed Zero) */
@@ -267,7 +404,18 @@ input[type="number"],
   font-feature-settings: "tnum" 1, "zero" 1;
 }
 
-* { scrollbar-width: thin; scrollbar-color: var(--outline-variant) transparent; }
+/* Non-animated scrollbar styling + WebKit fallback */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@supports not (scrollbar-color: auto) {
+  * { scrollbar-width: auto; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 4px; }
+  ::-webkit-scrollbar-track { background: var(--scrollbar-track); }
+}
 
 .scrollbar-hide::-webkit-scrollbar,
 .no-scrollbar::-webkit-scrollbar {
