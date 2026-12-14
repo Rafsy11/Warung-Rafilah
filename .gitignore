@@ -55,3 +55,5 @@ app/rust/app-cases/shadow/
 app/rust/app-cases/http/
 app/rust/app-cases/replay-report.md
 app/rust/**/*.journal.jsonl
+
+.agents/skills/modern-web-guidance
