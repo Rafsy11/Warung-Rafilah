@@ -1,15 +1,13 @@
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import type { CashSession } from '@/types/api';
 import React, { useEffect, useState, useCallback } from 'react';
-import Image from 'next/image';
-import { RefreshCw, Printer, BarChart3, Sun, Moon, LogOut, Sparkles, Keyboard, Calculator } from 'lucide-react';
+import { RefreshCw, Printer, BarChart3, Sun, Moon, LogOut, MessageSquareText, Keyboard, Calculator } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import NetworkStatusModal from '@/components/pos/NetworkStatusModal';
 import BottomNav from '@/components/Layout/BottomNav';
+import FahinexLogo from '@/components/brand/FahinexLogo';
 import Link from 'next/link';
 import { clearMobileSnapshot } from '@/lib/mobile-snapshot';
-
-
 
 type AppShellProps = {
   children: React.ReactNode;
@@ -28,13 +26,13 @@ type AppShellProps = {
   onCancel?: () => void;
 };
 
-export default function AppShell({ 
-  children, 
-  mode, 
-  onModeChange, 
-  userRole, 
-  onReprint, 
-  activeSession, 
+export default function AppShell({
+  children,
+  mode,
+  onModeChange,
+  userRole,
+  onReprint,
+  activeSession,
   onCloseSession,
   isAiOpen = false,
   onToggleAi,
@@ -42,10 +40,10 @@ export default function AppShell({
   onToggleShortcuts,
   isCalculatorOpen = false,
   onToggleCalculator,
-  onCancel
+  onCancel,
 }: AppShellProps) {
   const [time, setTime] = useState<string>('');
-  const [theme, setTheme] = useState<'light' | 'dark'>('dark');
+  const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [showUserDropdown, setShowUserDropdown] = useState(false);
   const [isOnline, setIsOnline] = useState<boolean>(true);
   const [showNetworkModal, setShowNetworkModal] = useState<boolean>(false);
@@ -86,28 +84,22 @@ export default function AppShell({
   }, [showUserDropdown]);
 
   useEffect(() => {
+    const isCurrentlyDark = document.documentElement.classList.contains('dark');
     const savedTheme = localStorage.getItem('theme') as 'light' | 'dark' | null;
-    if (savedTheme) {
-      setTimeout(() => {
-        setTheme(savedTheme);
-        if (savedTheme === 'dark') {
-          document.documentElement.classList.add('dark');
-        } else {
-          document.documentElement.classList.remove('dark');
-        }
-      }, 0);
-    }
+    const resolvedTheme = savedTheme ?? (isCurrentlyDark ? 'dark' : 'light');
+    setTimeout(() => {
+      setTheme(resolvedTheme);
+      document.documentElement.classList.toggle('dark', resolvedTheme === 'dark');
+    }, 0);
   }, []);
 
   const toggleTheme = useCallback(() => {
     const nextTheme = theme === 'dark' ? 'light' : 'dark';
     setTheme(nextTheme);
-    localStorage.setItem('theme', nextTheme);
-    if (nextTheme === 'dark') {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
+    try {
+      localStorage.setItem('theme', nextTheme);
+    } catch { /* ignore storage restrictions */ }
+    document.documentElement.classList.toggle('dark', nextTheme === 'dark');
   }, [theme]);
 
   useEffect(() => {
@@ -118,90 +110,99 @@ export default function AppShell({
       const dateString = now.toLocaleDateString('en-GB', dateOptions);
       setTime(`${timeString} | ${dateString}`);
     };
-    
+
     updateTime();
     const interval = setInterval(updateTime, 1000);
     return () => clearInterval(interval);
   }, []);
 
   return (
-    <div id="pos-main-layout" role="application" className="bg-background text-on-background h-[100dvh] w-[100dvw] overflow-hidden flex flex-col font-body-md select-none">
-
+    <div id="pos-main-layout" role="application" className="bg-background text-on-background h-[100dvh] w-[100dvw] overflow-hidden flex flex-col select-none">
 
       {/* Top Navigation Header */}
       <header id="pos-header" role="banner" className="bg-surface-container flex justify-between items-center w-full px-3 sm:px-5 h-14 sm:h-16 border-b border-outline-variant shrink-0 z-50 transition-colors duration-150">
-        <div className="flex items-center gap-3 sm:gap-6">
-          {/* Brand Identity */}
-          <div id="brand-identity" className="flex items-center gap-2.5 sm:gap-3">
-            <figure className="w-8 h-8 sm:w-10 sm:h-10 min-w-0 min-h-0 bg-surface-container-low border border-outline-variant/60 rounded-xl flex items-center justify-center p-0.5 overflow-hidden shrink-0 shadow-sm">
-              <Image src="/logo.png" alt="Logo Warung Rafilah" width={40} height={40} className="w-full h-full object-cover rounded-[10px]" priority />
-            </figure>
+        <div className="flex items-center gap-3 sm:gap-5 min-w-0">
+          {/* Fahinex Brand Lockup + Merchant Context */}
+          <div id="brand-identity" className="flex items-center gap-2.5 sm:gap-3.5 shrink-0">
+            <FahinexLogo variant="horizontal" tone="auto" size="sm" className="hidden sm:inline-flex" />
+            <FahinexLogo variant="mark" tone="auto" size="sm" className="sm:hidden" />
+
+            <div className="h-6 w-px bg-outline-variant" aria-hidden="true" />
+
             <div className="flex flex-col">
-              <div className="flex items-center gap-1.5 sm:gap-2">
-                <h1 id="brand-title" className="text-xs sm:text-sm font-bold tracking-tight text-on-surface leading-none">
-                  WARUNG RAFILAH
+              <div className="flex items-center gap-2">
+                <h1 id="brand-title" className="font-heading text-xs sm:text-[13px] font-bold tracking-[-0.01em] text-on-surface leading-none whitespace-nowrap">
+                  Warung Rafilah
                 </h1>
-                <button 
-                  id="system-online-badge" 
+                <button
+                  id="system-online-badge"
                   onClick={() => setShowNetworkModal(true)}
                   title="Klik untuk lihat Diagnostic Monitoring Status"
-                  className={`inline-flex items-center px-1.5 sm:px-2 py-0.5 rounded text-[9px] sm:text-[10px] font-semibold leading-none cursor-pointer transition-all hover:scale-105 active:scale-95 border ${
-                    isOnline 
-                      ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/20' 
-                      : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20 hover:bg-amber-500/20'
+                  className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold leading-none cursor-pointer transition-colors border ${
+                    isOnline
+                      ? 'bg-success-container text-on-success-container border-success/25 hover:border-success/50'
+                      : 'bg-warning-container text-on-warning-container border-warning/25 hover:border-warning/50'
                   }`}
                 >
-                  <span className={`w-1.5 h-1.5 rounded-full mr-1 ${isOnline ? 'bg-emerald-500' : 'bg-amber-500'}`}></span>
+                  <span className={`w-1.5 h-1.5 rounded-full mr-1.5 ${isOnline ? 'bg-success' : 'bg-warning'}`} />
                   <span className="hidden sm:inline">{isOnline ? 'Jaringan aktif' : 'Tanpa jaringan'}</span>
                   <span className="sm:hidden">{isOnline ? 'Online' : 'Offline'}</span>
                 </button>
               </div>
-              <span className="text-[9px] sm:text-[10px] text-on-surface-variant font-medium tracking-wide uppercase mt-0.5">Kasir & operasional</span>
+              <span className="text-[10px] text-on-surface-variant font-medium mt-0.5 leading-none">
+                Kasir &amp; Operasional
+              </span>
             </div>
           </div>
 
-          <div className="hidden sm:block h-6 w-px bg-outline-variant/60"></div>
+          <div className="hidden sm:block h-6 w-px bg-outline-variant" aria-hidden="true" />
 
-          {/* Mode Switcher Tabs (Desktop/Tablet >= 640px) */}
-          <nav id="pos-mode-navigation" aria-label="Mode Aplikasi Kasir" className="hidden sm:flex bg-surface-container-low border border-outline-variant rounded-lg p-0.5 gap-0.5">
-            <button 
+          {/* Distinct Monochromatic Mode Switcher Tabs (Desktop/Tablet >= 640px) */}
+          <nav id="pos-mode-navigation" aria-label="Mode Aplikasi Kasir" className="hidden sm:flex bg-surface-container-low border border-outline-variant rounded-[10px] p-0.5 gap-1">
+            <button
               id="btn-mode-warung"
               aria-pressed={mode === 'warung'}
               onClick={() => onModeChange('warung')}
-              className={`px-3 py-1.5 rounded-md flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer ${
-                mode === 'warung' 
-                  ? 'bg-primary-container text-on-primary-container'
+              className={`px-3 py-1.5 rounded-lg flex items-center gap-2 text-xs font-semibold transition-colors cursor-pointer ${
+                mode === 'warung'
+                  ? 'bg-primary text-on-primary'
                   : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high'
               }`}
             >
-              <kbd className={`px-1 py-0.2 text-[9px] font-mono rounded ${mode === 'warung' ? 'bg-primary/10 text-on-primary-container' : 'bg-surface-container-highest text-on-surface-variant'}`}>F1</kbd>
+              <kbd className={`px-1.5 py-0.5 text-[10px] font-mono rounded ${mode === 'warung' ? 'bg-[#044A4D] text-white dark:bg-[#06181A] dark:text-[#5EEAD4]' : 'bg-surface-container-high text-on-surface-variant'}`}>
+                F1
+              </kbd>
               Warung
             </button>
-            <button 
+            <button
               id="btn-mode-agent"
               aria-pressed={mode === 'agent'}
               onClick={() => onModeChange('agent')}
-              className={`px-3 py-1.5 rounded-md flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer ${
-                mode === 'agent' 
-                  ? 'bg-primary-container text-on-primary-container'
+              className={`px-3 py-1.5 rounded-lg flex items-center gap-2 text-xs font-semibold transition-colors cursor-pointer ${
+                mode === 'agent'
+                  ? 'bg-[#044A4D] text-white ring-1 ring-signal-teal/60'
                   : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high'
               }`}
             >
-              <kbd className={`px-1 py-0.2 text-[9px] font-mono rounded ${mode === 'agent' ? 'bg-primary/10 text-on-primary-container' : 'bg-surface-container-highest text-on-surface-variant'}`}>F2</kbd>
+              <kbd className={`px-1.5 py-0.5 text-[10px] font-mono rounded ${mode === 'agent' ? 'bg-signal-teal text-[#0F172A]' : 'bg-surface-container-high text-on-surface-variant'}`}>
+                F2
+              </kbd>
               Agent
             </button>
             {userRole === 'owner' && (
-              <button 
+              <button
                 id="btn-mode-admin"
-              aria-pressed={mode === 'admin'}
+                aria-pressed={mode === 'admin'}
                 onClick={() => onModeChange('admin')}
-                className={`px-3 py-1.5 rounded-md flex items-center gap-2 text-xs font-semibold transition-all cursor-pointer ${
-                  mode === 'admin' 
-                    ? 'bg-primary-container text-on-primary-container'
+                className={`px-3 py-1.5 rounded-lg flex items-center gap-2 text-xs font-semibold transition-colors cursor-pointer ${
+                  mode === 'admin'
+                    ? 'bg-[#0F172A] text-white dark:bg-surface-container-highest dark:text-on-surface dark:ring-1 dark:ring-outline'
                     : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high'
                 }`}
               >
-                <kbd className={`px-1 py-0.2 text-[9px] font-mono rounded ${mode === 'admin' ? 'bg-primary/10 text-on-primary-container' : 'bg-surface-container-highest text-on-surface-variant'}`}>F3</kbd>
+                <kbd className={`px-1.5 py-0.5 text-[10px] font-mono rounded ${mode === 'admin' ? 'bg-white/15 text-white' : 'bg-surface-container-high text-on-surface-variant'}`}>
+                  F3
+                </kbd>
                 Admin
               </button>
             )}
@@ -209,19 +210,18 @@ export default function AppShell({
         </div>
 
         {/* Right Section Tools */}
-        <div id="header-tools-actions" className="flex items-center gap-2 sm:gap-3">
-          <time id="pos-header-clock" className="hidden md:block font-mono text-on-surface-variant text-xs font-medium bg-surface-container-low px-2.5 py-1.2 rounded-md border border-outline-variant/40">
+        <div id="header-tools-actions" className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          <time id="pos-header-clock" className="hidden md:block font-mono text-on-surface-variant text-xs font-medium bg-surface-dim px-2.5 py-1.5 rounded-lg border border-outline-variant">
             {time}
           </time>
-          
-          <div className="hidden md:block h-5 w-px bg-outline-variant/60"></div>
- 
-          <div id="header-utility-buttons" className="hidden sm:flex items-center gap-1 text-on-surface-variant">
 
+          <div className="hidden md:block h-5 w-px bg-outline-variant" aria-hidden="true" />
+
+          <div id="header-utility-buttons" className="hidden sm:flex items-center gap-1 text-on-surface-variant">
             <button
               id="btn-toggle-theme"
               onClick={toggleTheme}
-              className="p-1.5 hover:bg-surface-container-high rounded-md hover:text-on-surface transition-colors cursor-pointer"
+              className="p-2 hover:bg-surface-container-high rounded-lg hover:text-on-surface transition-colors cursor-pointer flex items-center justify-center"
               title={theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}
               aria-label="Ganti Tema Warna"
             >
@@ -230,7 +230,7 @@ export default function AppShell({
             <button
               id="btn-refresh-app"
               onClick={() => window.location.reload()}
-              className="p-1.5 hover:bg-surface-container-high rounded-md hover:text-on-surface transition-colors cursor-pointer"
+              className="p-2 hover:bg-surface-container-high rounded-lg hover:text-on-surface transition-colors cursor-pointer flex items-center justify-center"
               title="Refresh"
               aria-label="Refresh Halaman"
             >
@@ -240,7 +240,7 @@ export default function AppShell({
               id="btn-reprint-receipt"
               onClick={onReprint}
               disabled={!onReprint}
-              className="p-1.5 hover:bg-surface-container-high rounded-md hover:text-on-surface transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+              className="p-2 hover:bg-surface-container-high rounded-lg hover:text-on-surface transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center"
               title="Print Struk [F10]"
               aria-label="Print Struk Transaksi Terakhir"
             >
@@ -250,7 +250,7 @@ export default function AppShell({
               <button
                 id="btn-daily-reports"
                 onClick={() => router.push('/pos/reports')}
-                className="p-1.5 hover:bg-surface-container-high rounded-md hover:text-on-surface transition-colors cursor-pointer"
+                className="p-2 hover:bg-surface-container-high rounded-lg hover:text-on-surface transition-colors cursor-pointer flex items-center justify-center"
                 title="Laporan Harian"
                 aria-label="Buka Laporan Harian"
               >
@@ -261,8 +261,8 @@ export default function AppShell({
               <button
                 id="btn-toggle-shortcuts"
                 onClick={onToggleShortcuts}
-                className={`p-1.5 rounded-md transition-colors cursor-pointer ${
-                  isShortcutsOpen ? 'bg-primary text-white' : 'hover:bg-surface-container-high hover:text-on-surface'
+                className={`p-2 rounded-lg transition-colors cursor-pointer flex items-center justify-center ${
+                  isShortcutsOpen ? 'bg-primary text-on-primary' : 'hover:bg-surface-container-high hover:text-on-surface'
                 }`}
                 title="Shortcuts [F8]"
                 aria-label="Daftar Pintasan Keyboard"
@@ -274,8 +274,8 @@ export default function AppShell({
               <button
                 id="btn-toggle-calculator"
                 onClick={onToggleCalculator}
-                className={`p-1.5 rounded-md transition-colors cursor-pointer ${
-                  isCalculatorOpen ? 'bg-primary text-white' : 'hover:bg-surface-container-high hover:text-on-surface'
+                className={`p-2 rounded-lg transition-colors cursor-pointer flex items-center justify-center ${
+                  isCalculatorOpen ? 'bg-primary text-on-primary' : 'hover:bg-surface-container-high hover:text-on-surface'
                 }`}
                 title="Kalkulator [Alt + C]"
                 aria-label="Buka Kalkulator Kasir"
@@ -287,24 +287,27 @@ export default function AppShell({
               <button
                 id="btn-toggle-ai"
                 onClick={onToggleAi}
-                className={`p-1.5 rounded-md transition-colors cursor-pointer ${
-                  isAiOpen ? 'bg-primary text-white' : 'hover:bg-surface-container-high hover:text-on-surface'
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 border ${
+                  isAiOpen
+                    ? 'bg-[#044A4D] text-white border-signal-teal'
+                    : 'bg-primary-container text-on-primary-container border-signal-teal/40 hover:border-signal-teal'
                 }`}
-                title="Asisten AI (Velo)"
-                aria-label="Buka Asisten AI Velo"
+                title="Velo — Asisten Operasional [F6]"
+                aria-label="Buka Asisten Operasional Velo"
               >
-                <Sparkles size={16} />
+                <MessageSquareText size={15} />
+                <span className="hidden xl:inline">Velo</span>
               </button>
             )}
           </div>
-          
+
           {activeSession && onCloseSession && (
             <>
-              <div className="h-5 w-px bg-outline-variant/60"></div>
+              <div className="h-5 w-px bg-outline-variant" aria-hidden="true" />
               <button
                 id="btn-close-shift"
                 onClick={onCloseSession}
-                className="px-3 py-1.5 bg-surface-container-low hover:bg-surface-container-high text-on-surface-variant text-xs font-semibold rounded-md flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="px-3 py-1.5 bg-surface-container-lowest hover:bg-surface-container-high border border-outline-variant text-on-surface text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
                 title="Tutup Shift"
               >
                 <LogOut size={14} />
@@ -312,32 +315,34 @@ export default function AppShell({
               </button>
             </>
           )}
-          
-          <div className="h-5 w-px bg-outline-variant/60"></div>
-          
+
+          <div className="h-5 w-px bg-outline-variant" aria-hidden="true" />
+
           <div id="user-profile-menu" className="relative">
             <button
               id="btn-user-dropdown-toggle"
               aria-label="Menu akun"
               onClick={(e) => { e.stopPropagation(); setShowUserDropdown(prev => !prev); }}
-              className="flex items-center gap-2 bg-surface-container-low border border-outline-variant rounded-full pl-1.5 pr-3 py-1 hover:border-outline transition-colors cursor-pointer"
+              className="flex items-center gap-2 bg-surface-dim border border-outline-variant rounded-full pl-1.5 pr-3 py-1 hover:border-signal-teal transition-colors cursor-pointer"
               aria-haspopup="menu"
               aria-expanded={showUserDropdown}
             >
-              <div className="w-6 h-6 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-[10px]">
+              <div className="w-6 h-6 rounded-full bg-primary text-on-primary flex items-center justify-center font-bold text-[10px]">
                 {userRole === 'owner' ? 'OW' : 'CA'}
               </div>
               <span className="font-semibold text-xs text-on-surface capitalize">{userRole || 'Cashier'}</span>
             </button>
-            
+
             {showUserDropdown && (
-              <div id="user-dropdown-menu" role="menu" className="absolute right-0 mt-2 w-48 bg-surface-container border border-outline-variant rounded-xl shadow-xl py-1.5 z-50 animate-in fade-in-50 slide-in-from-top-2 duration-150">
-                <Link href="/mobile" role="menuitem" className="block px-4 py-3 text-sm hover:bg-surface-container-high">Operasional mobile</Link>
+              <div id="user-dropdown-menu" role="menu" className="absolute right-0 mt-2 w-48 bg-surface-container-lowest border border-outline-variant rounded-xl py-1.5 z-50 shadow-sm">
+                <Link href="/mobile" role="menuitem" className="block px-4 py-2.5 text-sm text-on-surface hover:bg-surface-container-low transition-colors">
+                  Operasional mobile
+                </Link>
                 <button
                   id="btn-logout"
                   role="menuitem"
                   onClick={handleLogout}
-                  className="w-full flex items-center gap-2.5 px-4 py-2.5 text-left hover:bg-error-container hover:text-on-error-container text-on-surface-variant font-label-md text-label-md transition-colors"
+                  className="w-full flex items-center gap-2.5 px-4 py-2.5 text-left hover:bg-error-container hover:text-on-error-container text-on-surface-variant text-sm font-medium transition-colors cursor-pointer"
                 >
                   <LogOut size={14} />
                   <span>Keluar (Logout)</span>
@@ -352,8 +357,6 @@ export default function AppShell({
       <main id="pos-main-content" role="main" className="flex-1 min-h-0 flex overflow-hidden p-2 sm:p-3.5 pb-20 sm:pb-3.5 gap-2 sm:gap-3.5">
         {children}
       </main>
-
-
 
       {/* Mobile Bottom Navigation (<640px) */}
       <BottomNav
@@ -372,20 +375,20 @@ export default function AppShell({
       />
 
       {/* Footer Hotkey Status Bar (Desktop/Tablet >= 640px) */}
-      <footer id="pos-footer" role="contentinfo" aria-label="Status Pintasan Keyboard" className="hidden sm:flex bg-surface-container-lowest border-t border-outline-variant h-10 shrink-0 items-center justify-between px-margin-edge z-50">
-        <nav id="footer-shortcut-list" aria-label="Pintasan Tombol Cepat" className="flex items-center gap-6 text-on-surface-variant text-xs font-medium">
-          <button id="btn-footer-f1" onClick={() => onModeChange('warung')} className="ml-3 hover:text-primary transition-colors flex items-center gap-1.5 cursor-pointer">
-            <kbd className="bg-surface-container-highest border border-outline-variant px-1.5 py-0.5 rounded-md font-mono font-bold text-on-surface text-[11px]">F1</kbd> Warung
+      <footer id="pos-footer" role="contentinfo" aria-label="Status Pintasan Keyboard" className="hidden sm:flex bg-surface-container border-t border-outline-variant h-10 shrink-0 items-center justify-between px-4 z-50">
+        <nav id="footer-shortcut-list" aria-label="Pintasan Tombol Cepat" className="flex items-center gap-5 text-on-surface-variant text-xs font-medium">
+          <button id="btn-footer-f1" onClick={() => onModeChange('warung')} className="hover:text-on-surface transition-colors flex items-center gap-1.5 cursor-pointer">
+            <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-bold text-on-surface text-[11px]">F1</kbd> Warung
           </button>
-          <button id="btn-footer-f2" onClick={() => onModeChange('agent')} className="hover:text-primary transition-colors flex items-center gap-1.5 cursor-pointer">
-            <kbd className="bg-surface-container-highest border border-outline-variant px-1.5 py-0.5 rounded-md font-mono font-bold text-on-surface text-[11px]">F2</kbd> Agent
+          <button id="btn-footer-f2" onClick={() => onModeChange('agent')} className="hover:text-on-surface transition-colors flex items-center gap-1.5 cursor-pointer">
+            <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-bold text-on-surface text-[11px]">F2</kbd> Agent
           </button>
           {userRole === 'owner' ? (
-            <button id="btn-footer-f3" onClick={() => onModeChange('admin')} className="hover:text-primary transition-colors flex items-center gap-1.5 cursor-pointer">
-              <kbd className="bg-surface-container-highest border border-outline-variant px-1.5 py-0.5 rounded-md font-mono font-bold text-on-surface text-[11px]">F3</kbd> Admin
+            <button id="btn-footer-f3" onClick={() => onModeChange('admin')} className="hover:text-on-surface transition-colors flex items-center gap-1.5 cursor-pointer">
+              <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-bold text-on-surface text-[11px]">F3</kbd> Admin
             </button>
           ) : (
-            <button 
+            <button
               id="btn-footer-f3-discount"
               onClick={() => {
                 const discountInput = document.getElementById('input-discount') as HTMLInputElement | null;
@@ -394,38 +397,38 @@ export default function AppShell({
                   discountInput.select();
                 }
               }}
-              className="hover:text-primary transition-colors flex items-center gap-1.5 cursor-pointer"
+              className="hover:text-on-surface transition-colors flex items-center gap-1.5 cursor-pointer"
             >
-              <kbd className="bg-surface-container-highest border border-outline-variant px-1.5 py-0.5 rounded-md font-mono font-bold text-on-surface text-[11px]">F3</kbd> Discount
+              <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-bold text-on-surface text-[11px]">F3</kbd> Diskon
             </button>
           )}
           <button
             id="btn-footer-f10"
             onClick={onReprint}
             disabled={!onReprint}
-            className="hover:text-primary transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-30"
+            className="hover:text-on-surface transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-30"
           >
-            <kbd className="bg-surface-container-highest border border-outline-variant px-1.5 py-0.5 rounded-md font-mono font-bold text-on-surface text-[11px]">F10</kbd> Print
+            <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-bold text-on-surface text-[11px]">F10</kbd> Cetak Ulang
           </button>
-          <button 
+          <button
             id="btn-footer-esc"
             onClick={onCancel}
             disabled={!onCancel}
-            className="hover:text-primary transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-30"
+            className="hover:text-on-surface transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-30"
           >
-            <kbd className="bg-surface-container-highest border border-outline-variant px-1.5 py-0.5 rounded-md font-mono font-bold text-on-surface text-[11px]">ESC</kbd> Cancel
+            <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-bold text-on-surface text-[11px]">ESC</kbd> Batal
           </button>
         </nav>
-        <div id="app-version-indicator" className="font-label-sm text-label-sm text-outline mr-3">
-          v2.4.0-stable
+        <div id="app-version-indicator" className="font-mono text-[11px] text-outline">
+          Fahinex POS · v2.4.0
         </div>
       </footer>
 
       {/* Connectivity Diagnostic Modal */}
-      <NetworkStatusModal 
-        isOpen={showNetworkModal} 
-        onClose={() => setShowNetworkModal(false)} 
-        isOnline={isOnline} 
+      <NetworkStatusModal
+        isOpen={showNetworkModal}
+        onClose={() => setShowNetworkModal(false)}
+        isOnline={isOnline}
       />
     </div>
   );

@@ -1,7 +1,7 @@
 "use client";
 
 import React from 'react';
-import { X, Keyboard, ArrowRight, Monitor, ShoppingBag, CreditCard, Wrench } from 'lucide-react';
+import { X, Keyboard, Monitor, ShoppingBag, CreditCard, Wrench } from 'lucide-react';
 
 interface KeyboardShortcutsModalProps {
   isOpen: boolean;
@@ -14,7 +14,7 @@ export default function KeyboardShortcutsModal({ isOpen, onClose }: KeyboardShor
   const shortcutGroups = [
     {
       title: 'Navigasi Utama',
-      icon: <Monitor className="w-5 h-5 text-sky-400" />,
+      icon: <Monitor className="w-5 h-5 text-primary" />,
       items: [
         { key: 'F1', desc: 'Pindah ke Mode WARUNG (POS Penjualan)' },
         { key: 'F2', desc: 'Pindah ke Mode AGENT (Layanan Digital)' },
@@ -23,7 +23,7 @@ export default function KeyboardShortcutsModal({ isOpen, onClose }: KeyboardShor
     },
     {
       title: 'Transaksi POS (Warung)',
-      icon: <ShoppingBag className="w-5 h-5 text-emerald-400" />,
+      icon: <ShoppingBag className="w-5 h-5 text-success" />,
       items: [
         { key: 'F7', desc: 'Fokus ke Input Cari & Scan Produk' },
         { key: 'F9', desc: 'Pindah ke Panel Pembayaran / Selesaikan Transaksi' },
@@ -35,7 +35,7 @@ export default function KeyboardShortcutsModal({ isOpen, onClose }: KeyboardShor
     },
     {
       title: 'Pilihan Pembayaran',
-      icon: <CreditCard className="w-5 h-5 text-amber-400" />,
+      icon: <CreditCard className="w-5 h-5 text-warning" />,
       items: [
         { key: 'Alt + 1', desc: 'Pilih Pembayaran Tunai (CASH)' },
         { key: 'Alt + 2', desc: 'Pilih Pembayaran QRIS' },
@@ -48,7 +48,7 @@ export default function KeyboardShortcutsModal({ isOpen, onClose }: KeyboardShor
     },
     {
       title: 'Alat Bantu & Informasi',
-      icon: <Wrench className="w-5 h-5 text-purple-400" />,
+      icon: <Wrench className="w-5 h-5 text-secondary" />,
       items: [
         { key: 'F4', desc: 'Tampilkan / Tutup Detail Status Kas & Laci' },
         { key: 'Alt + C', desc: 'Buka / Tutup Kalkulator POS' },
@@ -69,7 +69,7 @@ export default function KeyboardShortcutsModal({ isOpen, onClose }: KeyboardShor
     >
       <section 
         id="keyboard-shortcuts-card"
-        className="bg-gradient-to-b from-surface-container to-surface-container-high border border-outline-variant/60 rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200"
+        className="bg-surface-container-lowest border border-outline-variant rounded-2xl w-full max-w-2xl overflow-hidden animate-in zoom-in-95 duration-150"
         onClick={e => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -124,10 +124,10 @@ export default function KeyboardShortcutsModal({ isOpen, onClose }: KeyboardShor
         {/* Modal Footer */}
         <footer id="shortcuts-modal-footer" className="px-6 py-4 bg-surface-container-highest/30 border-t border-outline-variant/50 flex justify-between items-center text-xs text-on-surface-variant font-medium">
           <span>* Shortcut dinonaktifkan sementara ketika Anda sedang mengetik di form input / teks.</span>
-          <button
+            <button
             id="btn-understand-shortcuts"
             onClick={onClose}
-            className="px-5 py-2 bg-secondary text-on-secondary hover:bg-secondary/90 font-bold rounded-xl shadow-md transition-all active:scale-[0.98] cursor-pointer"
+            className="px-5 py-2 bg-primary text-on-primary hover:bg-primary-hover font-semibold rounded-lg transition-colors cursor-pointer"
           >
             Mengerti
           </button>

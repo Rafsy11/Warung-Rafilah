@@ -1,31 +1,48 @@
 "use client";
 
 import React, { useState, useCallback, useRef, useEffect } from 'react';
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { Eye, EyeOff, ShieldCheck, Loader2, AlertCircle } from 'lucide-react';
+import { Eye, EyeOff, Loader2, AlertCircle, Sun, Moon, Check } from 'lucide-react';
 import { clearMobileSnapshot } from '@/lib/mobile-snapshot';
+import FahinexLogo from '@/components/brand/FahinexLogo';
 
+const HIGHLIGHTS = [
+  'Offline-resilient POS & cetak thermal senyap',
+  'Rekonsiliasi Tunai, QRIS, Split & Bon pelanggan',
+  'Asisten operasional Velo terintegrasi untuk Owner',
+] as const;
 
 export default function LoginPage() {
   const router   = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const [username, setUsername]   = useState('');
-  const [password, setPassword]   = useState('');
+  const [username, setUsername]             = useState('');
+  const [password, setPassword]             = useState('');
   const [showPwd, setShowPwd]               = useState(false);
   const [loading, setLoading]               = useState(false);
   const [error, setError]                   = useState('');
   const [shake, setShake]                   = useState(false);
   const [lockoutSeconds, setLockoutSeconds] = useState(0);
+  const [isDark, setIsDark]                 = useState(false);
 
-  // Auto-focus username on mount
   useEffect(() => {
     clearMobileSnapshot();
+    const timer = setTimeout(() => {
+      setIsDark(document.documentElement.classList.contains('dark'));
+    }, 0);
     if (window.matchMedia('(pointer: fine)').matches) inputRef.current?.focus();
+    return () => clearTimeout(timer);
   }, []);
 
-  // Real-time countdown timer for rate limit lockout
+  const toggleTheme = useCallback(() => {
+    const nextDark = !isDark;
+    setIsDark(nextDark);
+    document.documentElement.classList.toggle('dark', nextDark);
+    try {
+      localStorage.setItem('theme', nextDark ? 'dark' : 'light');
+    } catch { /* ignore storage restrictions */ }
+  }, [isDark]);
+
   useEffect(() => {
     if (lockoutSeconds <= 0) return;
     const timer = setInterval(() => {
@@ -71,7 +88,6 @@ export default function LoginPage() {
           return;
         }
 
-        // Successful login — redirect to POS
         clearMobileSnapshot();
         const next = new URLSearchParams(window.location.search).get('next');
         const target = next && /^\/(?:mobile|pos\/reports)(?:[/?#]|$)/.test(next) ? next
@@ -89,132 +105,182 @@ export default function LoginPage() {
   );
 
   return (
-    <div className="min-h-[100dvh] w-[100dvw] bg-background flex items-center justify-center overflow-hidden relative">
+    <div className="min-h-[100dvh] w-[100dvw] bg-background text-on-background flex flex-col lg:flex-row overflow-y-auto relative">
 
-      {/* Ambient glow blobs */}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="absolute -top-40 -left-40 w-96 h-96 rounded-full bg-secondary/10 blur-[120px]" />
-        <div className="absolute -bottom-40 -right-40 w-96 h-96 rounded-full bg-primary/10 blur-[120px]" />
-      </div>
-
-      {/* Login card */}
-      <div
-        className={`relative z-10 w-full max-w-sm mx-4 transition-all ${
-          shake ? 'animate-[shake_0.5s_ease-in-out]' : ''
-        }`}
+      {/* Theme Toggle */}
+      <button
+        type="button"
+        onClick={toggleTheme}
+        aria-label={isDark ? 'Gunakan mode terang' : 'Gunakan mode gelap'}
+        title={isDark ? 'Mode Terang' : 'Mode Gelap'}
+        className="fixed top-4 right-4 z-20 p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant text-on-surface-variant hover:text-on-surface hover:border-signal-teal transition-colors cursor-pointer"
       >
-        {/* Logo / Brand */}
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-white border border-outline-variant mb-4 shadow-lg p-2 overflow-hidden">
-            <Image src="/logo.png" alt="Logo Warung Rafilah" width={56} height={56} className="w-full h-full object-contain" priority />
+        {isDark ? <Sun size={18} /> : <Moon size={18} />}
+      </button>
+
+      {/* Left Brand Anchor Panel (Desktop >= 1024px) */}
+      <aside className="hidden lg:flex lg:w-[42%] xl:w-[40%] bg-[#044A4D] text-white flex-col justify-between p-12 xl:p-14 shrink-0 border-r border-white/10">
+        <div className="flex flex-col gap-10">
+          <FahinexLogo variant="horizontal" tone="reversed" size="lg" />
+
+          <div className="flex flex-col gap-4 max-w-md">
+            <h1 className="font-heading text-3xl xl:text-4xl font-bold tracking-[-0.02em] leading-[1.18] text-white">
+              Operasional UMKM Modern, Cepat &amp; Terukur.
+            </h1>
+            <p className="text-sm leading-relaxed text-[#CCFBF1]/90">
+              Point of Sale kasir, layanan agen digital, kontrol stok multi-satuan, dan asisten operasional terintegrasi dalam satu ruang kerja bersih.
+            </p>
           </div>
-          <h1 className="font-headline-md text-headline-md text-secondary font-bold tracking-tight">
-            WARUNG RAFILAH
-          </h1>
-          <p className="text-on-surface-variant font-body-md text-body-md mt-1">
-            Masuk untuk melanjutkan
-          </p>
+
+          <ul className="flex flex-col gap-2.5 max-w-md">
+            {HIGHLIGHTS.map((item) => (
+              <li
+                key={item}
+                className="flex items-center gap-3 px-4 py-2.5 rounded-lg bg-white/8 border border-white/10 text-xs font-medium text-[#F4F8F8]"
+              >
+                <span className="w-5 h-5 rounded-md bg-[#14B8A6]/20 text-[#5EEAD4] flex items-center justify-center shrink-0">
+                  <Check size={13} strokeWidth={2.5} />
+                </span>
+                <span>{item}</span>
+              </li>
+            ))}
+          </ul>
         </div>
 
-        {/* Form card */}
-        <div className="bg-surface-container rounded-2xl border border-outline-variant p-8 shadow-xl shadow-black/30">
-          <form onSubmit={handleSubmit} autoComplete="off" className="flex flex-col gap-5">
-            {/* Username */}
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="username"
-                className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider"
-              >
-                Username
-              </label>
-              <input
-                id="username"
-                ref={inputRef}
-                type="text"
-                autoComplete="off"
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
-                maxLength={50}
-                name="pos_user_login"
-                value={username}
-                onChange={e => { setUsername(e.target.value); setError(''); }}
-                className="bg-surface-dim border border-outline-variant rounded-lg px-4 py-3 text-on-surface font-body-md text-body-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors placeholder:text-on-surface-variant/40"
-                placeholder="Masukkan username"
-                disabled={loading || lockoutSeconds > 0}
-              />
-            </div>
+        <footer className="text-xs font-mono text-[#9BB5B7]">
+          Fahinex POS v2.4.0 · Merchant: Warung Rafilah
+        </footer>
+      </aside>
 
-            {/* Password */}
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="password"
-                className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider"
-              >
-                Password
-              </label>
-              <div className="relative">
+      {/* Right / Main Auth Canvas */}
+      <main className="flex-1 flex flex-col items-center justify-center p-5 sm:p-8">
+        <div
+          className={`w-full max-w-[400px] transition-all ${
+            shake ? 'animate-[shake_0.5s_ease-in-out]' : ''
+          }`}
+        >
+          {/* Compact Brand Header (Mobile / Tablet < 1024px) */}
+          <div className="flex flex-col items-center text-center mb-8 lg:hidden">
+            <FahinexLogo variant="horizontal" tone="auto" size="md" clearSpace />
+            <span className="text-xs font-medium text-on-surface-variant mt-1">
+              Warung Rafilah · Sistem Kasir &amp; Operasional
+            </span>
+          </div>
+
+          {/* Flat Auth Card */}
+          <section className="bg-surface-container-lowest rounded-2xl border border-outline-variant p-7 sm:p-9">
+            <header className="mb-6">
+              <h2 className="font-heading text-2xl font-bold tracking-[-0.015em] text-on-surface">
+                Masuk ke Kasir
+              </h2>
+              <p className="text-sm text-on-surface-variant mt-1">
+                Warung Rafilah · Masukkan username &amp; PIN akses
+              </p>
+            </header>
+
+            <form onSubmit={handleSubmit} autoComplete="off" className="flex flex-col gap-5">
+              {/* Username */}
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="username"
+                  className="text-xs font-semibold text-on-surface"
+                >
+                  Username
+                </label>
                 <input
-                  id="password"
-                  type={showPwd ? 'text' : 'password'}
-                  autoComplete="new-password"
+                  id="username"
+                  ref={inputRef}
+                  type="text"
+                  autoComplete="off"
                   autoCapitalize="none"
                   autoCorrect="off"
                   spellCheck={false}
-                  maxLength={64}
-                  name="pos_pin_login"
-                  value={password}
-                  onChange={e => { setPassword(e.target.value); setError(''); }}
-                  className="w-full bg-surface-dim border border-outline-variant rounded-lg px-4 py-3 pr-12 text-on-surface font-body-md text-body-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors placeholder:text-on-surface-variant/40"
-                  placeholder="••••••••••"
+                  maxLength={50}
+                  name="pos_user_login"
+                  value={username}
+                  onChange={e => { setUsername(e.target.value); setError(''); }}
+                  className="bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-3 text-on-surface text-sm focus:bg-surface-container-lowest focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-colors"
+                  placeholder="Masukkan username"
                   disabled={loading || lockoutSeconds > 0}
                 />
-                <button
-                  type="button"
-                  onClick={() => setShowPwd(v => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-secondary transition-colors p-1"
-                  aria-label={showPwd ? 'Sembunyikan password' : 'Tampilkan password'}
+              </div>
+
+              {/* Password / PIN */}
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="password"
+                  className="text-xs font-semibold text-on-surface"
                 >
-                  {showPwd ? <EyeOff size={18} /> : <Eye size={18} />}
-                </button>
+                  Password / PIN
+                </label>
+                <div className="relative">
+                  <input
+                    id="password"
+                    type={showPwd ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    maxLength={64}
+                    name="pos_pin_login"
+                    value={password}
+                    onChange={e => { setPassword(e.target.value); setError(''); }}
+                    className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-3 pr-11 text-on-surface text-sm focus:bg-surface-container-lowest focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-colors"
+                    placeholder="••••••••••"
+                    disabled={loading || lockoutSeconds > 0}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPwd(v => !v)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface transition-colors p-1.5 rounded-md cursor-pointer"
+                    aria-label={showPwd ? 'Sembunyikan password' : 'Tampilkan password'}
+                  >
+                    {showPwd ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
               </div>
-            </div>
 
-            {/* Error message */}
-            {error && (
-              <div className="flex items-center gap-2 bg-error-container text-on-error-container rounded-lg px-4 py-3 font-body-md text-body-md">
-                <AlertCircle size={16} className="shrink-0" />
-                <span>{error}</span>
-              </div>
-            )}
-
-            {/* Submit */}
-            <button
-              type="submit"
-              disabled={loading || lockoutSeconds > 0 || !username.trim() || !password}
-              className="mt-1 bg-secondary-container hover:bg-secondary-container/80 text-on-secondary-container font-label-lg text-label-lg rounded-lg py-3.5 flex items-center justify-center gap-2 transition-all active:scale-[0.98] shadow-md shadow-secondary/20 disabled:opacity-50 disabled:cursor-not-allowed border border-secondary/30"
-            >
-              {lockoutSeconds > 0 ? (
-                `TERKUNCI (${lockoutSeconds} detik)`
-              ) : loading ? (
-                <>
-                  <Loader2 size={18} className="animate-spin" />
-                  Memverifikasi...
-                </>
-              ) : (
-                'MASUK'
+              {/* Error message */}
+              {error && (
+                <div
+                  role="alert"
+                  className="flex items-center gap-2.5 bg-error-container text-on-error-container border border-error/25 rounded-lg px-3.5 py-2.5 text-sm font-medium"
+                >
+                  <AlertCircle size={16} className="shrink-0" />
+                  <span>{error}</span>
+                </div>
               )}
-            </button>
-          </form>
+
+              {/* Primary Core Teal CTA */}
+              <button
+                type="submit"
+                disabled={loading || lockoutSeconds > 0 || !username.trim() || !password}
+                className="mt-1 min-h-[48px] bg-primary hover:bg-primary-hover text-on-primary font-semibold text-sm rounded-lg py-3 flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:bg-surface-container-high disabled:text-on-surface-variant disabled:cursor-not-allowed"
+              >
+                {lockoutSeconds > 0 ? (
+                  `Terkunci (${lockoutSeconds} detik)`
+                ) : loading ? (
+                  <>
+                    <Loader2 size={18} className="animate-spin" />
+                    Memverifikasi...
+                  </>
+                ) : (
+                  'Masuk ke POS'
+                )}
+              </button>
+            </form>
+
+            <p className="text-center text-on-surface-variant text-xs mt-6 pt-5 border-t border-outline-variant">
+              Sistem Lokal Terenkripsi · Fahinex Platform
+            </p>
+          </section>
+
+          <p className="text-center text-on-surface-variant text-[11px] font-mono mt-5 lg:hidden">
+            Fahinex POS v2.4.0 · Warung Rafilah
+          </p>
         </div>
+      </main>
 
-        {/* Footer */}
-        <p className="text-center text-on-surface-variant font-label-sm text-label-sm mt-6 opacity-60">
-          Warung POS v2.4.0 · Sistem Lokal
-        </p>
-      </div>
-
-      {/* Shake keyframe via inline style tag */}
       <style>{`
         @keyframes shake {
           0%, 100% { transform: translateX(0); }

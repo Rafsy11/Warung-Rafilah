@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useCallback } from 'react';
-import { Loader2, XCircle, CheckCircle, Smartphone } from 'lucide-react';
+import { Loader2, XCircle, CheckCircle, Smartphone, Banknote } from 'lucide-react';
 
 type QrisPaymentModalProps = {
   sale: {
@@ -76,7 +76,7 @@ export default function QrisPaymentModal({
 
   return (
     <dialog id="qris-payment-dialog" open aria-modal="true" aria-labelledby="qris-dialog-title" className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4 w-full h-full border-none">
-      <section id="qris-payment-card" className="bg-surface-container-lowest rounded-2xl border border-outline-variant max-w-md w-full max-h-[90dvh] overflow-y-auto p-6 shadow-2xl flex flex-col items-center gap-4 animate-in fade-in zoom-in-95 duration-200">
+      <section id="qris-payment-card" className="bg-surface-container-lowest rounded-2xl border border-outline-variant max-w-md w-full max-h-[90dvh] overflow-y-auto p-6 flex flex-col items-center gap-4 animate-in fade-in zoom-in-95 duration-150">
         
         {/* Header */}
         <header id="qris-modal-header" className="w-full text-center">
@@ -91,7 +91,7 @@ export default function QrisPaymentModal({
           <header id="qris-brand-header" className="w-full flex justify-between items-center border-b border-gray-100 pb-2 mb-3">
             <div className="flex items-center gap-1">
               <span className="text-[14px] font-black tracking-tighter text-red-600">QR</span>
-              <span className="text-[14px] font-black tracking-tighter text-blue-600">IS</span>
+              <span className="text-[14px] font-black tracking-tighter text-slate-900">IS</span>
               <span className="text-[9px] bg-red-600 text-white font-bold px-1 rounded ml-1">GPN</span>
             </div>
             <div className="text-right">
@@ -121,7 +121,7 @@ export default function QrisPaymentModal({
                   <output id="qris-split-total-output" className="font-semibold text-gray-800">Rp {sale.total_amount.toLocaleString('id-ID')}</output>
                 </div>
                 <div className="text-xs text-gray-500 uppercase tracking-wide">Nominal Transfer QRIS</div>
-                <output id="qris-split-transfer-output" className="font-mono text-3xl font-extrabold text-blue-600 mt-1 tracking-tight block">
+                <output id="qris-split-transfer-output" className="font-mono text-3xl font-extrabold text-[#008080] mt-1 tracking-tight block">
                   Rp {sale.split_qris_amount.toLocaleString('id-ID')}
                 </output>
               </>
@@ -132,15 +132,15 @@ export default function QrisPaymentModal({
                   <output id="qris-total-amount-output" className="font-bold text-gray-800">Rp {sale.total_amount.toLocaleString('id-ID')}</output>
                 </div>
                 <div className="text-xs text-gray-500 uppercase tracking-wide mt-1">Nominal Transfer QRIS</div>
-                <output id="qris-transfer-amount-output" className="font-mono text-3xl font-extrabold text-blue-600 mt-0.5 tracking-tight block">
+                <output id="qris-transfer-amount-output" className="font-mono text-3xl font-extrabold text-[#008080] mt-0.5 tracking-tight block">
                   Rp {(sale.payment_received || sale.total_amount).toLocaleString('id-ID')}
                 </output>
-                <div id="qris-cash-change-alert-card" className="mt-2 bg-emerald-50 border border-emerald-200 rounded-lg p-2 flex flex-col items-center">
-                  <div className="flex items-center justify-between w-full text-xs font-bold text-emerald-800">
-                    <span>💵 Kembalian Tunai:</span>
-                    <output id="qris-cash-change-amount-output" className="font-mono text-base font-extrabold text-emerald-700">Rp {sale.change_given.toLocaleString('id-ID')}</output>
+                <div id="qris-cash-change-alert-card" className="mt-2 bg-[#DCFCE7] border border-[#0F766E]/25 rounded-lg p-2.5 flex flex-col items-center">
+                  <div className="flex items-center justify-between w-full text-xs font-bold text-[#065F46]">
+                    <span className="inline-flex items-center gap-1.5"><Banknote size={14} /> Kembalian Tunai:</span>
+                    <output id="qris-cash-change-amount-output" className="font-mono text-base font-extrabold text-[#065F46]">Rp {sale.change_given.toLocaleString('id-ID')}</output>
                   </div>
-                  <p id="qris-cash-change-instruction" className="text-xs text-emerald-700 font-medium mt-0.5 text-center">
+                  <p id="qris-cash-change-instruction" className="text-xs text-[#065F46] font-medium mt-0.5 text-center">
                     Serahkan Rp {sale.change_given.toLocaleString('id-ID')} uang tunai dari laci kasir ke pelanggan.
                   </p>
                 </div>
@@ -148,14 +148,14 @@ export default function QrisPaymentModal({
             ) : (
               <>
                 <div className="text-xs text-gray-500 uppercase tracking-wide">Total Nominal Transfer</div>
-                <output id="qris-direct-total-output" className="font-mono text-3xl font-extrabold text-blue-600 mt-1 tracking-tight block">
+                <output id="qris-direct-total-output" className="font-mono text-3xl font-extrabold text-[#008080] mt-1 tracking-tight block">
                   Rp {sale.total_amount.toLocaleString('id-ID')}
                 </output>
               </>
             )}
             
             {/* Direct Instructions */}
-            <aside id="qris-customer-instruction-aside" className="bg-blue-50 border border-blue-100 rounded-lg p-2 mt-2 text-xs text-blue-800 font-semibold leading-relaxed">
+            <aside id="qris-customer-instruction-aside" className="bg-[#E0F2F2] border border-[#14B8A6]/40 rounded-lg p-2.5 mt-2 text-xs text-[#044A4D] font-semibold leading-relaxed">
               Minta pelanggan untuk men-scan QRIS statis di kasir dan bayar sesuai nominal di atas.
             </aside>
           </section>
@@ -163,8 +163,8 @@ export default function QrisPaymentModal({
 
         {/* Manual Verification Info */}
         <section id="qris-countdown-timer-section" className="flex flex-col items-center gap-1 text-center w-full">
-          <div className="flex items-center gap-2 text-on-surface-variant font-label-md text-label-md">
-            <Smartphone size={16} className="text-secondary animate-pulse" />
+          <div className="flex items-center gap-2 text-on-surface-variant text-xs font-semibold">
+            <Smartphone size={16} className="text-primary" />
             <span>Periksa mutasi di HP Anda, kemudian klik konfirmasi:</span>
           </div>
           <p className="text-body-sm text-on-surface-variant">Transaksi tetap tertunda sampai pembayaran dikonfirmasi atau dibatalkan. Periksa mutasi sebelum membatalkan.</p>

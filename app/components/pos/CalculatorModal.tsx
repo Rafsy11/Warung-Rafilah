@@ -167,7 +167,7 @@ export default function CalculatorModal({ isOpen, onClose }: CalculatorModalProp
     >
       <section
         id="calculator-modal-card"
-        className="bg-gradient-to-b from-surface-container to-surface-container-high border border-outline-variant/60 rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col md:flex-row h-[500px] animate-in zoom-in-95 duration-200"
+        className="bg-surface-container-lowest border border-outline-variant rounded-2xl w-full max-w-2xl overflow-hidden flex flex-col md:flex-row h-[500px] animate-in zoom-in-95 duration-150"
         onClick={e => e.stopPropagation()}
       >
         {/* Left Side: History Panel */}
@@ -234,7 +234,7 @@ export default function CalculatorModal({ isOpen, onClose }: CalculatorModalProp
           </header>
 
           {/* Screen Display */}
-          <output id="calculator-display-output" className="p-5 flex flex-col justify-end items-end bg-black/15 border-b border-outline-variant/30 h-28 select-all font-mono block">
+          <output id="calculator-display-output" className="p-5 flex flex-col justify-end items-end bg-surface-dim border-b border-outline-variant h-28 select-all font-mono block">
             {equation && (
               <span id="calculator-equation-text" className="text-xs text-on-surface-variant/70 tracking-tight font-medium break-all max-w-full truncate block">
                 {equation}

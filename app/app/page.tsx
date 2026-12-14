@@ -635,30 +635,30 @@ export default function PosDashboard() {
         {/* Kas Detail Modal */}
         {showKasDetail && rebalanceStatus && (
           <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={() => setShowKasDetail(false)}>
-            <div className="bg-surface-container border border-outline-variant rounded-2xl p-6 w-full max-w-md shadow-2xl" onClick={e => e.stopPropagation()}>
+            <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-6 w-full max-w-md" onClick={e => e.stopPropagation()}>
               <div className="flex items-center justify-between mb-5">
-                <h2 className="font-headline-sm text-headline-sm font-bold text-on-surface">📊 Detail Status Kas</h2>
+                <h2 className="font-heading text-lg font-bold text-on-surface">Detail Status Kas</h2>
                 <button onClick={() => setShowKasDetail(false)} className="text-on-surface-variant hover:text-on-surface text-xl leading-none cursor-pointer">✕</button>
               </div>
               <div className="flex flex-col gap-3 mb-5">
                 <div className="flex justify-between items-center p-3 bg-surface-container-high rounded-xl">
-                  <span className="text-sm text-on-surface-variant font-medium">💵 Kas Fisik di Laci</span>
+                  <span className="text-sm text-on-surface-variant font-medium">Kas Fisik di Laci</span>
                   <span className="font-mono font-bold text-on-surface">Rp {(rebalanceStatus.current_cash ?? 0).toLocaleString('id-ID')}</span>
                 </div>
                 <div className="flex justify-between items-center p-3 bg-surface-container-high rounded-xl">
-                  <span className="text-sm text-on-surface-variant font-medium">📱 Saldo Float Digital</span>
+                  <span className="text-sm text-on-surface-variant font-medium">Saldo Float Digital</span>
                   <span className="font-mono font-bold text-on-surface">Rp {(rebalanceStatus.current_float ?? 0).toLocaleString('id-ID')}</span>
                 </div>
                 <div className="flex justify-between items-center p-3 bg-secondary-container/20 border border-secondary/20 rounded-xl">
-                  <span className="text-sm font-semibold text-on-surface">🏦 Total Likuiditas</span>
+                  <span className="text-sm font-semibold text-on-primary-container">Total Likuiditas</span>
                   <span className="font-mono font-bold text-secondary text-base">Rp {(rebalanceStatus.total_liquidity ?? 0).toLocaleString('id-ID')}</span>
                 </div>
               </div>
               {rebalanceStatus.alerts.length > 0 && (
                 <div className={`rounded-xl p-3 mb-4 ${
-                  rebalanceStatus.status === 'critical' ? 'bg-error-container text-on-error-container' : 'bg-amber-950/40 text-amber-300'
+                  rebalanceStatus.status === 'critical' ? 'bg-error-container text-on-error-container border border-error/25' : 'bg-warning-container text-on-warning-container border border-warning/25'
                 }`}>
-                  {rebalanceStatus.alerts.map((a, i) => <p key={i} className="text-xs font-semibold leading-snug mb-1">⚠️ {a}</p>)}
+                  {rebalanceStatus.alerts.map((a, i) => <p key={i} className="text-xs font-semibold leading-snug mb-1 last:mb-0">{a}</p>)}
                 </div>
               )}
               {rebalanceStatus.recommendations.length > 0 && (
@@ -669,7 +669,7 @@ export default function PosDashboard() {
               )}
               <button
                 onClick={() => setShowKasDetail(false)}
-                className="w-full py-2.5 rounded-xl bg-secondary text-on-secondary font-bold text-sm cursor-pointer hover:opacity-90 transition-opacity"
+                className="w-full py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-on-primary font-semibold text-sm cursor-pointer transition-colors"
               >
                 Tutup
               </button>

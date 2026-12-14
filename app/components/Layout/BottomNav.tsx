@@ -2,7 +2,7 @@
 
 import type { CashSession } from '@/types/api';
 import React, { useState } from 'react';
-import { Store, Wallet, Shield, Sparkles, Menu, X, Printer, Calculator, Keyboard, House, Sun, Moon, LogOut, RefreshCw } from 'lucide-react';
+import { Store, Wallet, Shield, MessageSquareText, Menu, X, Printer, Calculator, Keyboard, House, Sun, Moon, LogOut, RefreshCw } from 'lucide-react';
 import Link from 'next/link';
 
 interface BottomNavProps {
@@ -41,33 +41,42 @@ export default function BottomNav({
       {/* Mobile Bottom Slide-up Menu Drawer */}
       {showMenu && (
         <div
-          className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[99] sm:hidden animate-in fade-in duration-200"
+          className="fixed inset-0 bg-black/55 backdrop-blur-xs z-[99] sm:hidden animate-in fade-in duration-150"
           onClick={() => setShowMenu(false)}
         >
           <div
-            className="fixed bottom-16 inset-x-0 bg-surface-container border-t border-outline-variant rounded-t-2xl p-4 shadow-2xl z-[100] animate-in slide-in-from-bottom duration-200"
+            className="fixed bottom-16 inset-x-0 bg-surface-container-lowest border-t border-outline-variant rounded-t-2xl p-4 z-[100] animate-in slide-in-from-bottom duration-150"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex justify-between items-center pb-3 border-b border-outline-variant/50 mb-3">
+            <div className="flex justify-between items-center pb-3 border-b border-outline-variant mb-3">
               <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-primary animate-pulse" />
-                <h3 className="font-bold text-sm text-on-surface">Menu Operasional</h3>
+                <span className="w-2 h-2 rounded-full bg-primary" />
+                <h3 className="font-heading font-bold text-sm text-on-surface">Menu Operasional</h3>
               </div>
               <button
                 onClick={() => setShowMenu(false)}
                 aria-label="Tutup menu operasional"
-                className="p-1 text-on-surface-variant hover:text-on-surface rounded-lg bg-surface-container-high cursor-pointer"
+                className="p-1.5 text-on-surface-variant hover:text-on-surface rounded-lg bg-surface-container-low cursor-pointer"
               >
                 <X size={18} />
               </button>
             </div>
 
             <div className="grid grid-cols-3 gap-2">
-              {userRole === 'owner' && onToggleAi && <button onClick={() => { onToggleAi(); setShowMenu(false); }} className="flex flex-col items-center justify-center p-3 rounded-xl bg-surface-container-low border border-outline-variant text-on-surface"><Sparkles size={20} /><span className="text-xs mt-1">Velo AI</span></button>}
+              {userRole === 'owner' && onToggleAi && (
+                <button
+                  onClick={() => { onToggleAi(); setShowMenu(false); }}
+                  className="flex flex-col items-center justify-center p-3 rounded-xl bg-primary-container border border-signal-teal/40 text-on-primary-container transition-colors cursor-pointer"
+                >
+                  <MessageSquareText size={20} className="mb-1" />
+                  <span className="text-[11px] font-semibold">Velo AI</span>
+                </button>
+              )}
+
               <button
                 onClick={() => { onReprint?.(); setShowMenu(false); }}
                 disabled={!onReprint}
-                className="flex flex-col items-center justify-center p-3 rounded-xl bg-surface-container-low border border-outline-variant/60 text-on-surface hover:bg-surface-container-high disabled:opacity-40 transition-all cursor-pointer"
+                className="flex flex-col items-center justify-center p-3 rounded-xl bg-surface-dim border border-outline-variant text-on-surface hover:bg-surface-container-high disabled:opacity-40 transition-colors cursor-pointer"
               >
                 <Printer size={20} className="mb-1 text-primary" />
                 <span className="text-[11px] font-semibold">Cetak Struk</span>
@@ -76,7 +85,7 @@ export default function BottomNav({
               {onToggleCalculator && (
                 <button
                   onClick={() => { onToggleCalculator(); setShowMenu(false); }}
-                  className="flex flex-col items-center justify-center p-3 rounded-xl bg-surface-container-low border border-outline-variant/60 text-on-surface hover:bg-surface-container-high transition-all cursor-pointer"
+                  className="flex flex-col items-center justify-center p-3 rounded-xl bg-surface-dim border border-outline-variant text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer"
                 >
                   <Calculator size={20} className="mb-1 text-secondary" />
                   <span className="text-[11px] font-semibold">Kalkulator</span>
@@ -86,7 +95,7 @@ export default function BottomNav({
               {onToggleShortcuts && (
                 <button
                   onClick={() => { onToggleShortcuts(); setShowMenu(false); }}
-                  className="flex flex-col items-center justify-center p-3 rounded-xl bg-surface-container-low border border-outline-variant/60 text-on-surface hover:bg-surface-container-high transition-all cursor-pointer"
+                  className="flex flex-col items-center justify-center p-3 rounded-xl bg-surface-dim border border-outline-variant text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer"
                 >
                   <Keyboard size={20} className="mb-1 text-tertiary" />
                   <span className="text-[11px] font-semibold">Shortcuts</span>
@@ -95,15 +104,15 @@ export default function BottomNav({
 
               <button
                 onClick={() => { onToggleTheme(); setShowMenu(false); }}
-                className="flex flex-col items-center justify-center p-3 rounded-xl bg-surface-container-low border border-outline-variant/60 text-on-surface hover:bg-surface-container-high transition-all cursor-pointer"
+                className="flex flex-col items-center justify-center p-3 rounded-xl bg-surface-dim border border-outline-variant text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer"
               >
-                {theme === 'dark' ? <Sun size={20} className="mb-1 text-amber-400" /> : <Moon size={20} className="mb-1 text-indigo-400" />}
+                {theme === 'dark' ? <Sun size={20} className="mb-1 text-warning" /> : <Moon size={20} className="mb-1 text-secondary" />}
                 <span className="text-[11px] font-semibold">{theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}</span>
               </button>
 
               <button
                 onClick={() => window.location.reload()}
-                className="flex flex-col items-center justify-center p-3 rounded-xl bg-surface-container-low border border-outline-variant/60 text-on-surface hover:bg-surface-container-high transition-all cursor-pointer"
+                className="flex flex-col items-center justify-center p-3 rounded-xl bg-surface-dim border border-outline-variant text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer"
               >
                 <RefreshCw size={20} className="mb-1 text-on-surface-variant" />
                 <span className="text-[11px] font-semibold">Refresh</span>
@@ -112,16 +121,18 @@ export default function BottomNav({
               {activeSession && onCloseSession && (
                 <button
                   onClick={() => { onCloseSession(); setShowMenu(false); }}
-                  className="flex flex-col items-center justify-center p-3 rounded-xl bg-error-container/20 border border-error/30 text-error hover:bg-error-container/40 transition-all cursor-pointer"
+                  className="flex flex-col items-center justify-center p-3 rounded-xl bg-error-container border border-error/25 text-on-error-container transition-colors cursor-pointer"
                 >
-                  <LogOut size={20} className="mb-1 text-error" />
+                  <LogOut size={20} className="mb-1" />
                   <span className="text-[11px] font-semibold">Tutup Shift</span>
                 </button>
               )}
             </div>
 
-            <div className="mt-3 pt-3 border-t border-outline-variant/50 flex justify-between items-center">
-              <span className="text-[11px] text-on-surface-variant font-medium">Sesi: <strong className="text-on-surface">{userRole || 'Cashier'}</strong></span>
+            <div className="mt-3 pt-3 border-t border-outline-variant flex justify-between items-center">
+              <span className="text-[11px] text-on-surface-variant font-medium">
+                Sesi: <strong className="text-on-surface capitalize">{userRole || 'Cashier'}</strong>
+              </span>
               <button
                 onClick={onLogout}
                 className="px-3 py-1.5 rounded-lg bg-error-container text-on-error-container text-xs font-bold flex items-center gap-1.5 cursor-pointer"
@@ -138,20 +149,24 @@ export default function BottomNav({
       <nav
         id="mobile-bottom-nav"
         aria-label="Mobile Navigation"
-        className="fixed bottom-0 inset-x-0 h-16 bg-surface-container/95 backdrop-blur-md border-t border-outline-variant flex items-center justify-around z-40 sm:hidden px-2 shadow-lg"
+        className="fixed bottom-0 inset-x-0 h-16 bg-surface-container-lowest/97 backdrop-blur-sm border-t border-outline-variant flex items-center justify-around z-40 sm:hidden px-2"
       >
-        <Link href="/mobile" className="flex flex-col items-center justify-center flex-1 min-h-11 text-on-surface-variant"><House size={20} /><span className="text-xs mt-0.5">Beranda</span></Link>
+        <Link href="/mobile" className="flex flex-col items-center justify-center flex-1 min-h-11 text-on-surface-variant hover:text-on-surface">
+          <House size={20} />
+          <span className="text-[10px] mt-0.5 font-medium">Beranda</span>
+        </Link>
+
         {/* Mode Kasir / Warung */}
         <button
           onClick={() => onModeChange('warung')}
           aria-pressed={mode === 'warung'}
-          className={`flex flex-col items-center justify-center flex-1 py-1 rounded-xl transition-all cursor-pointer ${
+          className={`flex flex-col items-center justify-center flex-1 py-1.5 rounded-lg transition-colors cursor-pointer ${
             mode === 'warung'
-              ? 'text-primary font-bold bg-primary-container/30'
+              ? 'text-on-primary-container font-bold bg-primary-container'
               : 'text-on-surface-variant hover:text-on-surface'
           }`}
         >
-          <Store size={20} className={mode === 'warung' ? 'scale-110 transition-transform' : ''} />
+          <Store size={20} />
           <span className="text-[10px] mt-0.5">Kasir</span>
         </button>
 
@@ -159,13 +174,13 @@ export default function BottomNav({
         <button
           onClick={() => onModeChange('agent')}
           aria-pressed={mode === 'agent'}
-          className={`flex flex-col items-center justify-center flex-1 py-1 rounded-xl transition-all cursor-pointer ${
+          className={`flex flex-col items-center justify-center flex-1 py-1.5 rounded-lg transition-colors cursor-pointer ${
             mode === 'agent'
-              ? 'text-primary font-bold bg-primary-container/30'
+              ? 'text-white font-bold bg-[#044A4D]'
               : 'text-on-surface-variant hover:text-on-surface'
           }`}
         >
-          <Wallet size={20} className={mode === 'agent' ? 'scale-110 transition-transform' : ''} />
+          <Wallet size={20} />
           <span className="text-[10px] mt-0.5">Agent</span>
         </button>
 
@@ -174,13 +189,13 @@ export default function BottomNav({
           <button
             onClick={() => onModeChange('admin')}
             aria-pressed={mode === 'admin'}
-            className={`flex flex-col items-center justify-center flex-1 py-1 rounded-xl transition-all cursor-pointer ${
+            className={`flex flex-col items-center justify-center flex-1 py-1.5 rounded-lg transition-colors cursor-pointer ${
               mode === 'admin'
-                ? 'text-primary font-bold bg-primary-container/30'
+                ? 'text-on-primary-container font-bold bg-primary-container'
                 : 'text-on-surface-variant hover:text-on-surface'
             }`}
           >
-            <Shield size={20} className={mode === 'admin' ? 'scale-110 transition-transform' : ''} />
+            <Shield size={20} />
             <span className="text-[10px] mt-0.5">Admin</span>
           </button>
         )}
@@ -188,8 +203,8 @@ export default function BottomNav({
         {/* More Operations Menu */}
         <button
           onClick={() => setShowMenu(prev => !prev)}
-          className={`flex flex-col items-center justify-center flex-1 py-1 rounded-xl transition-all cursor-pointer ${
-            showMenu ? 'text-primary bg-primary-container/30 font-bold' : 'text-on-surface-variant hover:text-on-surface'
+          className={`flex flex-col items-center justify-center flex-1 py-1.5 rounded-lg transition-colors cursor-pointer ${
+            showMenu ? 'text-on-primary-container bg-primary-container font-bold' : 'text-on-surface-variant hover:text-on-surface'
           }`}
         >
           <Menu size={20} />

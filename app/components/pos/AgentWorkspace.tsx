@@ -60,8 +60,8 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 const STATUS_ICON: Record<string, React.ReactNode> = {
-  success:  <CheckCircle2 size={14} className="text-emerald-400" />,
-  pending:  <Clock        size={14} className="text-amber-400"   />,
+  success:  <CheckCircle2 size={14} className="text-success" />,
+  pending:  <Clock        size={14} className="text-warning"   />,
   failed:   <XCircle      size={14} className="text-error"       />,
   reversed: <XCircle      size={14} className="text-on-surface-variant" />,
 };
@@ -72,7 +72,7 @@ function CategoryTile({ cat, onClick }: { cat: CategoryGroup; onClick: () => voi
   return (
     <button
       onClick={onClick}
-      className="flex flex-col items-center gap-2 p-3 rounded-xl border-2 bg-surface-container border-outline-variant hover:bg-surface-container-high hover:border-primary/40 hover:shadow-lg hover:shadow-primary/10 transition-all active:scale-[0.97]"
+      className="flex flex-col items-center gap-2 p-3 rounded-xl border bg-surface-container-lowest border-outline-variant hover:bg-surface-container-low hover:border-signal-teal transition-colors cursor-pointer"
     >
       <div className="text-2xl leading-none">{cat.icon}</div>
       <div className="font-label-md text-label-md font-semibold text-on-surface text-center leading-tight">
@@ -95,8 +95,8 @@ function ProductTile({ product, selected, onClick }: {
       onClick={onClick}
       className={`flex items-center gap-3 p-3 rounded-xl border-2 text-left transition-all ${
         selected
-          ? 'bg-primary-container border-primary shadow-lg shadow-primary/20 scale-[1.01]'
-          : 'bg-surface-container border-outline-variant hover:bg-surface-container-high hover:border-primary/40'
+          ? 'bg-primary-container border-signal-teal ring-1 ring-signal-teal'
+          : 'bg-surface-container-lowest border-outline-variant hover:bg-surface-container-low hover:border-signal-teal/60'
       }`}
     >
       <div className={`text-xl shrink-0 ${selected ? '' : 'opacity-70'}`}>
