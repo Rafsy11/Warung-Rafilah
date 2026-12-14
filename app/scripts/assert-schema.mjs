@@ -6,7 +6,7 @@ const client = new pg.Client({ host: process.env.PGHOST, port: Number(process.en
   database: process.env.POSTGRES_DB, connectionTimeoutMillis: 10000 });
 try {
   await client.connect();
-  const { rowCount } = await client.query("SELECT 1 FROM warung.schema_migrations WHERE filename='022_transaction_integrity.sql'");
+  const { rowCount } = await client.query("SELECT 1 FROM warung.schema_migrations WHERE filename='023_store_settings.sql'");
   if (!rowCount) throw new Error('Schema belum siap. Jalankan bash deploy-update.sh dengan backup eksternal.');
 } catch (error) {
   console.error('POS tidak dimulai:', error.message);

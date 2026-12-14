@@ -13,7 +13,8 @@ export type AuditAction =
   | 'float_adjust'
   | 'transaction_create'
   | 'transaction_manual_confirm'
-  | 'closing_perform';
+  | 'closing_perform'
+  | 'store_settings_update';
 
 export interface AuditLogEntry {
   user_id?: string;

@@ -11,6 +11,7 @@ import { jakartaDate, mobileGet, MobileApiError, rupiah, type MobileProduct, typ
 import MobileProducts from './MobileProducts';
 import MobileRecords from './MobileRecords';
 import FahinexLogo from '@/components/brand/FahinexLogo';
+import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 
 const Scanner = dynamic(() => import('@/components/pos/CameraScannerModal'), { ssr: false });
 type Tab = 'home' | 'products' | 'sales' | 'debts';
@@ -24,6 +25,7 @@ const tabs = [
 
 export default function MobileWorkspace() {
   const router = useRouter();
+  const { settings: storeSettings } = useStoreSettings();
   const [tab, setTab] = useState<Tab>('home');
   const [user, setUser] = useState<User | null>(null);
   const [products, setProducts] = useState<MobileProduct[]>([]);
@@ -126,9 +128,9 @@ export default function MobileWorkspace() {
   return (
     <div className="mobile-workspace">
       <header className="mobile-header">
-        <Link href="/mobile" className="mobile-brand" aria-label="Fahinex POS — Warung Rafilah">
+        <Link href="/mobile" className="mobile-brand" aria-label={`Fahinex POS — ${storeSettings.store_name}`}>
           <FahinexLogo variant="horizontal" tone="auto" size="xs" />
-          <span className="mobile-brand-sub">Warung Rafilah</span>
+          <span className="mobile-brand-sub">{storeSettings.store_name}</span>
         </Link>
         <div className="mobile-header-actions">
           <button aria-label={dark ? 'Gunakan tema terang' : 'Gunakan tema gelap'} onClick={() => { const next = !dark; document.documentElement.classList.toggle('dark', next); document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', next ? 'dark' : 'light'); try { localStorage.setItem('theme', next ? 'dark' : 'light'); } catch {} setDark(next); }}>{dark ? <Sun size={20} /> : <Moon size={20} />}</button>
@@ -151,9 +153,9 @@ export default function MobileWorkspace() {
             </div>
           </section>
           <section className="mobile-section" aria-labelledby="mobile-summary-title">
-            <div className="mobile-section-heading"><h2 id="mobile-summary-title">Penjualan warung hari ini</h2><button onClick={() => changeTab('sales')}>Rincian <ArrowRight size={16} /></button></div>
+            <div className="mobile-section-heading"><h2 id="mobile-summary-title">Penjualan hari ini</h2><button onClick={() => changeTab('sales')}>Rincian <ArrowRight size={16} /></button></div>
             {summary ? <dl className="mobile-summary"><div><dt>Total penjualan selesai</dt><dd>{rupiah(summary.gross_revenue)}</dd></div><div><dt>Transaksi selesai</dt><dd>{summary.transaction_count}</dd></div></dl> : <p className="mobile-muted">{loading ? 'Memuat penjualan hari ini…' : 'Ringkasan belum tersedia.'}</p>}
-            <p className="mobile-caption">Tanggal mengikuti waktu Jakarta. Transaksi agen dicatat terpisah.</p>
+            <p className="mobile-caption">Tanggal mengikuti waktu Jakarta.{storeSettings.ppob_enabled ? ' Transaksi agen dicatat terpisah.' : ''}</p>
           </section>
           <section className="mobile-section" aria-labelledby="mobile-app-title">
             <h2 id="mobile-app-title">Aplikasi di HP</h2>

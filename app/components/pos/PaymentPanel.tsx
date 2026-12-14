@@ -3,8 +3,9 @@
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import type { Discount } from '@/types/api';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { Banknote, QrCode, MonitorSmartphone, Coins, User, Search, X, UserPlus } from 'lucide-react';
+import { Banknote, QrCode, MonitorSmartphone, Coins, User, Search, X, Tag } from 'lucide-react';
 import QuickAddCustomerModal from '@/components/pos/QuickAddCustomerModal';
+import ModalDialog from '@/components/ui/ModalDialog';
 
 export type PaymentMethod = 'CASH' | 'QRIS' | 'SPLIT' | 'DEBT';
 
@@ -318,7 +319,7 @@ export default function PaymentPanel({
         <section id="payment-totals-card" aria-label="Ringkasan Total Harga" className="pos-payment-total flex flex-col gap-1 shrink-0">
           {warungTotal > 0 && (
             <div className="flex justify-between items-center text-on-surface-variant text-xs border-b border-outline-variant/30 pb-1">
-              <span>Total Warung</span>
+              <span>Subtotal</span>
               <span className="font-mono font-semibold text-on-surface">Rp {warungTotal.toLocaleString('id-ID')}</span>
             </div>
           )}
@@ -435,13 +436,14 @@ export default function PaymentPanel({
                         handleApplyPresetNominal(Number(d.discount_value));
                       }
                     }}
-                    className={`text-[9px] font-medium px-1.5 py-0.5 rounded border ${
+                    className={`text-[9px] font-medium px-1.5 py-0.5 rounded border inline-flex items-center gap-1 ${
                       meetsMin
                         ? 'bg-primary/10 text-primary border-primary/20 hover:bg-primary/20 cursor-pointer'
                         : 'bg-surface-container-low border-outline-variant text-on-surface-variant/40 cursor-not-allowed'
                     }`}
                   >
-                    🏷️ {d.name} ({d.value_type === 'percentage' ? `${d.discount_value}%` : `Rp ${Number(d.discount_value).toLocaleString('id-ID')}`})
+                    <Tag size={10} aria-hidden="true" />
+                    <span>{d.name} ({d.value_type === 'percentage' ? `${d.discount_value}%` : `Rp ${Number(d.discount_value).toLocaleString('id-ID')}`})</span>
                   </button>
                 );
               })}
@@ -504,92 +506,91 @@ export default function PaymentPanel({
           </div>
         </div>
 
-        {/* ── QRIS Input & Overpayment (Kembalian Tunai) ──────────────────── */}
+        {/* ── QRIS Input & Overpayment (Collapsed by default for clean counter UX) ── */}
         {method === 'QRIS' && (
-          <div className="pos-payment-group flex flex-col gap-2 shrink-0">
-            <div className="flex justify-between items-center text-xs font-semibold text-on-surface-variant">
-              <span>Nominal QRIS Di-scan</span>
-              <span className="text-[10px] text-primary font-mono bg-primary/10 px-1.5 py-0.5 rounded font-semibold">
-                Lebih Bayar / Kembalian
-              </span>
-            </div>
+          <details className="pos-payment-group pos-discount shrink-0">
+            <summary className="pos-discount-summary">
+              <span>{qrisReceived > grandTotal ? 'Lebih Bayar QRIS' : 'Opsi Lebih Bayar / Kembalian'}</span>
+              <span>{qrisReceived > grandTotal ? `+Rp ${(qrisReceived - grandTotal).toLocaleString('id-ID')}` : '+'}</span>
+            </summary>
 
-            <div className="relative">
-              <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant text-xs font-medium">Rp</span>
-              <input
-                id="input-qris-received"
-                aria-label="Nominal pembayaran QRIS"
-                inputMode="numeric"
-                type="text"
-                data-received-input="true"
-                value={qrisReceived ? qrisReceived.toLocaleString('id-ID') : ''}
-                onChange={e => {
-                  const raw = e.target.value.replace(/[^0-9]/g, '');
-                  setQrisReceived(Number(raw) || 0);
-                }}
-                placeholder={grandTotal.toLocaleString('id-ID')}
-                className="w-full bg-surface-container-low border border-outline-variant rounded-lg py-1 pl-8 pr-3 text-on-surface font-mono font-bold text-xs focus:border-primary focus:outline-none transition-colors"
-              />
-            </div>
+            <div className="flex flex-col gap-2 pt-1">
+              <div className="relative">
+                <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant text-xs font-medium">Rp</span>
+                <input
+                  id="input-qris-received"
+                  aria-label="Nominal pembayaran QRIS"
+                  inputMode="numeric"
+                  type="text"
+                  data-received-input="true"
+                  value={qrisReceived ? qrisReceived.toLocaleString('id-ID') : ''}
+                  onChange={e => {
+                    const raw = e.target.value.replace(/[^0-9]/g, '');
+                    setQrisReceived(Number(raw) || 0);
+                  }}
+                  placeholder={grandTotal.toLocaleString('id-ID')}
+                  className="w-full bg-surface-container-low border border-outline-variant rounded-lg py-1.5 pl-8 pr-3 text-on-surface font-mono font-bold text-xs focus:border-primary focus:outline-none transition-colors"
+                />
+              </div>
 
-            {/* Quick QRIS Presets */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1">
-              <button
-                type="button"
-                onClick={() => setQrisReceived(grandTotal)}
-                className="bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface rounded py-1 cursor-pointer text-[10px] font-bold text-center"
-              >
-                Pas
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const base = qrisReceived > 0 ? qrisReceived : grandTotal;
-                  setQrisReceived(base + 2000);
-                }}
-                className="bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface rounded py-1 cursor-pointer text-[10px] font-medium text-center"
-              >
-                +2k
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const base = qrisReceived > 0 ? qrisReceived : grandTotal;
-                  setQrisReceived(base + 5000);
-                }}
-                className="bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface rounded py-1 cursor-pointer text-[10px] font-medium text-center"
-              >
-                +5k
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const base = qrisReceived > 0 ? qrisReceived : grandTotal;
-                  setQrisReceived(base + 10000);
-                }}
-                className="bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface rounded py-1 cursor-pointer text-[10px] font-medium text-center"
-              >
-                +10k
-              </button>
-            </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1">
+                <button
+                  type="button"
+                  onClick={() => setQrisReceived(grandTotal)}
+                  className="bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface rounded py-1 cursor-pointer text-[10px] font-bold text-center"
+                >
+                  Pas
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const base = qrisReceived > 0 ? qrisReceived : grandTotal;
+                    setQrisReceived(base + 2000);
+                  }}
+                  className="bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface rounded py-1 cursor-pointer text-[10px] font-medium text-center"
+                >
+                  +2k
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const base = qrisReceived > 0 ? qrisReceived : grandTotal;
+                    setQrisReceived(base + 5000);
+                  }}
+                  className="bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface rounded py-1 cursor-pointer text-[10px] font-medium text-center"
+                >
+                  +5k
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const base = qrisReceived > 0 ? qrisReceived : grandTotal;
+                    setQrisReceived(base + 10000);
+                  }}
+                  className="bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface rounded py-1 cursor-pointer text-[10px] font-medium text-center"
+                >
+                  +10k
+                </button>
+              </div>
 
-            {/* Highlight Cash Change if qrisReceived > grandTotal */}
-            {qrisReceived > grandTotal && (
-              <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-2 flex flex-col gap-0.5 animate-in fade-in duration-150">
-                <div className="flex justify-between items-center">
-                  <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wide">
-                    💵 Kembalian Tunai:
-                  </span>
-                  <span className="font-mono text-sm font-extrabold text-emerald-600 dark:text-emerald-300">
-                    Rp {(qrisReceived - grandTotal).toLocaleString('id-ID')}
+              {qrisReceived > grandTotal && (
+                <div className="bg-success-container border border-success/30 rounded-lg p-2 flex flex-col gap-0.5 animate-in fade-in duration-150">
+                  <div className="flex justify-between items-center">
+                    <span className="text-[11px] font-bold text-on-success-container uppercase tracking-wide inline-flex items-center gap-1">
+                      <Banknote size={12} aria-hidden="true" />
+                      Kembalian Tunai:
+                    </span>
+                    <span className="font-mono text-sm font-extrabold text-success">
+                      Rp {(qrisReceived - grandTotal).toLocaleString('id-ID')}
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-on-success-container/85 font-medium">
+                    Serahkan Rp {(qrisReceived - grandTotal).toLocaleString('id-ID')} uang tunai dari laci kasir ke pelanggan.
                   </span>
                 </div>
-                <span className="text-[10px] text-emerald-800/80 dark:text-emerald-300/80 font-medium">
-                  Serahkan Rp {(qrisReceived - grandTotal).toLocaleString('id-ID')} uang tunai dari laci kasir ke pelanggan.
-                </span>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          </details>
         )}
 
         {/* ── Cash Input (only when CASH method selected) ──────────────────── */}
@@ -651,10 +652,10 @@ export default function PaymentPanel({
         {/* Split Input */}
         {method === 'SPLIT' && (
           <div className="pos-payment-group flex flex-col gap-1.5 shrink-0">
-            <span className="text-xs font-semibold text-on-surface-variant">Split (Cash + QRIS)</span>
+            <span className="text-xs font-semibold text-on-surface-variant">Gabungan (Tunai + QRIS)</span>
             
             <div className="flex flex-col gap-0.5">
-              <label className="text-[10px] text-on-surface-variant font-medium">Nominal Tunai (Cash)</label>
+              <label className="text-[10px] text-on-surface-variant font-medium">Nominal Tunai</label>
               <div className="relative">
                 <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant text-xs font-medium">Rp</span>
                 <input
@@ -771,9 +772,9 @@ export default function PaymentPanel({
               : method === 'QRIS' 
               ? 'Bayar QRIS [Enter]' 
               : method === 'SPLIT' 
-              ? 'Bayar Split [Enter]' 
+              ? 'Bayar Gabungan [Enter]' 
               : method === 'DEBT' 
-              ? 'Proses Bon Hutang [Enter]' 
+              ? 'Catat Bon [Enter]' 
               : 'Proses Bayar [Enter]'}
           </span>
         </button>
@@ -791,13 +792,17 @@ export default function PaymentPanel({
 
   if (isMobileDrawer) {
     return (
-      <div className="sm:hidden fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm flex items-end justify-center p-0 animate-in fade-in duration-150" onClick={onCloseMobileDrawer}>
-
-        <div className="pos-mobile-payment-sheet w-full flex flex-col bg-surface-container-low rounded-t-2xl border-t border-outline-variant p-2 shadow-2xl" onClick={e => e.stopPropagation()}>
-
-          {panelContent}
-        </div>
-      </div>
+      <ModalDialog
+        id="mobile-payment-dialog"
+        open
+        onClose={() => onCloseMobileDrawer?.()}
+        title="Pembayaran Kasir"
+        icon={<Banknote size={18} aria-hidden="true" />}
+        maxWidth="28rem"
+        bodyClassName="p-2 overflow-y-auto flex-1 min-h-0"
+      >
+        {panelContent}
+      </ModalDialog>
     );
   }
 

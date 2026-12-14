@@ -1,8 +1,8 @@
 {
   "id": "/mobile",
-  "name": "Fahinex POS — Warung Rafilah",
+  "name": "Fahinex POS",
   "short_name": "Fahinex POS",
-  "description": "Point of Sale kasir, layanan agen digital, dan kontrol stok Warung Rafilah oleh Fahinex",
+  "description": "Point of Sale kasir, kontrol stok, dan operasional UMKM oleh Fahinex",
   "start_url": "/mobile",
   "scope": "/",
   "display": "standalone",

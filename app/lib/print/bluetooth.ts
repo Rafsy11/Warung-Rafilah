@@ -4,6 +4,7 @@
  */
 
 import type { ReceiptData, WarungReceiptData, AgentReceiptData } from './receipt';
+import { DEFAULT_STORE_SETTINGS, type StoreSettings } from '@/lib/store-settings-types';
 
 const ESC = '\x1B';
 const GS = '\x1D';
@@ -17,19 +18,38 @@ function padLine(left: string, right: string, width = 32): string {
   return left + ' '.repeat(spaceCount) + right;
 }
 
-export function generateEscPosCommands(data: ReceiptData, charWidth = 32): Uint8Array {
+/**
+ * Generates ESC/POS thermal receipt bytes using dynamic store branding metadata.
+ *
+ * @param data - Typed retail or agent receipt data.
+ * @param charWidth - Printer character width (default 32 for 58mm thermal rolls).
+ * @param store - Optional store settings overriding default store header/footer.
+ * @returns Encoded UTF-8 ESC/POS command buffer.
+ * @example
+ * generateEscPosCommands(receipt, 32, { store_name: 'Toko Makmur' });
+ */
+export function generateEscPosCommands(
+  data: ReceiptData,
+  charWidth = 32,
+  store?: Partial<StoreSettings>
+): Uint8Array {
+  const storeName = (store?.store_name?.trim() || DEFAULT_STORE_SETTINGS.store_name).toUpperCase();
+  const storeAddr = store?.store_address?.trim() || '';
+  const storePhone = store?.store_phone?.trim() || '';
+  const receiptFooter = store?.receipt_footer?.trim() || DEFAULT_STORE_SETTINGS.receipt_footer;
+
   let text = '';
 
   // Initialize printer
   text += `${ESC}@`;
 
   // Center align & Bold Title
-  text += `${ESC}a\x01`; // Align center
-  text += `${ESC}E\x01`; // Bold ON
-  text += 'WARUNG RAFILAH\n';
-  text += `${ESC}E\x00`; // Bold OFF
-  text += 'Jl. Mawar No.2335, Sukarami\n';
-  text += 'Telp: 082339176569\n';
+  text += `${ESC}a\x01`;
+  text += `${ESC}E\x01`;
+  text += `${storeName}\n`;
+  text += `${ESC}E\x00`;
+  if (storeAddr) text += `${storeAddr}\n`;
+  if (storePhone) text += `Telp: ${storePhone}\n`;
   text += '-'.repeat(charWidth) + '\n';
 
   if (data.type === 'warung') {
@@ -37,7 +57,7 @@ export function generateEscPosCommands(data: ReceiptData, charWidth = 32): Uint8
     const ts = new Date(d.timestamp);
     const dateStr = `${ts.toLocaleDateString('id-ID')} ${ts.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}`;
 
-    text += `${ESC}a\x00`; // Align left
+    text += `${ESC}a\x00`;
     text += `No   : ${d.transaction_code}\n`;
     text += `Waktu: ${dateStr}\n`;
     text += `Kasir: ${d.cashier}\n`;
@@ -51,9 +71,9 @@ export function generateEscPosCommands(data: ReceiptData, charWidth = 32): Uint8
     });
 
     text += '-'.repeat(charWidth) + '\n';
-    text += `${ESC}E\x01`; // Bold ON
+    text += `${ESC}E\x01`;
     text += padLine('TOTAL', formatRp(d.total), charWidth) + '\n';
-    text += `${ESC}E\x00`; // Bold OFF
+    text += `${ESC}E\x00`;
 
     if (d.discount && d.discount > 0) {
       text += padLine('Hemat', formatRp(d.discount), charWidth) + '\n';
@@ -66,7 +86,7 @@ export function generateEscPosCommands(data: ReceiptData, charWidth = 32): Uint8
     const ts = new Date(d.timestamp);
     const dateStr = `${ts.toLocaleDateString('id-ID')} ${ts.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}`;
 
-    text += `${ESC}a\x00`; // Align left
+    text += `${ESC}a\x00`;
     text += `No   : ${d.transaction_code}\n`;
     text += `Waktu: ${dateStr}\n`;
     text += `Layanan: ${d.service_label}\n`;
@@ -75,17 +95,16 @@ export function generateEscPosCommands(data: ReceiptData, charWidth = 32): Uint8
     text += padLine('Nominal', formatRp(d.amount), charWidth) + '\n';
     text += padLine('Biaya Admin', formatRp(d.admin_fee), charWidth) + '\n';
     text += '-'.repeat(charWidth) + '\n';
-    text += `${ESC}E\x01`; // Bold ON
+    text += `${ESC}E\x01`;
     text += padLine('TOTAL BAYAR', formatRp(d.total_charge), charWidth) + '\n';
-    text += `${ESC}E\x00`; // Bold OFF
+    text += `${ESC}E\x00`;
   }
 
   // Footer
   text += '-'.repeat(charWidth) + '\n';
-  text += `${ESC}a\x01`; // Align center
-  text += 'Terima Kasih Atas Kunjungan Anda\n';
-  text += 'Barang yg dibeli tdk dpt ditukar\n\n\n\n';
-  text += `${GS}V\x00`; // Full cut (if supported)
+  text += `${ESC}a\x01`;
+  text += `${receiptFooter}\n\n\n\n`;
+  text += `${GS}V\x00`;
 
   const encoder = new TextEncoder();
   return encoder.encode(text);
@@ -97,7 +116,10 @@ type BluetoothNavigator = Navigator & { bluetooth?: { requestDevice(options: { f
 let cachedBluetoothDevice: PrintDevice | null = null;
 let cachedCharacteristic: PrintCharacteristic | null = null;
 
-export async function printViaBluetooth(data: ReceiptData): Promise<boolean> {
+export async function printViaBluetooth(
+  data: ReceiptData,
+  store?: Partial<StoreSettings>
+): Promise<boolean> {
   const bluetooth = typeof navigator !== 'undefined' ? (navigator as BluetoothNavigator).bluetooth : undefined;
   if (typeof window === 'undefined' || !bluetooth) {
     throw new Error('Web Bluetooth tidak didukung pada browser ini. Gunakan Chrome di Android.');
@@ -133,8 +155,7 @@ export async function printViaBluetooth(data: ReceiptData): Promise<boolean> {
       throw new Error('Tidak dapat menemukan characteristic printer untuk menulis data.');
     }
 
-    const payload = generateEscPosCommands(data);
-    // Send in chunks of 512 bytes for Bluetooth LE MTU limits
+    const payload = generateEscPosCommands(data, 32, store);
     const chunkSize = 512;
     for (let i = 0; i < payload.length; i += chunkSize) {
       const chunk = payload.slice(i, i + chunkSize);

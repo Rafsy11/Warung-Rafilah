@@ -4,7 +4,7 @@ import { Zap, X, ScanBarcode, Plus, Minus, Trash2, AlertCircle, Camera } from 'l
 import type { CartItem } from '@/types/pos';
 import { refreshProductCache, searchProductsLocal } from '@/lib/cache/product-cache';
 import CameraScannerModal from '@/components/pos/CameraScannerModal';
-
+import ModalDialog from '@/components/ui/ModalDialog';
 
 const SERVICES = [
   { type: 'e_wallet_topup',  label: 'E-Wallet Topup',  adminFee: 1000, commission: 1500 },
@@ -14,23 +14,24 @@ const SERVICES = [
   { type: 'transfer',        label: 'Transfer Dana',    adminFee: 3000, commission: 2500 },
 ] as const;
 
-
 export default function CartTable({
   items,
-  mode,
+  ppobEnabled = false,
   onScan,
   onRemove,
   onBulkRemove,
   onChangeQty,
   onAddDigitalItem,
+  onOpenCatalog,
 }: {
   items: CartItem[];
-  mode: 'warung' | 'agent';
+  ppobEnabled?: boolean;
   onScan: (barcode: string) => void;
   onRemove: (id: string) => void;
   onBulkRemove?: (ids: string[]) => void;
   onChangeQty?: (id: string, newQty: number) => void;
   onAddDigitalItem?: (item: CartItem) => void;
+  onOpenCatalog?: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [inputValue, setInputValue] = useState('');
@@ -39,13 +40,12 @@ export default function CartTable({
   const [selectedCartIds, setSelectedCartIds] = useState<string[]>([]);
   const [showCameraScanner, setShowCameraScanner] = useState(false);
 
-
-  // Focus input on mount and whenever mode or items count changes
+  // Focus input on mount and whenever items count changes
   useEffect(() => {
     if (window.matchMedia('(pointer: fine)').matches) inputRef.current?.focus();
-  }, [mode, items.length]);
+  }, [items.length]);
 
-  // Layanan Digital states
+  // Layanan Digital states (opt-in PPOB)
   const [showDigitalModal, setShowDigitalModal] = useState(false);
   const [selectedService, setSelectedService] = useState<typeof SERVICES[number]>(SERVICES[0]);
   const [digitalPhone, setDigitalPhone] = useState('');
@@ -74,7 +74,7 @@ export default function CartTable({
 
   // Fast debounced search for manual product lookup
   useDeferredEffect(() => {
-    if (mode !== 'warung' || inputValue.trim().length < 2) {
+    if (inputValue.trim().length < 2) {
       const timer = setTimeout(() => {
         setSearchResults([]);
         setSelectedIndex(-1);
@@ -82,7 +82,6 @@ export default function CartTable({
       return () => clearTimeout(timer);
     }
 
-    // Try instant local cache first
     const localMatches = searchProductsLocal(inputValue, 5);
     if (localMatches.length > 0) {
       setSearchResults(localMatches);
@@ -90,7 +89,6 @@ export default function CartTable({
       return;
     }
 
-    // Fallback to API search if local cache misses
     const timer = setTimeout(async () => {
       try {
         const res = await fetch(`/api/products?search=${encodeURIComponent(inputValue)}&limit=5`);
@@ -105,7 +103,7 @@ export default function CartTable({
     }, 150);
 
     return () => clearTimeout(timer);
-  }, [inputValue, mode]);
+  }, [inputValue]);
 
   useEffect(() => {
     const onAddNonBarcode = () => {
@@ -178,7 +176,6 @@ export default function CartTable({
   return (
     <section id="cart-table-section" aria-label="Tabel Keranjang Belanja" className="flex-1 flex flex-col bg-surface-container border border-outline-variant/50 rounded-2xl overflow-hidden shadow-md transition-all duration-200">
       <div id="cart-table-footer" className={`p-2.5 sm:p-3 bg-surface-container-low border-t border-outline-variant/50 flex flex-col gap-2 shrink-0 transition-all ${items.length > 0 ? 'pb-16 md:pb-3' : ''}`}>
-
         <div id="barcode-input-container" className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 relative">
           <form id="barcode-scan-form" onSubmit={(e) => e.preventDefault()} className="flex-1 relative w-full">
             <ScanBarcode size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant/60" />
@@ -189,12 +186,12 @@ export default function CartTable({
               value={inputValue}
               onChange={e => setInputValue(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder={mode === 'warung' ? "Scan barcode / cari barang" : "Cari transaksi agen"}
-              className="w-full bg-surface-container border border-outline-variant/60 rounded-xl pl-10 pr-24 py-2.5 text-on-surface font-label-md text-label-md focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all placeholder:text-on-surface-variant/40 shadow-inner font-mono font-semibold"
+              placeholder="Scan barcode atau ketik nama barang..."
+              className="w-full bg-surface-container border border-outline-variant/60 rounded-xl pl-10 pr-10 py-2.5 text-on-surface font-label-md text-label-md focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all placeholder:text-on-surface-variant/40 shadow-inner font-mono font-semibold"
               aria-label="Scan atau Cari Barcode Produk"
             />
-            <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
-              {inputValue && (
+            {inputValue && (
+              <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center">
                 <button
                   id="btn-clear-barcode-input"
                   type="button"
@@ -204,32 +201,20 @@ export default function CartTable({
                     setSelectedIndex(-1);
                     inputRef.current?.focus();
                   }}
-                  className="text-on-surface-variant hover:text-on-surface transition-colors p-1"
+                  className="text-on-surface-variant hover:text-on-surface transition-colors p-1 cursor-pointer"
                   aria-label="Bersihkan Input Barcode"
                 >
                   <X size={14} />
                 </button>
-              )}
-              {mode === 'warung' && (
-                <button
-                  type="button"
-                  onClick={() => setShowCameraScanner(true)}
-                  className="p-1 bg-primary/10 hover:bg-primary hover:text-white text-primary rounded-lg transition-all cursor-pointer shrink-0 md:hidden"
-                  title="Scan Barcode via Kamera HP"
-                  aria-label="Buka Pemindai Kamera"
-                >
-                  <Camera size={16} />
-                </button>
-              )}
-            </div>
-
+              </div>
+            )}
 
             {/* Fast Autocomplete Dropdown */}
             {searchResults.length > 0 ? (
               <div id="barcode-search-results-dropdown" role="listbox" className="absolute left-0 top-full mt-2 w-full bg-surface-container border border-outline-variant rounded-xl shadow-2xl overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-150">
                 <div className="px-3 py-1.5 bg-surface-container-high font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider flex justify-between items-center border-b border-outline-variant/30">
                   <span>Hasil Pencarian ({searchResults.length})</span>
-                  <span className="text-[10px] text-on-surface-variant/60">Gunakan ↑↓ & Enter</span>
+                  <span className="text-[10px] text-on-surface-variant/60">Gunakan ↑↓ &amp; Enter</span>
                 </div>
                 <div className="max-h-48 overflow-y-auto divide-y divide-outline-variant/20">
                   {searchResults.map((p, index) => {
@@ -273,7 +258,7 @@ export default function CartTable({
                 >
                   <div className="flex flex-col">
                     <span className="font-bold text-xs">Produk &quot;{inputValue.trim()}&quot; Tidak Ditemukan</span>
-                    <span className="text-[10px] opacity-80">Klik untuk tambah sebagai Item Non-Barcode / Manual</span>
+                    <span className="text-[10px] opacity-80">Klik untuk tambah sebagai Item Manual</span>
                   </div>
                   <Plus size={16} />
                 </button>
@@ -281,18 +266,18 @@ export default function CartTable({
             ) : null}
           </form>
 
-          {mode === 'warung' && onAddDigitalItem && (
+          {onAddDigitalItem && (
             <div className="flex gap-2 w-full sm:w-auto shrink-0 flex-wrap">
               <button
                 id="btn-open-camera-scanner"
                 type="button"
                 onClick={() => setShowCameraScanner(true)}
-                className="flex-1 sm:flex-initial bg-primary text-on-primary hover:bg-primary/90 rounded-xl px-3 py-2 flex md:hidden items-center justify-center gap-1.5 font-bold text-xs shadow-md shrink-0 cursor-pointer active:scale-95 border border-primary/30"
+                className="flex-1 sm:flex-initial bg-primary text-on-primary hover:bg-primary-hover rounded-xl px-3 py-2 flex md:hidden items-center justify-center gap-1.5 font-bold text-xs shrink-0 cursor-pointer active:scale-95 border border-primary/30"
                 title="Buka Kamera HP untuk Scan Barcode"
                 aria-label="Scan Barcode Kamera HP"
               >
                 <Camera size={15} />
-                <span>SCAN KAMERA</span>
+                <span>Scan Kamera</span>
               </button>
               <button
                 id="btn-open-custom-item-modal"
@@ -301,28 +286,28 @@ export default function CartTable({
                   setCustomName(inputValue.trim());
                   setShowCustomModal(true);
                 }}
-                className="flex-1 sm:flex-initial bg-primary/10 hover:bg-primary hover:text-white text-primary rounded-xl px-2.5 py-2 flex items-center justify-center gap-1 font-bold text-xs border border-primary/20 cursor-pointer active:scale-95 shadow-sm"
-                title="Tambah barang tanpa barcode / item manual"
-                aria-label="Tambah Item Non-Barcode"
+                className="flex-1 sm:flex-initial bg-primary-container hover:bg-primary hover:text-on-primary text-on-primary-container rounded-xl px-3 py-2 flex items-center justify-center gap-1.5 font-semibold text-xs border border-signal-teal/30 cursor-pointer active:scale-95 transition-colors"
+                title="Tambah barang tanpa barcode / item manual [Alt+N]"
+                aria-label="Tambah Item Manual"
               >
                 <Plus size={14} className="shrink-0" />
-                <span>NON-BARCODE</span>
+                <span>Item Manual</span>
               </button>
-              <button
-                id="btn-open-digital-modal"
-                type="button"
-                onClick={() => setShowDigitalModal(true)}
-                className="flex-1 sm:flex-initial bg-secondary-container hover:bg-secondary hover:text-white text-on-secondary-container rounded-xl px-2.5 py-2 flex items-center justify-center gap-1 font-bold text-xs border border-secondary/20 cursor-pointer active:scale-95 shadow-sm"
-                aria-label="Buka Tambah Layanan Digital"
-              >
-                <Zap size={14} className="shrink-0" />
-                <span>+ DIGITAL</span>
-              </button>
+              {ppobEnabled && (
+                <button
+                  id="btn-open-digital-modal"
+                  type="button"
+                  onClick={() => setShowDigitalModal(true)}
+                  className="flex-1 sm:flex-initial bg-secondary-container hover:bg-secondary hover:text-white text-on-secondary-container rounded-xl px-2.5 py-2 flex items-center justify-center gap-1 font-bold text-xs border border-secondary/20 cursor-pointer active:scale-95 shadow-sm"
+                  aria-label="Buka Tambah Layanan Digital"
+                >
+                  <Zap size={14} className="shrink-0" />
+                  <span>+ Digital</span>
+                </button>
+              )}
             </div>
           )}
-
         </div>
-
       </div>
 
       {/* Cart Header (Desktop/Tablet >= 640px) */}
@@ -348,6 +333,7 @@ export default function CartTable({
           {selectedCartIds.length > 0 && onBulkRemove && (
             <button
               id="btn-bulk-remove-cart"
+              type="button"
               onClick={handleBulkRemoveClick}
               className="bg-error-container hover:bg-error text-on-error-container hover:text-on-error p-1.5 rounded-lg transition-colors cursor-pointer active:scale-95 shadow-sm"
               title="Hapus Terpilih"
@@ -362,13 +348,39 @@ export default function CartTable({
       {/* Cart Item Scroll List */}
       <div id="cart-item-list" role="region" aria-label="Daftar Barang Kasir" className="flex-1 overflow-y-auto bg-surface-dim/40 divide-y divide-outline-variant/30">
         {items.length === 0 ? (
-          <div id="cart-empty-state" className="flex flex-col items-center justify-center h-full text-on-surface-variant gap-4.5 p-6 select-none animate-in fade-in duration-300">
-            <div className="text-on-surface-variant">
-              <ScanBarcode size={36} className="stroke-[1.25] text-on-surface-variant" />
+          <div id="cart-empty-state" className="flex flex-col items-center justify-center h-full text-on-surface-variant gap-4 p-6 select-none animate-in fade-in duration-300">
+            <div className="w-14 h-14 rounded-2xl bg-surface-container-low border border-outline-variant flex items-center justify-center text-primary">
+              <ScanBarcode size={28} className="stroke-[1.5]" />
             </div>
-            <div className="text-center">
-              <p className="text-lg font-semibold text-on-surface">Mulai transaksi</p>
-              <p className="text-sm text-on-surface-variant mt-2 max-w-xs">Scan barcode atau cari nama barang. Produk yang dipilih akan muncul di sini.</p>
+            <div className="text-center max-w-sm">
+              <p className="text-base sm:text-lg font-heading font-bold text-on-surface">Siap Melayani Pelanggan</p>
+              <p className="text-xs sm:text-sm text-on-surface-variant mt-1.5 leading-relaxed">
+                Scan barcode barang, ketik nama produk (<kbd className="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant font-mono text-[11px] text-on-surface">F7</kbd>), atau tambah item manual (<kbd className="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant font-mono text-[11px] text-on-surface">Alt+N</kbd>).
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              {onAddDigitalItem && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomName(inputValue.trim());
+                    setShowCustomModal(true);
+                  }}
+                  className="px-3.5 py-2 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-xs font-semibold text-on-surface transition-colors cursor-pointer flex items-center gap-1.5"
+                >
+                  <Plus size={14} className="text-primary" />
+                  <span>Tambah Item Manual</span>
+                </button>
+              )}
+              {onOpenCatalog && (
+                <button
+                  type="button"
+                  onClick={onOpenCatalog}
+                  className="px-3.5 py-2 rounded-lg bg-primary-container hover:bg-primary text-on-primary-container hover:text-on-primary border border-signal-teal/30 text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  Kelola Katalog Produk
+                </button>
+              )}
             </div>
           </div>
         ) : (
@@ -376,7 +388,7 @@ export default function CartTable({
             const isSelected = selectedCartIds.includes(item.id);
             return (
               <React.Fragment key={item.id}>
-                {/* ── Mobile Touch Card View (<640px) ── */}
+                {/* Mobile Touch Card View (<640px) */}
                 <article className={`sm:hidden flex flex-col p-3 px-4 gap-2 border-b border-outline-variant/30 transition-colors ${
                   isSelected ? 'bg-primary/15 ring-1 ring-inset ring-primary/40' : 'bg-surface-container-low/40'
                 }`}>
@@ -388,7 +400,7 @@ export default function CartTable({
                           <span className="px-1.5 py-0.5 rounded text-xs font-bold bg-secondary/15 text-secondary border border-secondary/25 shrink-0">AGEN</span>
                         )}
                         {item.appliedTierName && (
-                          <span className="text-xs text-emerald-400 font-bold tracking-wide">
+                          <span className="text-xs text-success font-bold tracking-wide">
                             ★ {item.appliedTierName}
                           </span>
                         )}
@@ -396,9 +408,11 @@ export default function CartTable({
                       <span className="font-mono text-xs text-on-surface-variant/70 mt-0.5">{item.barcode}</span>
                     </div>
                     <button
+                      type="button"
                       onClick={() => onRemove(item.id)}
                       className="p-1.5 text-error/80 hover:text-error hover:bg-error-container/20 rounded-lg shrink-0 transition-colors cursor-pointer"
                       title="Hapus item"
+                      aria-label={`Hapus ${item.name}`}
                     >
                       <Trash2 size={16} />
                     </button>
@@ -411,15 +425,19 @@ export default function CartTable({
                       {onChangeQty && !item.isAgent ? (
                         <div className="flex items-center bg-surface-container border border-outline-variant/60 rounded-xl p-0.5 shadow-sm">
                           <button
+                            type="button"
                             onClick={() => onChangeQty(item.id, Math.max(1, item.qty - 1))}
                             className="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface hover:bg-surface-container-high cursor-pointer"
+                            aria-label={`Kurangi kuantitas ${item.name}`}
                           >
                             <Minus size={13} />
                           </button>
                           <span className="w-7 text-center font-mono font-bold text-xs text-on-surface">{item.qty}</span>
                           <button
+                            type="button"
                             onClick={() => onChangeQty(item.id, item.qty + 1)}
                             className="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface hover:bg-surface-container-high cursor-pointer"
+                            aria-label={`Tambah kuantitas ${item.name}`}
                           >
                             <Plus size={13} />
                           </button>
@@ -434,7 +452,7 @@ export default function CartTable({
                   </div>
                 </article>
 
-                {/* ── Desktop Grid Row View (>=640px) ── */}
+                {/* Desktop Grid Row View (>=640px) */}
                 <article
                   id={`cart-item-${item.id}`}
                   className={`hidden sm:grid grid-cols-12 gap-2 p-3 px-5 items-center transition-colors font-body-md text-body-md ${
@@ -445,7 +463,6 @@ export default function CartTable({
                       : 'bg-surface-container/20 hover:bg-surface-container-high/40'
                   }`}
                 >
-
                   <div className="col-span-1 text-center flex items-center justify-center">
                     {onBulkRemove && (
                       <input
@@ -467,7 +484,7 @@ export default function CartTable({
                   <div className="col-span-3 min-w-0 font-medium text-on-surface flex flex-col">
                     <span className="truncate font-semibold">{item.name}</span>
                     {item.appliedTierName && (
-                      <span className="text-xs text-emerald-400 font-bold tracking-wide">
+                      <span className="text-xs text-success font-bold tracking-wide">
                         ★ {item.appliedTierName}
                       </span>
                     )}
@@ -477,6 +494,7 @@ export default function CartTable({
                       <div className="flex items-center bg-surface-container-low border border-outline-variant/60 rounded-lg p-0.5 shadow-sm">
                         <button
                           id={`btn-decrease-qty-${item.id}`}
+                          type="button"
                           onClick={() => onChangeQty(item.id, Math.max(1, item.qty - 1))}
                           className="w-6 h-6 rounded flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer"
                           title="Kurangi Qty"
@@ -497,6 +515,7 @@ export default function CartTable({
                         />
                         <button
                           id={`btn-increase-qty-${item.id}`}
+                          type="button"
                           onClick={() => onChangeQty(item.id, item.qty + 1)}
                           className="w-6 h-6 rounded flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer"
                           title="Tambah Qty"
@@ -516,6 +535,7 @@ export default function CartTable({
                     <span className="w-full text-right">Rp {item.subtotal.toLocaleString('id-ID')}</span>
                     <button
                       id={`btn-remove-item-${item.id}`}
+                      type="button"
                       onClick={() => onRemove(item.id)}
                       className="text-on-surface-variant/40 hover:text-error transition-colors p-1 rounded-lg hover:bg-error-container/30 cursor-pointer ml-2 shrink-0"
                       title="Hapus barang"
@@ -529,108 +549,29 @@ export default function CartTable({
             );
           })
         )}
-
       </div>
 
-      {/* Footer Barcode Scan Bar */}
-
-
-      {/* Add Digital Service Modal */}
-      {showDigitalModal && (
-        <div id="digital-service-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="digital-modal-title" className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div id="digital-service-modal-card" className="bg-surface-container rounded-2xl border border-outline-variant/50 p-6 w-full max-w-sm mx-4 flex flex-col gap-4.5 shadow-2xl animate-in zoom-in-95 duration-200">
-            <header className="flex items-center gap-2 border-b border-outline-variant/30 pb-3">
-              <Zap size={18} className="text-secondary" />
-              <h3 id="digital-modal-title" className="font-label-lg text-label-lg font-extrabold text-on-surface">Tambah Layanan Digital</h3>
-            </header>
-
-            {/* Service selector */}
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="select-digital-service" className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider font-semibold text-[10px]">Pilih Layanan</label>
-              <select
-                id="select-digital-service"
-                value={selectedService.type}
-                onChange={e => {
-                  const s = SERVICES.find(x => x.type === e.target.value);
-                  if (s) setSelectedService(s);
-                }}
-                className="bg-surface-dim border border-outline-variant/65 rounded-xl px-3 py-2.5 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-all w-full"
-              >
-                {SERVICES.map(s => (
-                  <option key={s.type} value={s.type}>{s.label}</option>
-                ))}
-              </select>
-            </div>
-
-            {/* Phone number */}
-            <div className="flex flex-col gap-1.5">
-              <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider font-semibold text-[10px]">No. HP Pelanggan</label>
-              <input
-                type="tel"
-                value={digitalPhone}
-                onChange={e => setDigitalPhone(e.target.value)}
-                placeholder="0812xxxxxxxx"
-                className="bg-surface-dim border border-outline-variant/65 rounded-xl px-3 py-2.5 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-all w-full"
-              />
-            </div>
-
-            {/* Amount */}
-            <div className="flex flex-col gap-1.5">
-              <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider font-semibold text-[10px]">Nominal Transaksi *</label>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant font-label-md text-label-md font-bold">Rp</span>
-                <input
-                  type="text"
-                  placeholder="0"
-                  value={digitalAmountStr ? Number(digitalAmountStr.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
-                  onChange={e => setDigitalAmountStr(e.target.value.replace(/[^0-9]/g, ''))}
-                  className="w-full bg-surface-dim border border-outline-variant/65 rounded-xl px-3 py-2.5 pl-10 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-all font-mono font-bold"
-                  required
-                />
-              </div>
-            </div>
-
-            {/* Fee breakdown */}
-            {parseInt(digitalAmountStr, 10) > 0 && (
-              <div className="bg-surface-dim/75 rounded-xl border border-outline-variant/40 p-3.5 flex flex-col gap-2 shadow-inner">
-                <div className="flex justify-between font-label-sm text-label-sm text-on-surface-variant">
-                  <span>Modal Layanan</span>
-                  <span className="text-on-surface font-mono font-semibold">Rp {parseInt(digitalAmountStr, 10).toLocaleString('id-ID')}</span>
-                </div>
-                <div className="flex justify-between font-label-sm text-label-sm text-on-surface-variant">
-                  <span>Biaya Admin</span>
-                  <span className="text-on-surface font-mono font-semibold">Rp {selectedService.adminFee.toLocaleString('id-ID')}</span>
-                </div>
-                <div className="border-t border-outline-variant/40 pt-2 flex justify-between font-label-md text-label-md">
-                  <span className="text-on-surface-variant font-medium">Total Ditagih</span>
-                  <span className="text-secondary font-bold font-mono text-base">
-                    Rp {(parseInt(digitalAmountStr, 10) + selectedService.adminFee).toLocaleString('id-ID')}
-                  </span>
-                </div>
-                <div className="flex justify-between font-label-sm text-label-sm">
-                  <span className="text-on-surface-variant">Komisi Agen</span>
-                  <span className="text-emerald-500 font-bold font-mono">+ Rp {selectedService.commission.toLocaleString('id-ID')}</span>
-                </div>
-              </div>
-            )}
-
-            {/* Error display */}
-            {digitalError && (
-              <div className="flex items-center gap-2 bg-error-container/40 text-on-error-container rounded-xl p-3 font-body-md text-body-md border border-error/15">
-                <AlertCircle size={16} className="shrink-0" />
-                <span>{digitalError}</span>
-              </div>
-            )}
-
-            {/* Actions */}
-            <div className="flex gap-3 border-t border-outline-variant/30 pt-3.5">
+      {/* Add Digital Service Modal (Opt-in PPOB) */}
+      {ppobEnabled && (
+        <ModalDialog
+          id="digital-service-modal-dialog"
+          open={showDigitalModal}
+          onClose={() => {
+            setShowDigitalModal(false);
+            setDigitalError('');
+          }}
+          title="Tambah Layanan Digital"
+          icon={<Zap size={18} aria-hidden="true" />}
+          maxWidth="25rem"
+          footer={
+            <>
               <button
                 type="button"
                 onClick={() => {
                   setShowDigitalModal(false);
                   setDigitalError('');
                 }}
-                className="flex-1 bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant/50 text-on-surface font-label-md text-label-md rounded-xl py-2.5 transition-all cursor-pointer font-semibold"
+                className="flex-1 bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface text-xs rounded-xl py-2.5 transition-all cursor-pointer font-semibold"
               >
                 Batal
               </button>
@@ -666,151 +607,228 @@ export default function CartTable({
                   };
 
                   onAddDigitalItem(newItem);
-                  
-                  // reset form
                   setDigitalPhone('');
                   setDigitalAmountStr('');
                   setDigitalError('');
                   setShowDigitalModal(false);
                 }}
-                className="flex-1 bg-secondary-container hover:bg-secondary hover:text-white text-on-secondary-container font-label-md text-label-md rounded-xl py-2.5 border border-secondary/20 transition-all font-bold cursor-pointer"
+                className="flex-1 bg-primary hover:bg-primary-hover text-on-primary text-xs rounded-xl py-2.5 transition-all font-bold cursor-pointer"
               >
                 Tambahkan
               </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Add Custom / Non-Barcode Item Modal */}
-      {showCustomModal && (
-        <div id="custom-item-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="custom-modal-title" className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div id="custom-item-modal-card" className="bg-surface-container rounded-2xl border border-outline-variant/50 p-6 w-full max-w-sm mx-4 flex flex-col gap-4 shadow-2xl animate-in zoom-in-95 duration-200">
-            <header className="flex items-center justify-between border-b border-outline-variant/30 pb-3">
-              <div className="flex items-center gap-2">
-                <Plus size={18} className="text-primary" />
-                <h3 id="custom-modal-title" className="font-label-lg text-label-lg font-extrabold text-on-surface">Item Non-Barcode / Manual</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowCustomModal(false)}
-                className="text-on-surface-variant hover:text-on-surface p-1 rounded-lg transition-colors cursor-pointer"
-              >
-                <X size={16} />
-              </button>
-            </header>
-
-            {/* Product Name */}
+            </>
+          }
+        >
+          <div id="digital-service-modal-card" className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
-              <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider font-semibold text-[10px]">Nama Barang / Produk *</label>
+              <label htmlFor="select-digital-service" className="text-xs text-on-surface-variant font-semibold">Pilih Layanan</label>
+              <select
+                id="select-digital-service"
+                value={selectedService.type}
+                onChange={e => {
+                  const s = SERVICES.find(x => x.type === e.target.value);
+                  if (s) setSelectedService(s);
+                }}
+                className="bg-surface-dim border border-outline-variant rounded-xl px-3 py-2.5 text-on-surface text-sm focus:border-primary outline-none transition-all w-full"
+              >
+                {SERVICES.map(s => (
+                  <option key={s.type} value={s.type}>{s.label}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="input-digital-phone" className="text-xs text-on-surface-variant font-semibold">No. HP Pelanggan</label>
               <input
-                type="text"
-                value={customName}
-                onChange={e => setCustomName(e.target.value)}
-                placeholder="contoh: Es Lilin, Gorengan, Kerupuk"
-                className="bg-surface-dim border border-outline-variant/65 rounded-xl px-3 py-2.5 text-on-surface font-label-md text-label-md focus:border-primary outline-none transition-all w-full font-semibold"
-                autoFocus
-                required
+                id="input-digital-phone"
+                type="tel"
+                inputMode="tel"
+                value={digitalPhone}
+                onChange={e => setDigitalPhone(e.target.value)}
+                placeholder="0812xxxxxxxx"
+                className="bg-surface-dim border border-outline-variant rounded-xl px-3 py-2.5 text-on-surface text-sm focus:border-primary outline-none transition-all w-full"
               />
             </div>
 
-            {/* Price & Quantity Grid */}
-            <div className="grid grid-cols-2 gap-3">
-              <div className="flex flex-col gap-1.5">
-                <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider font-semibold text-[10px]">Harga (Rp) *</label>
-                <div className="relative">
-                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant font-label-md text-label-md font-bold text-xs">Rp</span>
-                  <input
-                    type="text"
-                    placeholder="0"
-                    value={customPriceStr ? Number(customPriceStr.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
-                    onChange={e => setCustomPriceStr(e.target.value.replace(/[^0-9]/g, ''))}
-                    className="w-full bg-surface-dim border border-outline-variant/65 rounded-xl py-2 pl-8 pr-2 text-on-surface font-mono font-bold text-xs focus:border-primary outline-none transition-all"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider font-semibold text-[10px]">Kuantitas *</label>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="input-digital-amount" className="text-xs text-on-surface-variant font-semibold">Nominal Transaksi *</label>
+              <div className="relative">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-sm font-bold">Rp</span>
                 <input
-                  type="number"
-                  min="1"
-                  value={customQtyStr}
-                  onChange={e => setCustomQtyStr(e.target.value)}
-                  className="w-full bg-surface-dim border border-outline-variant/65 rounded-xl py-2 px-3 text-on-surface font-mono font-bold text-xs focus:border-primary outline-none transition-all"
+                  id="input-digital-amount"
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="0"
+                  value={digitalAmountStr ? Number(digitalAmountStr.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
+                  onChange={e => setDigitalAmountStr(e.target.value.replace(/[^0-9]/g, ''))}
+                  className="w-full bg-surface-dim border border-outline-variant rounded-xl px-3 py-2.5 pl-10 text-on-surface text-sm focus:border-primary outline-none transition-all font-mono font-bold"
                   required
                 />
               </div>
             </div>
 
-            {/* Error display */}
-            {customError && (
-              <div className="flex items-center gap-2 bg-error-container/40 text-on-error-container rounded-xl p-2.5 text-xs border border-error/15">
-                <AlertCircle size={14} className="shrink-0" />
-                <span>{customError}</span>
+            {parseInt(digitalAmountStr, 10) > 0 && (
+              <div className="bg-surface-dim rounded-xl border border-outline-variant p-3.5 flex flex-col gap-2">
+                <div className="flex justify-between text-xs text-on-surface-variant">
+                  <span>Modal Layanan</span>
+                  <span className="text-on-surface font-mono font-semibold">Rp {parseInt(digitalAmountStr, 10).toLocaleString('id-ID')}</span>
+                </div>
+                <div className="flex justify-between text-xs text-on-surface-variant">
+                  <span>Biaya Admin</span>
+                  <span className="text-on-surface font-mono font-semibold">Rp {selectedService.adminFee.toLocaleString('id-ID')}</span>
+                </div>
+                <div className="border-t border-outline-variant pt-2 flex justify-between text-sm">
+                  <span className="text-on-surface-variant font-medium">Total Ditagih</span>
+                  <span className="text-primary font-bold font-mono text-base">
+                    Rp {(parseInt(digitalAmountStr, 10) + selectedService.adminFee).toLocaleString('id-ID')}
+                  </span>
+                </div>
+                <div className="flex justify-between text-xs">
+                  <span className="text-on-surface-variant">Komisi Agen</span>
+                  <span className="text-success font-bold font-mono">+ Rp {selectedService.commission.toLocaleString('id-ID')}</span>
+                </div>
               </div>
             )}
 
-            {/* Actions */}
-            <div className="flex gap-3 border-t border-outline-variant/30 pt-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowCustomModal(false);
-                  setCustomError('');
-                }}
-                className="flex-1 bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant/50 text-on-surface text-xs rounded-xl py-2.5 transition-all cursor-pointer font-semibold"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!customName.trim()) {
-                    setCustomError('Nama barang harus diisi.');
-                    return;
-                  }
-                  const price = parseInt(customPriceStr.replace(/\D/g, ''), 10) || 0;
-                  if (price <= 0) {
-                    setCustomError('Harga barang harus lebih dari 0.');
-                    return;
-                  }
-                  const qty = parseInt(customQtyStr, 10) || 1;
-                  if (qty <= 0) {
-                    setCustomError('Kuantitas harus minimal 1.');
-                    return;
-                  }
-                  if (!onAddDigitalItem) return;
+            {digitalError && (
+              <div role="alert" className="flex items-center gap-2 bg-error-container text-on-error-container rounded-xl p-3 text-xs border border-error/25">
+                <AlertCircle size={16} className="shrink-0" />
+                <span>{digitalError}</span>
+              </div>
+            )}
+          </div>
+        </ModalDialog>
+      )}
 
-                  const timestamp = Date.now();
-                  const newItem: CartItem = {
-                    id: `custom-${timestamp}`,
-                    barcode: `NOBC-${timestamp}`,
-                    name: customName.trim(),
-                    qty: qty,
-                    price: price,
-                    subtotal: price * qty,
-                    isAgent: false,
-                  };
+      {/* Add Custom / Non-Barcode Item Modal */}
+      <ModalDialog
+        id="custom-item-modal-dialog"
+        open={showCustomModal}
+        onClose={() => {
+          setShowCustomModal(false);
+          setCustomError('');
+        }}
+        title="Item Manual / Tanpa Barcode"
+        subtitle="Tambahkan barang cepat langsung ke keranjang"
+        icon={<Plus size={18} aria-hidden="true" />}
+        maxWidth="25rem"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                setShowCustomModal(false);
+                setCustomError('');
+              }}
+              className="flex-1 bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface text-xs rounded-xl py-2.5 transition-all cursor-pointer font-semibold"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              form="custom-item-form"
+              className="flex-1 bg-primary hover:bg-primary-hover text-on-primary text-xs rounded-xl py-2.5 transition-all font-bold cursor-pointer"
+            >
+              Tambah ke Keranjang
+            </button>
+          </>
+        }
+      >
+        <form
+          id="custom-item-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!customName.trim()) {
+              setCustomError('Nama barang harus diisi.');
+              return;
+            }
+            const price = parseInt(customPriceStr.replace(/\D/g, ''), 10) || 0;
+            if (price <= 0) {
+              setCustomError('Harga barang harus lebih dari 0.');
+              return;
+            }
+            const qty = parseInt(customQtyStr, 10) || 1;
+            if (qty <= 0) {
+              setCustomError('Kuantitas harus minimal 1.');
+              return;
+            }
+            if (!onAddDigitalItem) return;
 
-                  onAddDigitalItem(newItem);
-                  
-                  // reset form
-                  setCustomName('');
-                  setCustomPriceStr('');
-                  setCustomQtyStr('1');
-                  setCustomError('');
-                  setShowCustomModal(false);
-                }}
-                className="flex-1 bg-primary hover:bg-primary/90 text-white text-xs rounded-xl py-2.5 transition-all font-bold cursor-pointer shadow-sm"
-              >
-                + Tambah Item
-              </button>
+            const timestamp = Date.now();
+            const newItem: CartItem = {
+              id: `custom-${timestamp}`,
+              barcode: `NOBC-${timestamp}`,
+              name: customName.trim(),
+              qty: qty,
+              price: price,
+              subtotal: price * qty,
+              isAgent: false,
+            };
+
+            onAddDigitalItem(newItem);
+            setCustomName('');
+            setCustomPriceStr('');
+            setCustomQtyStr('1');
+            setCustomError('');
+            setShowCustomModal(false);
+          }}
+          className="flex flex-col gap-4"
+        >
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="custom-item-name" className="text-xs text-on-surface-variant font-semibold">Nama Barang / Produk *</label>
+            <input
+              id="custom-item-name"
+              type="text"
+              value={customName}
+              onChange={e => { setCustomName(e.target.value); setCustomError(''); }}
+              placeholder="Contoh: Es Teh, Gorengan, Telur Eceran"
+              className="bg-surface-dim border border-outline-variant rounded-xl px-3 py-2.5 text-on-surface text-sm focus:border-primary outline-none transition-all w-full font-semibold"
+              autoFocus
+              required
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="custom-item-price" className="text-xs text-on-surface-variant font-semibold">Harga (Rp) *</label>
+              <div className="relative">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant font-bold text-xs">Rp</span>
+                <input
+                  id="custom-item-price"
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="0"
+                  value={customPriceStr ? Number(customPriceStr.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
+                  onChange={e => { setCustomPriceStr(e.target.value.replace(/[^0-9]/g, '')); setCustomError(''); }}
+                  className="w-full bg-surface-dim border border-outline-variant rounded-xl py-2.5 pl-9 pr-2.5 text-on-surface font-mono font-bold text-sm focus:border-primary outline-none transition-all"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="custom-item-qty" className="text-xs text-on-surface-variant font-semibold">Kuantitas *</label>
+              <input
+                id="custom-item-qty"
+                type="number"
+                inputMode="numeric"
+                min="1"
+                value={customQtyStr}
+                onChange={e => { setCustomQtyStr(e.target.value); setCustomError(''); }}
+                className="w-full bg-surface-dim border border-outline-variant rounded-xl py-2.5 px-3 text-on-surface font-mono font-bold text-sm focus:border-primary outline-none transition-all"
+                required
+              />
             </div>
           </div>
-        </div>
-      )}
+
+          {customError && (
+            <div role="alert" className="flex items-center gap-2 bg-error-container text-on-error-container rounded-xl p-2.5 text-xs border border-error/25">
+              <AlertCircle size={14} className="shrink-0" />
+              <span>{customError}</span>
+            </div>
+          )}
+        </form>
+      </ModalDialog>
 
       {/* Camera Barcode Scanner Modal */}
       {showCameraScanner && (
@@ -824,5 +842,3 @@ export default function CartTable({
     </section>
   );
 }
-
-

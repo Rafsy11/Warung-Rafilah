@@ -4,6 +4,7 @@ import "./globals.css";
 import "./pos-workspace.css";
 import { PwaRegistration } from '@/components/pwa/PwaRegistration';
 import { ToastProvider } from '@/components/ui/ToastProvider';
+import { StoreSettingsProvider } from '@/components/providers/StoreSettingsProvider';
 
 const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -37,8 +38,8 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "Fahinex POS — Warung Rafilah",
-  description: "Sistem Point of Sale, layanan agen digital, dan operasional Warung Rafilah oleh Fahinex",
+  title: "Fahinex POS",
+  description: "Sistem Point of Sale kasir, kontrol stok, dan operasional UMKM oleh Fahinex",
   applicationName: "Fahinex POS",
   manifest: "/manifest.json",
   icons: {
@@ -88,7 +89,9 @@ export default function RootLayout({
       </head>
       <body className="min-h-full flex flex-col">
         <PwaRegistration>
-          <ToastProvider>{children}</ToastProvider>
+          <ToastProvider>
+            <StoreSettingsProvider>{children}</StoreSettingsProvider>
+          </ToastProvider>
         </PwaRegistration>
       </body>
     </html>

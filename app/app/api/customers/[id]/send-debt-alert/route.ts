@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireRole } from '@/lib/rbac';
 import { enforceRateLimit } from '@/lib/rate-limiter';
+import { getStoreSettings } from '@/lib/store-settings';
+
+const DEFAULT_DEBT_ALERT_WEBHOOK = 'http://n8n:5678/webhook/BrtxwMY3malrlZKW/webhook/send-debt-alert';
 
 export async function POST(
   req: NextRequest,
@@ -36,11 +39,16 @@ export async function POST(
       return NextResponse.json({ error: 'Pelanggan tidak memiliki nomor telepon terdaftar.' }, { status: 400 });
     }
 
-    // Call n8n webhook
-    const n8nRes = await fetch('http://n8n:5678/webhook/BrtxwMY3malrlZKW/webhook/send-debt-alert', {
+    const storeSettings = await getStoreSettings();
+    const webhookUrl = process.env.N8N_DEBT_ALERT_WEBHOOK_URL || DEFAULT_DEBT_ALERT_WEBHOOK;
+
+    // Call n8n webhook with dynamic store metadata
+    const n8nRes = await fetch(webhookUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        store_name: storeSettings.store_name,
+        store_phone: storeSettings.store_phone,
         name: customer.name,
         phone: customer.phone,
         current_debt: customer.current_debt,

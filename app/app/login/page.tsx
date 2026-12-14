@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Eye, EyeOff, Loader2, AlertCircle, Sun, Moon, Check } from 'lucide-react';
 import { clearMobileSnapshot } from '@/lib/mobile-snapshot';
 import FahinexLogo from '@/components/brand/FahinexLogo';
+import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 
 const HIGHLIGHTS = [
   'Offline-resilient POS & cetak thermal senyap',
@@ -15,6 +16,7 @@ const HIGHLIGHTS = [
 export default function LoginPage() {
   const router   = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
+  const { settings, refreshSettings } = useStoreSettings();
 
   const [username, setUsername]             = useState('');
   const [password, setPassword]             = useState('');
@@ -102,6 +104,7 @@ export default function LoginPage() {
         }
 
         clearMobileSnapshot();
+        void refreshSettings();
         const next = new URLSearchParams(window.location.search).get('next');
         const target = next && /^\/(?:mobile|pos\/reports)(?:[/?#]|$)/.test(next) ? next
           : window.matchMedia('(max-width: 639px)').matches ? '/mobile' : '/';
@@ -114,7 +117,7 @@ export default function LoginPage() {
         setLoading(false);
       }
     },
-    [username, password, loading, lockoutSeconds, router, triggerShake]
+    [username, password, loading, lockoutSeconds, router, triggerShake, refreshSettings]
   );
 
   return (
@@ -141,7 +144,7 @@ export default function LoginPage() {
               Operasional UMKM Modern, Cepat &amp; Terukur.
             </h1>
             <p className="text-sm leading-relaxed text-zinc-400">
-              Point of Sale kasir, layanan agen digital, kontrol stok multi-satuan, dan asisten operasional terintegrasi dalam satu ruang kerja bersih.
+              Point of Sale kasir, kontrol stok multi-satuan, laporan keuangan, dan asisten operasional terintegrasi dalam satu ruang kerja bersih.
             </p>
           </div>
 
@@ -161,7 +164,7 @@ export default function LoginPage() {
         </div>
 
         <footer className="text-xs font-mono text-zinc-500">
-          Fahinex POS v2.4.0 · Merchant: Warung Rafilah
+          Fahinex POS v2.4.0 · Merchant: {settings.store_name}
         </footer>
       </aside>
 
@@ -176,7 +179,7 @@ export default function LoginPage() {
           <div className="flex flex-col items-center text-center mb-8 lg:hidden">
             <FahinexLogo variant="horizontal" tone="auto" size="md" clearSpace />
             <span className="text-xs font-medium text-on-surface-variant mt-1">
-              Warung Rafilah · Sistem Kasir &amp; Operasional
+              {settings.store_name} · {settings.store_subtitle}
             </span>
           </div>
 
@@ -187,7 +190,7 @@ export default function LoginPage() {
                 Masuk ke Kasir
               </h2>
               <p className="text-sm text-on-surface-variant mt-1">
-                Warung Rafilah · Masukkan username &amp; PIN akses
+                {settings.store_name} · Masukkan username &amp; PIN akses
               </p>
             </header>
 
@@ -289,7 +292,7 @@ export default function LoginPage() {
           </section>
 
           <p className="text-center text-on-surface-variant text-[11px] font-mono mt-5 lg:hidden">
-            Fahinex POS v2.4.0 · Warung Rafilah
+            Fahinex POS v2.4.0 · {settings.store_name}
           </p>
         </div>
       </main>

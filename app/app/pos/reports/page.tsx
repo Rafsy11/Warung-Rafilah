@@ -10,6 +10,8 @@ import {
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import FahinexLogo from '@/components/brand/FahinexLogo';
+import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
+import { slugifyStoreName } from '@/lib/store-settings-types';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -161,6 +163,8 @@ function StatCard({
 
 export default function ReportsPage() {
   const router = useRouter();
+  const { settings: storeSettings } = useStoreSettings();
+  const ppobEnabled = storeSettings.ppob_enabled;
 
   const [date, setDate]                     = useState(todayISO());
   const [activeTab, setActiveTab]           = useState<'financial' | 'profit' | 'closings' | 'net-profit'>('financial');
@@ -281,13 +285,14 @@ export default function ReportsPage() {
 
   const reload = useCallback((d: string) => {
     fetchWarung(d);
-    fetchAgent(d);
+    if (ppobEnabled) fetchAgent(d);
+    else setLoadingAgent(false);
     fetchTransactions(d);
     fetchExpiringProducts();
     if (activeTab === 'profit') fetchPerformance(d);
-    if (activeTab === 'closings') fetchClosings();
+    if (activeTab === 'closings' && ppobEnabled) fetchClosings();
     if (activeTab === 'net-profit') fetchNetProfit(d);
-  }, [fetchWarung, fetchAgent, fetchTransactions, fetchPerformance, fetchClosings, fetchNetProfit, fetchExpiringProducts, activeTab]);
+  }, [fetchWarung, fetchAgent, fetchTransactions, fetchPerformance, fetchClosings, fetchNetProfit, fetchExpiringProducts, activeTab, ppobEnabled]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -320,10 +325,10 @@ export default function ReportsPage() {
     let csvContent = "data:text/csv;charset=utf-8,";
     
     // Header
-    csvContent += `LAPORAN HARIAN POS WARUNG RAFILAH - TANGGAL: ${date}\n\n`;
+    csvContent += `LAPORAN HARIAN POS ${storeSettings.store_name.toUpperCase()} - TANGGAL: ${date}\n\n`;
     
-    // Warung Section
-    csvContent += "--- LAPORAN PENJUALAN WARUNG ---\n";
+    // Penjualan Ritel Section
+    csvContent += "--- LAPORAN PENJUALAN RITEL ---\n";
     if (warung) {
       csvContent += `Total Transaksi,${warung.transaction_count}\n`;
       csvContent += `Gross Revenue,Rp ${Number(warung.gross_revenue).toLocaleString('id-ID')}\n`;
@@ -340,30 +345,32 @@ export default function ReportsPage() {
       });
       csvContent += "\n";
     } else {
-      csvContent += "Tidak ada data penjualan warung.\n\n";
+      csvContent += "Tidak ada data penjualan ritel.\n\n";
     }
 
-    // Agent Section
-    csvContent += "--- LAPORAN TRANSAKSI AGEN ---\n";
-    if (agent) {
-      csvContent += `Total Transaksi Agen,${agent.transaction_count}\n`;
-      csvContent += `Volume Transaksi,Rp ${Number(agent.gross_volume).toLocaleString('id-ID')}\n`;
-      csvContent += `Total Komisi Agen,Rp ${Number(agent.total_commission).toLocaleString('id-ID')}\n`;
-      csvContent += `Total Admin Fee,Rp ${Number(agent.total_admin_fee).toLocaleString('id-ID')}\n\n`;
-      
-      // Agent breakdown
-      csvContent += "LAYANAN,JUMLAH TX,VOLUME,KOMISI\n";
-      agent.breakdown.forEach(b => {
-        csvContent += `"${SERVICE_LABEL[b.service_type] || b.service_type}",${b.count},${b.volume},${b.commission}\n`;
-      });
-    } else {
-      csvContent += "Tidak ada data transaksi agen.\n";
+    // Agent Section (only when PPOB enabled)
+    if (ppobEnabled) {
+      csvContent += "--- LAPORAN TRANSAKSI AGEN ---\n";
+      if (agent) {
+        csvContent += `Total Transaksi Agen,${agent.transaction_count}\n`;
+        csvContent += `Volume Transaksi,Rp ${Number(agent.gross_volume).toLocaleString('id-ID')}\n`;
+        csvContent += `Total Komisi Agen,Rp ${Number(agent.total_commission).toLocaleString('id-ID')}\n`;
+        csvContent += `Total Admin Fee,Rp ${Number(agent.total_admin_fee).toLocaleString('id-ID')}\n\n`;
+        
+        // Agent breakdown
+        csvContent += "LAYANAN,JUMLAH TX,VOLUME,KOMISI\n";
+        agent.breakdown.forEach(b => {
+          csvContent += `"${SERVICE_LABEL[b.service_type] || b.service_type}",${b.count},${b.volume},${b.commission}\n`;
+        });
+      } else {
+        csvContent += "Tidak ada data transaksi agen.\n";
+      }
     }
 
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `Laporan_POS_${date}.csv`);
+    link.setAttribute("download", `Laporan_POS_${slugifyStoreName(storeSettings.store_name)}_${date}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -389,7 +396,7 @@ export default function ReportsPage() {
           <FahinexLogo variant="mark" tone="auto" size="xs" />
           <div className="h-5 w-px bg-outline-variant" aria-hidden="true" />
           <BarChart3 size={18} className="text-primary" />
-          <h1 className="font-heading text-base sm:text-lg font-bold text-on-surface">Laporan Detail · Warung Rafilah</h1>
+          <h1 className="font-heading text-base sm:text-lg font-bold text-on-surface">Laporan Detail · {storeSettings.store_name}</h1>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2 sm:gap-3">
           <input
@@ -439,16 +446,18 @@ export default function ReportsPage() {
         >
           Laba Produk
         </button>
-        <button
-          onClick={() => setActiveTab('closings')}
-          className={`font-label-md text-label-md px-3.5 py-2 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-            activeTab === 'closings'
-              ? 'bg-primary text-on-primary font-semibold'
-              : 'text-on-surface-variant hover:bg-surface-container-high/50'
-          }`}
-        >
-          Histori Tutup Kas
-        </button>
+        {ppobEnabled && (
+          <button
+            onClick={() => setActiveTab('closings')}
+            className={`font-label-md text-label-md px-3.5 py-2 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              activeTab === 'closings'
+                ? 'bg-primary text-on-primary font-semibold'
+                : 'text-on-surface-variant hover:bg-surface-container-high/50'
+            }`}
+          >
+            Histori Tutup Kas Agen
+          </button>
+        )}
         <button
           onClick={() => setActiveTab('net-profit')}
           className={`font-label-md text-label-md px-3.5 py-2 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
@@ -468,17 +477,17 @@ export default function ReportsPage() {
             <section className="flex flex-col gap-3">
               <div className="flex items-center gap-2">
                 <ShoppingCart size={16} className="text-secondary" />
-                <h2 className="font-label-lg text-label-lg font-bold text-on-surface uppercase tracking-wider">Warung</h2>
+                <h2 className="font-label-lg text-label-lg font-bold text-on-surface uppercase tracking-wider">Penjualan Ritel</h2>
               </div>
 
               {loadingWarung ? (
                 <div className="flex items-center gap-2 text-on-surface-variant py-4">
-                  <Loader2 size={18} className="animate-spin" /> Memuat data warung...
+                  <Loader2 size={18} className="animate-spin" /> Memuat data penjualan...
                 </div>
               ) : !warung || Number(warung.transaction_count) === 0 ? (
                 <div className="bg-surface-container rounded-xl border border-outline-variant p-6 flex items-center gap-3 text-on-surface-variant">
                   <PackageSearch size={20} />
-                  <span className="font-body-md text-body-md">Tidak ada transaksi warung pada tanggal ini.</span>
+                  <span className="font-body-md text-body-md">Tidak ada transaksi penjualan pada tanggal ini.</span>
                 </div>
               ) : (
                 <div className="flex flex-col gap-3">
@@ -588,7 +597,8 @@ export default function ReportsPage() {
               )}
             </section>
 
-            {/* ── AGENT SECTION ─────────────────────────────────────────────── */}
+            {/* ── AGENT SECTION (Opt-in PPOB Only) ─────────────────────────── */}
+            {ppobEnabled && (
             <section className="flex flex-col gap-3">
               <div className="flex items-center gap-2">
                 <Wallet size={16} className="text-primary" />
@@ -685,6 +695,7 @@ export default function ReportsPage() {
                 </div>
               )}
             </section>
+            )}
 
             {/* Expiry warning */}
             {expiringProducts.length > 0 && (
@@ -780,8 +791,8 @@ export default function ReportsPage() {
           </section>
         )}
 
-        {/* Tab Histori Tutup Kas */}
-        {activeTab === 'closings' && (
+        {/* Tab Histori Tutup Kas (Opt-in PPOB Only) */}
+        {ppobEnabled && activeTab === 'closings' && (
           <section className="flex flex-col gap-4 bg-surface-container rounded-xl border border-outline-variant p-4 overflow-hidden shadow-md">
             <div className="flex justify-between items-center shrink-0 border-b border-outline-variant/30 pb-3">
               <div className="flex items-center gap-2">
@@ -877,10 +888,12 @@ export default function ReportsPage() {
                       <span className="text-on-surface-variant">Gross Margin Ritel (Jual − Modal)</span>
                       <span className="font-bold text-success font-mono">+ {formatRp(netProfit.gross_margin)}</span>
                     </div>
-                    <div className="flex justify-between items-center">
-                      <span className="text-on-surface-variant">Komisi Agen PPOB</span>
-                      <span className="font-bold text-success font-mono">+ {formatRp(netProfit.agent_commission)}</span>
-                    </div>
+                    {ppobEnabled && (
+                      <div className="flex justify-between items-center">
+                        <span className="text-on-surface-variant">Komisi Agen PPOB</span>
+                        <span className="font-bold text-success font-mono">+ {formatRp(netProfit.agent_commission)}</span>
+                      </div>
+                    )}
                     <div className="h-px bg-outline-variant/30 my-1" />
                     <div className="flex justify-between items-center">
                       <span className="text-on-surface-variant flex items-center gap-1.5">

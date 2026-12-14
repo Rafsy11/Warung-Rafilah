@@ -15,13 +15,19 @@ export default function MobileRecords({ kind, owner, refreshKey, onError }: { ki
   const [error, setError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true); setError('');
-    const task = kind === 'sales'
-      ? Promise.all([mobileGet<{ items: Sale[] }>(`/api/sales?date=${jakartaDate()}&limit=30`, controller.signal), mobileGet<MobileSummary>(`/api/sales/daily-summary?date=${jakartaDate()}`, controller.signal)])
-          .then(([list, daily]) => { setSales(list.items); setSummary(daily); })
-      : mobileGet<{ items: Customer[] }>('/api/customers', controller.signal).then(data => setCustomers(data.items.filter(c => Number(c.current_debt) > 0).sort((a, b) => Number(b.current_debt) - Number(a.current_debt))));
-    task.catch(caught => { if (!controller.signal.aborted) setError(onError(caught)); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
+    const timer = setTimeout(() => {
+      setLoading(true);
+      setError('');
+      const task = kind === 'sales'
+        ? Promise.all([mobileGet<{ items: Sale[] }>(`/api/sales?date=${jakartaDate()}&limit=30`, controller.signal), mobileGet<MobileSummary>(`/api/sales/daily-summary?date=${jakartaDate()}`, controller.signal)])
+            .then(([list, daily]) => { setSales(list.items); setSummary(daily); })
+        : mobileGet<{ items: Customer[] }>('/api/customers', controller.signal).then(data => setCustomers(data.items.filter(c => Number(c.current_debt) > 0).sort((a, b) => Number(b.current_debt) - Number(a.current_debt))));
+      task.catch(caught => { if (!controller.signal.aborted) setError(onError(caught)); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    }, 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [kind, refreshKey, onError]);
   if (!owner && kind === 'debts') return <div className="mobile-empty"><BookOpen size={28} /><p>Ringkasan bon hanya tersedia untuk pemilik.</p></div>;
   return <section className="mobile-section" aria-labelledby="mobile-records-title">

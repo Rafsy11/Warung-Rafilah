@@ -4,7 +4,10 @@ import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import type { DebtEntry, CustomerSale, ShrinkageSummary, ConsignmentSummary, ConsignmentLog, PricingTier, SessionHistory, ProcurementItem } from '@/types/api';
 import React, { useState, useEffect, useCallback } from 'react';
 import dynamic from 'next/dynamic';
-import { Package, Search, Plus, Edit2, Trash2, X, Save, AlertCircle, Loader2, History, Scale, Wallet, RefreshCw, Users, User, Tag, Truck, Percent, TrendingUp } from 'lucide-react';
+import { Package, Search, Plus, Edit2, Trash2, X, Save, AlertCircle, Loader2, History, Scale, Wallet, RefreshCw, Users, User, Tag, Truck, Percent, TrendingUp, Settings, Globe, Banknote } from 'lucide-react';
+import ModalDialog from '@/components/ui/ModalDialog';
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 
 
 // Dynamically import heavy tab components — code-split out of main Admin bundle
@@ -20,6 +23,10 @@ const ProductConversionTab = dynamic(() => import('./admin/ProductConversionTab'
 const FinancialAccountingTab = dynamic(() => import('./admin/FinancialAccountingTab'), {
   ssr: false,
   loading: () => <div className="flex items-center justify-center h-48 text-on-surface-variant"><Loader2 size={20} className="animate-spin mr-2" />Memuat laporan keuangan...</div>,
+});
+const StoreSettingsTab = dynamic(() => import('./admin/StoreSettingsTab'), {
+  ssr: false,
+  loading: () => <div className="flex items-center justify-center h-48 text-on-surface-variant"><Loader2 size={20} className="animate-spin mr-2" />Memuat pengaturan toko...</div>,
 });
 
 
@@ -101,12 +108,37 @@ interface Discount {
 }
 
 interface AdminWorkspaceProps {
-  onToast: (msg: string, type: 'success' | 'error') => void;
+  onToast: (msg: string, type: 'success' | 'error' | 'info') => void;
   scannedBarcode?: { code: string; timestamp: number } | null;
+  initialTab?: 'products' | 'settings';
 }
 
-export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspaceProps) {
-  const [activeTab, setActiveTab] = useState<'products' | 'adjust' | 'convert' | 'customers' | 'sessions' | 'float' | 'consignment' | 'procurement' | 'discounts' | 'accounting' | 'history'>('products');
+type AdminTab = 'products' | 'adjust' | 'convert' | 'customers' | 'sessions' | 'float' | 'consignment' | 'procurement' | 'discounts' | 'accounting' | 'history' | 'settings';
+
+export default function AdminWorkspace({ onToast, scannedBarcode, initialTab = 'products' }: AdminWorkspaceProps) {
+  const { settings: storeSettings } = useStoreSettings();
+  const ppobEnabled = storeSettings.ppob_enabled;
+  const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    tone: 'primary' | 'danger';
+    onConfirm: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  useDeferredEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
+
+  useDeferredEffect(() => {
+    if (!ppobEnabled && activeTab === 'float') {
+      setActiveTab('products');
+    }
+  }, [ppobEnabled, activeTab]);
 
   const [products, setProducts] = useState<Product[]>([]);
   const [totalProductsCount, setTotalProductsCount] = useState<number>(0);
@@ -353,27 +385,34 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
     }
   }, []);
 
-  const handleSettleConsignment = async (supplierName: string) => {
-    if (!confirm(`Apakah Anda yakin ingin melunasi seluruh setoran penjualan barang titipan untuk "${supplierName}"?`)) return;
-    setSaving(true);
-    try {
-      const res = await fetch('/api/consignment/ledger', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ supplier_name: supplierName })
-      });
-      if (res.ok) {
-        onToast(`✓ Setoran barang titipan untuk "${supplierName}" berhasil dilunasi.`, 'success');
-        fetchConsignmentData();
-      } else {
-        const err = await res.json();
-        onToast(err.error || 'Gagal melunasi setoran.', 'error');
-      }
-    } catch {
-      onToast('Koneksi database bermasalah.', 'error');
-    } finally {
-      setSaving(false);
-    }
+  const handleSettleConsignment = (supplierName: string) => {
+    setConfirmState({
+      title: 'Lunasi Setoran Konsinyasi?',
+      description: `Seluruh setoran penjualan barang titipan untuk "${supplierName}" akan ditandai lunas.`,
+      confirmLabel: 'Ya, Lunasi',
+      tone: 'primary',
+      onConfirm: async () => {
+        setSaving(true);
+        try {
+          const res = await fetch('/api/consignment/ledger', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ supplier_name: supplierName })
+          });
+          if (res.ok) {
+            onToast(`✓ Setoran barang titipan untuk "${supplierName}" berhasil dilunasi.`, 'success');
+            fetchConsignmentData();
+          } else {
+            const err = await res.json();
+            onToast(err.error || 'Gagal melunasi setoran.', 'error');
+          }
+        } catch {
+          onToast('Koneksi database bermasalah.', 'error');
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   };
 
   const fetchProcurementList = useCallback(async () => {
@@ -498,19 +537,26 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
     }
   };
 
-  const handleDeleteDiscount = async (id: string, name: string) => {
-    if (!confirm(`Hapus diskon "${name}"? Tindakan ini tidak dapat dibatalkan.`)) return;
-    try {
-      const res = await fetch(`/api/discounts/${id}`, { method: 'DELETE' });
-      if (res.ok) {
-        onToast(`✓ Diskon "${name}" berhasil dihapus.`, 'success');
-        fetchDiscounts();
-      } else {
-        onToast('Gagal menghapus diskon.', 'error');
-      }
-    } catch {
-      onToast('Koneksi bermasalah.', 'error');
-    }
+  const handleDeleteDiscount = (id: string, name: string) => {
+    setConfirmState({
+      title: 'Hapus Diskon?',
+      description: `Diskon "${name}" akan dihapus permanen dan tidak dapat dibatalkan.`,
+      confirmLabel: 'Hapus Diskon',
+      tone: 'danger',
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`/api/discounts/${id}`, { method: 'DELETE' });
+          if (res.ok) {
+            onToast(`✓ Diskon "${name}" berhasil dihapus.`, 'success');
+            fetchDiscounts();
+          } else {
+            onToast('Gagal menghapus diskon.', 'error');
+          }
+        } catch {
+          onToast('Koneksi bermasalah.', 'error');
+        }
+      },
+    });
   };
 
   // Fetch data on tab change
@@ -724,25 +770,32 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
     }
   };
 
-  const handleDeleteCustomer = async (id: string, name: string) => {
-    if (!confirm(`Apakah Anda yakin ingin menonaktifkan pelanggan "${name}"?`)) return;
-    try {
-      const res = await fetch(`/api/customers/${id}`, {
-        method: 'DELETE',
-      });
-      if (res.ok) {
-        onToast(`✓ Pelanggan "${name}" berhasil dinonaktifkan.`, 'success');
-        fetchCustomers(searchCustomerQuery);
-        if (selectedCustomerDetail?.id === id) {
-          setSelectedCustomerDetail(null);
+  const handleDeleteCustomer = (id: string, name: string) => {
+    setConfirmState({
+      title: 'Nonaktifkan Pelanggan?',
+      description: `Pelanggan "${name}" akan dinonaktifkan dari daftar aktif toko.`,
+      confirmLabel: 'Nonaktifkan',
+      tone: 'danger',
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`/api/customers/${id}`, {
+            method: 'DELETE',
+          });
+          if (res.ok) {
+            onToast(`✓ Pelanggan "${name}" berhasil dinonaktifkan.`, 'success');
+            fetchCustomers(searchCustomerQuery);
+            if (selectedCustomerDetail?.id === id) {
+              setSelectedCustomerDetail(null);
+            }
+          } else {
+            const err = await res.json();
+            onToast(err.error || 'Gagal menghapus pelanggan.', 'error');
+          }
+        } catch {
+          onToast('Koneksi bermasalah saat menghapus.', 'error');
         }
-      } else {
-        const err = await res.json();
-        onToast(err.error || 'Gagal menghapus pelanggan.', 'error');
-      }
-    } catch {
-      onToast('Koneksi bermasalah saat menghapus.', 'error');
-    }
+      },
+    });
   };
 
   const fetchCustomerHistory = useCallback(async (id: string) => {
@@ -954,154 +1007,183 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
 
   return (
     <section id="admin-workspace-section" aria-label="Operasional & Manajemen Toko Admin" className="flex-1 flex flex-col lg:flex-row gap-3.5 overflow-y-auto lg:overflow-hidden h-full w-full min-w-0">
-      {/* Side Navbar / Tab Switcher */}
+      {/* Side Navbar / Tab Switcher — 3 Focused UMKM Domains */}
       <nav id="admin-sidebar-nav" aria-label="Navigasi Menu Admin" className="w-full lg:w-56 xl:w-60 bg-surface-container-lowest border border-outline-variant rounded-xl p-1.5 lg:p-2 gap-1 flex flex-row lg:flex-col shrink-0 overflow-x-auto lg:overflow-y-auto no-scrollbar lg:h-full">
-        <span className="hidden lg:block font-medium text-xs text-on-surface-variant px-3 pt-2.5 pb-1 select-none shrink-0">Operasional Toko</span>
+        <span className="hidden lg:block font-semibold text-[11px] uppercase tracking-wider text-on-surface-variant px-3 pt-2 pb-1 select-none shrink-0">Katalog &amp; Stok</span>
 
-        
         <button
+          type="button"
           aria-current={activeTab === 'products' ? 'page' : undefined}
           onClick={() => setActiveTab('products')}
-          className={`font-label-md text-label-md px-3 md:px-4 py-2 md:py-2.5 rounded-lg flex items-center gap-2 md:gap-3 transition-all cursor-pointer shrink-0 whitespace-nowrap md:whitespace-normal md:w-full text-left ${
+          className={`font-label-md text-label-md px-3 md:px-3.5 py-2 rounded-lg flex items-center gap-2.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap lg:whitespace-normal lg:w-full text-left border ${
             activeTab === 'products'
-              ? 'bg-secondary-container text-on-secondary-container font-semibold'
-              : 'text-on-surface-variant hover:bg-surface-container-high/50'
+              ? 'bg-primary-container text-on-primary-container border-signal-teal/30 font-semibold'
+              : 'border-transparent text-on-surface-variant hover:bg-surface-container-high/60 hover:text-on-surface'
           }`}
         >
           <Package size={16} />
-          Produk & Stok
+          Produk &amp; Stok
         </button>
         <button
+          type="button"
           aria-current={activeTab === 'discounts' ? 'page' : undefined}
           onClick={() => setActiveTab('discounts')}
-          className={`font-label-md text-label-md px-3 md:px-4 py-2 md:py-2.5 rounded-lg flex items-center gap-2 md:gap-3 transition-all cursor-pointer shrink-0 whitespace-nowrap md:whitespace-normal md:w-full text-left ${
+          className={`font-label-md text-label-md px-3 md:px-3.5 py-2 rounded-lg flex items-center gap-2.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap lg:whitespace-normal lg:w-full text-left border ${
             activeTab === 'discounts'
-              ? 'bg-secondary-container text-on-secondary-container font-semibold'
-              : 'text-on-surface-variant hover:bg-surface-container-high/50'
+              ? 'bg-primary-container text-on-primary-container border-signal-teal/30 font-semibold'
+              : 'border-transparent text-on-surface-variant hover:bg-surface-container-high/60 hover:text-on-surface'
           }`}
         >
           <Percent size={16} />
           Manajemen Diskon
         </button>
         <button
-          aria-current={activeTab === 'consignment' ? 'page' : undefined}
-          onClick={() => setActiveTab('consignment')}
-          className={`font-label-md text-label-md px-3 md:px-4 py-2 md:py-2.5 rounded-lg flex items-center gap-2 md:gap-3 transition-all cursor-pointer shrink-0 whitespace-nowrap md:whitespace-normal md:w-full text-left ${
-            activeTab === 'consignment'
-              ? 'bg-secondary-container text-on-secondary-container font-semibold'
-              : 'text-on-surface-variant hover:bg-surface-container-high/50'
-          }`}
-        >
-          <Truck size={16} />
-          Barang Konsinyasi
-        </button>
-        <button
-          aria-current={activeTab === 'procurement' ? 'page' : undefined}
-          onClick={() => setActiveTab('procurement')}
-          className={`font-label-md text-label-md px-3 md:px-4 py-2 md:py-2.5 rounded-lg flex items-center gap-2 md:gap-3 transition-all cursor-pointer shrink-0 whitespace-nowrap md:whitespace-normal md:w-full text-left ${
-            activeTab === 'procurement'
-              ? 'bg-secondary-container text-on-secondary-container font-semibold'
-              : 'text-on-surface-variant hover:bg-surface-container-high/50'
-          }`}
-        >
-          <Tag size={16} />
-          Daftar Kulakan
-        </button>
-
-        <span className="hidden lg:block font-medium text-xs text-on-surface-variant px-3 pt-3.5 pb-1 select-none shrink-0">Kas & Keuangan</span>
-
-        <button
-          aria-current={activeTab === 'accounting' ? 'page' : undefined}
-          onClick={() => setActiveTab('accounting')}
-          className={`font-label-md text-label-md px-3 md:px-4 py-2 md:py-2.5 rounded-lg flex items-center gap-2 md:gap-3 transition-all cursor-pointer shrink-0 whitespace-nowrap md:whitespace-normal md:w-full text-left ${
-            activeTab === 'accounting'
-              ? 'bg-secondary-container text-on-secondary-container font-semibold'
-              : 'text-on-surface-variant hover:bg-surface-container-high/50'
-          }`}
-        >
-          <TrendingUp size={16} />
-          Laba Rugi & Neraca
-        </button>
-        <button
-          aria-current={activeTab === 'sessions' ? 'page' : undefined}
-          onClick={() => setActiveTab('sessions')}
-          className={`font-label-md text-label-md px-3 md:px-4 py-2 md:py-2.5 rounded-lg flex items-center gap-2 md:gap-3 transition-all cursor-pointer shrink-0 whitespace-nowrap md:whitespace-normal md:w-full text-left ${
-            activeTab === 'sessions'
-              ? 'bg-secondary-container text-on-secondary-container font-semibold'
-              : 'text-on-surface-variant hover:bg-surface-container-high/50'
-          }`}
-        >
-          <Wallet size={16} />
-          Rekonsiliasi Kasir
-        </button>
-        <button
-          aria-current={activeTab === 'float' ? 'page' : undefined}
-          onClick={() => setActiveTab('float')}
-          className={`font-label-md text-label-md px-3 md:px-4 py-2 md:py-2.5 rounded-lg flex items-center gap-2 md:gap-3 transition-all cursor-pointer shrink-0 whitespace-nowrap md:whitespace-normal md:w-full text-left ${
-            activeTab === 'float'
-              ? 'bg-secondary-container text-on-secondary-container font-semibold'
-              : 'text-on-surface-variant hover:bg-surface-container-high/50'
-          }`}
-        >
-          <Wallet size={16} />
-          Kelola Saldo Agen
-        </button>
-        <button
-          aria-current={activeTab === 'customers' ? 'page' : undefined}
-          onClick={() => setActiveTab('customers')}
-          className={`font-label-md text-label-md px-3 md:px-4 py-2 md:py-2.5 rounded-lg flex items-center gap-2 md:gap-3 transition-all cursor-pointer shrink-0 whitespace-nowrap md:whitespace-normal md:w-full text-left ${
-            activeTab === 'customers'
-              ? 'bg-secondary-container text-on-secondary-container font-semibold'
-              : 'text-on-surface-variant hover:bg-surface-container-high/50'
-          }`}
-        >
-          <Users size={16} />
-          Kelola Pelanggan
-        </button>
-
-        <span className="hidden lg:block font-medium text-xs text-on-surface-variant px-3 pt-3.5 pb-1 select-none shrink-0">Inventori & Logistik</span>
-
-        <button
+          type="button"
           aria-current={activeTab === 'adjust' ? 'page' : undefined}
           onClick={() => setActiveTab('adjust')}
-          className={`font-label-md text-label-md px-3 md:px-4 py-2 md:py-2.5 rounded-lg flex items-center gap-2 md:gap-3 transition-all cursor-pointer shrink-0 whitespace-nowrap md:whitespace-normal md:w-full text-left ${
+          className={`font-label-md text-label-md px-3 md:px-3.5 py-2 rounded-lg flex items-center gap-2.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap lg:whitespace-normal lg:w-full text-left border ${
             activeTab === 'adjust'
-              ? 'bg-secondary-container text-on-secondary-container font-semibold'
-              : 'text-on-surface-variant hover:bg-surface-container-high/50'
+              ? 'bg-primary-container text-on-primary-container border-signal-teal/30 font-semibold'
+              : 'border-transparent text-on-surface-variant hover:bg-surface-container-high/60 hover:text-on-surface'
           }`}
         >
           <Scale size={16} />
           Penyesuaian Stok
         </button>
         <button
+          type="button"
           aria-current={activeTab === 'convert' ? 'page' : undefined}
           onClick={() => setActiveTab('convert')}
-          className={`font-label-md text-label-md px-3 md:px-4 py-2 md:py-2.5 rounded-lg flex items-center gap-2 md:gap-3 transition-all cursor-pointer shrink-0 whitespace-nowrap md:whitespace-normal md:w-full text-left ${
+          className={`font-label-md text-label-md px-3 md:px-3.5 py-2 rounded-lg flex items-center gap-2.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap lg:whitespace-normal lg:w-full text-left border ${
             activeTab === 'convert'
-              ? 'bg-secondary-container text-on-secondary-container font-semibold'
-              : 'text-on-surface-variant hover:bg-surface-container-high/50'
+              ? 'bg-primary-container text-on-primary-container border-signal-teal/30 font-semibold'
+              : 'border-transparent text-on-surface-variant hover:bg-surface-container-high/60 hover:text-on-surface'
           }`}
         >
-          <RefreshCw size={14} />
+          <RefreshCw size={15} />
           Konversi Produk
         </button>
         <button
+          type="button"
           aria-current={activeTab === 'history' ? 'page' : undefined}
           onClick={() => setActiveTab('history')}
-          className={`font-label-md text-label-md px-3 md:px-4 py-2 md:py-2.5 rounded-lg flex items-center gap-2 md:gap-3 transition-all cursor-pointer shrink-0 whitespace-nowrap md:whitespace-normal md:w-full text-left ${
+          className={`font-label-md text-label-md px-3 md:px-3.5 py-2 rounded-lg flex items-center gap-2.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap lg:whitespace-normal lg:w-full text-left border ${
             activeTab === 'history'
-              ? 'bg-secondary-container text-on-secondary-container font-semibold'
-              : 'text-on-surface-variant hover:bg-surface-container-high/50'
+              ? 'bg-primary-container text-on-primary-container border-signal-teal/30 font-semibold'
+              : 'border-transparent text-on-surface-variant hover:bg-surface-container-high/60 hover:text-on-surface'
           }`}
         >
           <History size={16} />
           Riwayat Stok
         </button>
+        <button
+          type="button"
+          aria-current={activeTab === 'procurement' ? 'page' : undefined}
+          onClick={() => setActiveTab('procurement')}
+          className={`font-label-md text-label-md px-3 md:px-3.5 py-2 rounded-lg flex items-center gap-2.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap lg:whitespace-normal lg:w-full text-left border ${
+            activeTab === 'procurement'
+              ? 'bg-primary-container text-on-primary-container border-signal-teal/30 font-semibold'
+              : 'border-transparent text-on-surface-variant hover:bg-surface-container-high/60 hover:text-on-surface'
+          }`}
+        >
+          <Tag size={16} />
+          Daftar Kulakan
+        </button>
+
+        <span className="hidden lg:block font-semibold text-[11px] uppercase tracking-wider text-on-surface-variant px-3 pt-3.5 pb-1 select-none shrink-0">Pelanggan &amp; Supplier</span>
+
+        <button
+          type="button"
+          aria-current={activeTab === 'customers' ? 'page' : undefined}
+          onClick={() => setActiveTab('customers')}
+          className={`font-label-md text-label-md px-3 md:px-3.5 py-2 rounded-lg flex items-center gap-2.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap lg:whitespace-normal lg:w-full text-left border ${
+            activeTab === 'customers'
+              ? 'bg-primary-container text-on-primary-container border-signal-teal/30 font-semibold'
+              : 'border-transparent text-on-surface-variant hover:bg-surface-container-high/60 hover:text-on-surface'
+          }`}
+        >
+          <Users size={16} />
+          Pelanggan &amp; Bon
+        </button>
+        <button
+          type="button"
+          aria-current={activeTab === 'consignment' ? 'page' : undefined}
+          onClick={() => setActiveTab('consignment')}
+          className={`font-label-md text-label-md px-3 md:px-3.5 py-2 rounded-lg flex items-center gap-2.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap lg:whitespace-normal lg:w-full text-left border ${
+            activeTab === 'consignment'
+              ? 'bg-primary-container text-on-primary-container border-signal-teal/30 font-semibold'
+              : 'border-transparent text-on-surface-variant hover:bg-surface-container-high/60 hover:text-on-surface'
+          }`}
+        >
+          <Truck size={16} />
+          Barang Konsinyasi
+        </button>
+
+        <span className="hidden lg:block font-semibold text-[11px] uppercase tracking-wider text-on-surface-variant px-3 pt-3.5 pb-1 select-none shrink-0">Keuangan &amp; Toko</span>
+
+        <button
+          type="button"
+          aria-current={activeTab === 'accounting' ? 'page' : undefined}
+          onClick={() => setActiveTab('accounting')}
+          className={`font-label-md text-label-md px-3 md:px-3.5 py-2 rounded-lg flex items-center gap-2.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap lg:whitespace-normal lg:w-full text-left border ${
+            activeTab === 'accounting'
+              ? 'bg-primary-container text-on-primary-container border-signal-teal/30 font-semibold'
+              : 'border-transparent text-on-surface-variant hover:bg-surface-container-high/60 hover:text-on-surface'
+          }`}
+        >
+          <TrendingUp size={16} />
+          Laba Rugi &amp; Neraca
+        </button>
+        <button
+          type="button"
+          aria-current={activeTab === 'sessions' ? 'page' : undefined}
+          onClick={() => setActiveTab('sessions')}
+          className={`font-label-md text-label-md px-3 md:px-3.5 py-2 rounded-lg flex items-center gap-2.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap lg:whitespace-normal lg:w-full text-left border ${
+            activeTab === 'sessions'
+              ? 'bg-primary-container text-on-primary-container border-signal-teal/30 font-semibold'
+              : 'border-transparent text-on-surface-variant hover:bg-surface-container-high/60 hover:text-on-surface'
+          }`}
+        >
+          <Wallet size={16} />
+          Rekonsiliasi Shift
+        </button>
+        <button
+          id="btn-admin-tab-settings"
+          type="button"
+          aria-current={activeTab === 'settings' ? 'page' : undefined}
+          onClick={() => setActiveTab('settings')}
+          className={`font-label-md text-label-md px-3 md:px-3.5 py-2 rounded-lg flex items-center gap-2.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap lg:whitespace-normal lg:w-full text-left border ${
+            activeTab === 'settings'
+              ? 'bg-primary-container text-on-primary-container border-signal-teal/30 font-semibold'
+              : 'border-transparent text-on-surface-variant hover:bg-surface-container-high/60 hover:text-on-surface'
+          }`}
+        >
+          <Settings size={16} />
+          Pengaturan Toko
+        </button>
+        {ppobEnabled && (
+          <button
+            type="button"
+            aria-current={activeTab === 'float' ? 'page' : undefined}
+            onClick={() => setActiveTab('float')}
+            className={`font-label-md text-label-md px-3 md:px-3.5 py-2 rounded-lg flex items-center gap-2.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap lg:whitespace-normal lg:w-full text-left border ${
+              activeTab === 'float'
+                ? 'bg-primary-container text-on-primary-container border-signal-teal/30 font-semibold'
+                : 'border-transparent text-on-surface-variant hover:bg-surface-container-high/60 hover:text-on-surface'
+            }`}
+          >
+            <Wallet size={16} />
+            Kelola Saldo Agen
+          </button>
+        )}
       </nav>
 
 
       {/* Tab Contents */}
       <main id="admin-main-content-area" className="flex-1 min-w-0 flex flex-col lg:flex-row gap-3.5 overflow-y-auto lg:overflow-hidden h-full">
+        {activeTab === 'settings' && (
+          <StoreSettingsTab onToast={onToast} />
+        )}
         {activeTab === 'products' && (
           <ProductManagementTab
             products={products}
@@ -1594,98 +1676,98 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
               )}
             </div>
 
-            {/* CUSTOMER FORM DIALOG (MODAL OVERLAY) */}
-            {showCustomerForm && (
-              <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
-                <div className="bg-surface-container rounded-2xl border border-outline-variant p-6 w-full max-w-md shadow-2xl animate-in zoom-in-95 duration-200">
-                  <div className="flex justify-between items-center border-b border-outline-variant/30 pb-3 mb-4">
-                    <h3 className="font-headline-sm text-headline-sm text-on-surface font-bold">
-                      {editingCustomer ? 'Edit Pelanggan' : 'Tambah Pelanggan Baru'}
-                    </h3>
-                    <button
-                      onClick={() => setShowCustomerForm(false)}
-                      className="p-1 hover:bg-surface-container-high rounded text-on-surface-variant transition-colors"
-                    >
-                      <X size={18} />
-                    </button>
-                  </div>
-
-                  <form onSubmit={handleSubmitCustomerForm} className="flex flex-col gap-4">
-                    <div className="flex flex-col gap-1.5">
-                      <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Nama Pelanggan *</label>
-                      <input
-                        type="text"
-                        value={customerName}
-                        onChange={e => setCustomerName(e.target.value)}
-                        className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors"
-                        required
-                        disabled={saving}
-                      />
-                    </div>
-
-                    <div className="flex flex-col gap-1.5">
-                      <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">No. Telp / WA</label>
-                      <input
-                        type="text"
-                        placeholder="Misal: 08123456789"
-                        value={customerPhone}
-                        onChange={e => setCustomerPhone(e.target.value)}
-                        className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors"
-                        disabled={saving}
-                      />
-                    </div>
-
-                    <div className="flex flex-col gap-1.5">
-                      <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Alamat</label>
-                      <textarea
-                        value={customerAddress}
-                        onChange={e => setCustomerAddress(e.target.value)}
-                        className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors h-20 resize-none"
-                        disabled={saving}
-                      />
-                    </div>
-
-                    <div className="flex flex-col gap-1.5">
-                      <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Batas Limit Kredit (Rp) *</label>
-                      <input
-                        type="number"
-                        value={customerCreditLimit}
-                        onChange={e => setCustomerCreditLimit(e.target.value)}
-                        className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors"
-                        required
-                        disabled={saving}
-                      />
-                    </div>
-
-                    {customerFormError && (
-                      <div className="flex items-center gap-2 bg-error-container text-on-error-container rounded-lg p-3 font-body-md text-body-md">
-                        <AlertCircle size={16} className="shrink-0" />
-                        <span>{customerFormError}</span>
-                      </div>
-                    )}
-
-                    <div className="flex justify-end gap-2 border-t border-outline-variant/30 pt-4 mt-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowCustomerForm(false)}
-                        className="bg-surface-container-highest border border-outline-variant text-on-surface font-label-md text-label-md rounded-lg px-4 py-2 hover:bg-surface-container-high transition-colors"
-                        disabled={saving}
-                      >
-                        Batal
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={saving}
-                        className="bg-secondary-container hover:bg-secondary-container/85 text-on-secondary-container font-label-md text-label-md font-bold rounded-lg px-5 py-2 flex items-center gap-1.5 transition-all shadow-md cursor-pointer"
-                      >
-                        {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
-                        SIMPAN
-                      </button>
-                    </div>
-                  </form>
+            {/* CUSTOMER FORM DIALOG (NATIVE TOP-LAYER) */}
+            <ModalDialog
+              id="admin-customer-form-dialog"
+              open={showCustomerForm}
+              onClose={() => { if (!saving) setShowCustomerForm(false); }}
+              title={editingCustomer ? 'Edit Pelanggan' : 'Tambah Pelanggan Baru'}
+              icon={<User size={18} aria-hidden="true" />}
+              dismissible={!saving}
+              maxWidth="28rem"
+              footer={
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomerForm(false)}
+                    className="bg-surface-container-highest border border-outline-variant text-on-surface text-xs font-semibold rounded-lg px-4 py-2.5 hover:bg-surface-container-high transition-colors cursor-pointer"
+                    disabled={saving}
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    form="admin-customer-form"
+                    disabled={saving}
+                    className="bg-primary hover:bg-primary-hover text-on-primary text-xs font-bold rounded-lg px-5 py-2.5 flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+                    Simpan
+                  </button>
+                </>
+              }
+            >
+              <form id="admin-customer-form" onSubmit={handleSubmitCustomerForm} className="flex flex-col gap-4">
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="admin-customer-name" className="text-xs font-semibold text-on-surface-variant">Nama Pelanggan *</label>
+                  <input
+                    id="admin-customer-name"
+                    type="text"
+                    value={customerName}
+                    onChange={e => setCustomerName(e.target.value)}
+                    className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-colors"
+                    required
+                    disabled={saving}
+                  />
                 </div>
-              </div>
-            )}
+
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="admin-customer-phone" className="text-xs font-semibold text-on-surface-variant">No. Telp / WA</label>
+                  <input
+                    id="admin-customer-phone"
+                    type="tel"
+                    inputMode="tel"
+                    placeholder="Misal: 08123456789"
+                    value={customerPhone}
+                    onChange={e => setCustomerPhone(e.target.value)}
+                    className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-colors"
+                    disabled={saving}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="admin-customer-address" className="text-xs font-semibold text-on-surface-variant">Alamat</label>
+                  <textarea
+                    id="admin-customer-address"
+                    value={customerAddress}
+                    onChange={e => setCustomerAddress(e.target.value)}
+                    className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-colors h-20 resize-y"
+                    disabled={saving}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="admin-customer-limit" className="text-xs font-semibold text-on-surface-variant">Batas Limit Kredit (Rp) *</label>
+                  <input
+                    id="admin-customer-limit"
+                    type="number"
+                    inputMode="numeric"
+                    value={customerCreditLimit}
+                    onChange={e => setCustomerCreditLimit(e.target.value)}
+                    className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-colors"
+                    required
+                    disabled={saving}
+                  />
+                </div>
+
+                {customerFormError && (
+                  <div role="alert" className="flex items-center gap-2 bg-error-container text-on-error-container rounded-lg p-3 text-xs border border-error/25">
+                    <AlertCircle size={16} className="shrink-0" />
+                    <span>{customerFormError}</span>
+                  </div>
+                )}
+              </form>
+            </ModalDialog>
           </div>
         )}
 
@@ -2263,7 +2345,7 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
                     onClick={() => {
                       const text = procurementItems.map(p => `- ${p.name} (Barcode: ${p.barcode}) | Stok Saat Ini: ${Number(p.stock_qty)} | Batas Min: ${Number(p.reorder_threshold)} | Rekomendasi Beli: ${Number(p.suggested_qty)} ${p.unit}`).join('\n');
                       const totalCost = `Estimasi Total Biaya Kulakan: Rp ${totalEstimatedCost.toLocaleString('id-ID')}`;
-                      const formatted = `*DAFTAR KULAKAN WARUNG RAFILAH*\n\n${text}\n\n${totalCost}`;
+                      const formatted = `*DAFTAR KULAKAN ${storeSettings.store_name.toUpperCase()}*\n\n${text}\n\n${totalCost}`;
                       window.open(`https://wa.me/?text=${encodeURIComponent(formatted)}`, '_blank');
                     }}
                     disabled={procurementItems.length === 0}
@@ -2520,13 +2602,23 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
                           key={t}
                           type="button"
                           onClick={() => { setDiscountType(t); setDiscountProductId(null); setDiscountProductSearch(''); }}
-                          className={`border-2 rounded-lg py-2 font-label-md text-label-md font-bold cursor-pointer transition-all ${
+                          className={`border-2 rounded-lg py-2 font-label-md text-label-md font-bold cursor-pointer transition-all flex items-center justify-center gap-1.5 ${
                             discountType === t
-                              ? 'bg-secondary-container border-secondary text-on-secondary-container'
+                              ? 'bg-primary-container border-primary text-on-primary-container'
                               : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-high'
                           }`}
                         >
-                          {t === 'global' ? '🌐 Global' : '📦 Per-Produk'}
+                          {t === 'global' ? (
+                            <>
+                              <Globe size={14} aria-hidden="true" />
+                              <span>Global</span>
+                            </>
+                          ) : (
+                            <>
+                              <Package size={14} aria-hidden="true" />
+                              <span>Per-Produk</span>
+                            </>
+                          )}
                         </button>
                       ))}
                     </div>
@@ -2596,13 +2688,23 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
                           key={t}
                           type="button"
                           onClick={() => setDiscountValueType(t)}
-                          className={`border-2 rounded-lg py-2 font-label-md text-label-md font-bold cursor-pointer transition-all ${
+                          className={`border-2 rounded-lg py-2 font-label-md text-label-md font-bold cursor-pointer transition-all flex items-center justify-center gap-1.5 ${
                             discountValueType === t
-                              ? 'bg-secondary-container border-secondary text-on-secondary-container'
+                              ? 'bg-primary-container border-primary text-on-primary-container'
                               : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-high'
                           }`}
                         >
-                          {t === 'fixed' ? '💰 Nominal (Rp)' : '📊 Persentase (%)'}
+                          {t === 'fixed' ? (
+                            <>
+                              <Banknote size={14} aria-hidden="true" />
+                              <span>Nominal (Rp)</span>
+                            </>
+                          ) : (
+                            <>
+                              <Percent size={14} aria-hidden="true" />
+                              <span>Persentase (%)</span>
+                            </>
+                          )}
                         </button>
                       ))}
                     </div>
@@ -2689,118 +2791,134 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
           </div>
         )}
 
-      {/* Harga Grosir (Pricing Tiers) Management Modal */}
-      {selectedTiersProduct && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm">
-          <div className="bg-surface-container rounded-2xl border border-outline-variant p-6 w-full max-w-lg mx-4 flex flex-col gap-4 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex justify-between items-center border-b border-outline-variant/30 pb-3">
-              <div className="flex items-center gap-2">
-                <Tag size={20} className="text-secondary" />
-                <h3 className="font-headline-sm text-lg font-bold text-on-surface">
-                  Harga Grosir: {selectedTiersProduct.name}
-                </h3>
-              </div>
-              <button
-                onClick={() => setSelectedTiersProduct(null)}
-                className="p-1 hover:bg-surface-container-high rounded text-on-surface-variant transition-colors cursor-pointer"
-              >
-                <X size={18} />
-              </button>
+      {/* Harga Grosir (Pricing Tiers) Management Modal — Native Top-Layer */}
+      <ModalDialog
+        id="admin-pricing-tiers-dialog"
+        open={Boolean(selectedTiersProduct)}
+        onClose={() => { if (!saving) setSelectedTiersProduct(null); }}
+        title={selectedTiersProduct ? `Harga Grosir: ${selectedTiersProduct.name}` : 'Harga Grosir'}
+        icon={<Tag size={18} aria-hidden="true" />}
+        dismissible={!saving}
+        maxWidth="32rem"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setSelectedTiersProduct(null)}
+              disabled={saving}
+              className="bg-surface-container-highest border border-outline-variant text-on-surface text-xs font-semibold rounded-lg px-4 py-2.5 hover:bg-surface-container-high transition-colors cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveTiers}
+              disabled={saving || loadingTiers}
+              className="bg-primary hover:bg-primary-hover text-on-primary text-xs font-bold rounded-lg px-5 py-2.5 flex items-center gap-1.5 transition-colors disabled:opacity-40 cursor-pointer"
+            >
+              {saving ? <><Loader2 size={14} className="animate-spin" /> Menyimpan...</> : 'Simpan Perubahan'}
+            </button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          {tiersError && (
+            <div role="alert" className="flex items-center gap-2 bg-error-container text-on-error-container rounded-lg p-3 text-xs border border-error/25">
+              <AlertCircle size={16} className="shrink-0" />
+              <span>{tiersError}</span>
             </div>
+          )}
 
-            {tiersError && (
-              <div className="flex items-center gap-2 bg-error-container text-on-error-container rounded-lg p-3 font-body-md text-body-md">
-                <AlertCircle size={16} className="shrink-0" />
-                <span>{tiersError}</span>
-              </div>
-            )}
-
-            {loadingTiers ? (
-              <div className="flex items-center justify-center py-12 text-on-surface-variant">
-                <Loader2 size={24} className="animate-spin mr-2" /> Memuat detail...
-              </div>
-            ) : (
-              <>
-                <div className="flex flex-col gap-3 max-h-[300px] overflow-y-auto pr-1">
-                  <div className="grid grid-cols-12 gap-2 text-xs text-on-surface-variant uppercase tracking-wider font-semibold">
-                    <div className="col-span-5">Nama Tingkat (e.g. Grosir)</div>
-                    <div className="col-span-3 text-center">Min Qty</div>
-                    <div className="col-span-3 text-right">Harga (Rp)</div>
-                    <div className="col-span-1"></div>
-                  </div>
-
-                  {productTiers.length === 0 ? (
-                    <div className="text-center py-8 text-on-surface-variant opacity-60 text-sm italic">
-                      Belum ada tingkatan harga grosir. Klik tambah untuk membuat.
-                    </div>
-                  ) : (
-                    productTiers.map((t, idx) => (
-                      <div key={idx} className="grid grid-cols-12 gap-2 items-center">
-                        <input
-                          type="text"
-                          placeholder="Grosir / Dus"
-                          value={t.name}
-                          onChange={e => handleTierFieldChange(idx, 'name', e.target.value)}
-                          className="col-span-5 bg-surface-dim border border-outline-variant rounded px-2.5 py-2 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-colors"
-                        />
-                        <input
-                          type="number"
-                          placeholder="10"
-                          min={1}
-                          value={t.min_qty}
-                          onChange={e => handleTierFieldChange(idx, 'min_qty', e.target.value)}
-                          className="col-span-3 bg-surface-dim border border-outline-variant rounded px-2.5 py-2 text-on-surface font-label-md text-label-md text-center focus:border-secondary outline-none transition-colors [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
-                        />
-                        <input
-                          type="number"
-                          placeholder="2800"
-                          min={0}
-                          value={t.tier_price}
-                          onChange={e => handleTierFieldChange(idx, 'tier_price', e.target.value)}
-                          className="col-span-3 bg-surface-dim border border-outline-variant rounded px-2.5 py-2 text-on-surface font-label-md text-label-md text-right focus:border-secondary outline-none transition-colors [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveTierRow(idx)}
-                          className="col-span-1 p-1.5 hover:bg-error-container hover:text-on-error rounded text-on-surface-variant transition-colors flex items-center justify-center cursor-pointer"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    ))
-                  )}
+          {loadingTiers ? (
+            <div className="flex items-center justify-center py-12 text-on-surface-variant">
+              <Loader2 size={24} className="animate-spin mr-2" /> Memuat detail...
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-col gap-3 max-h-[300px] overflow-y-auto pr-1">
+                <div className="grid grid-cols-12 gap-2 text-xs text-on-surface-variant uppercase tracking-wider font-semibold">
+                  <div className="col-span-5">Nama Tingkat</div>
+                  <div className="col-span-3 text-center">Min Qty</div>
+                  <div className="col-span-3 text-right">Harga (Rp)</div>
+                  <div className="col-span-1"></div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleAddTierRow}
-                  className="bg-surface-container-highest border border-outline-variant text-on-surface font-label-md text-label-md rounded-lg py-2 flex items-center justify-center gap-1.5 hover:bg-surface-container-high transition-colors cursor-pointer w-full font-bold"
-                >
-                  <Plus size={14} /> TAMBAH TINGKAT HARGA
-                </button>
-              </>
-            )}
+                {productTiers.length === 0 ? (
+                  <div className="text-center py-8 text-on-surface-variant opacity-60 text-sm italic">
+                    Belum ada tingkatan harga grosir. Klik tambah untuk membuat.
+                  </div>
+                ) : (
+                  productTiers.map((t, idx) => (
+                    <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                      <input
+                        type="text"
+                        placeholder="Grosir / Dus"
+                        value={t.name}
+                        onChange={e => handleTierFieldChange(idx, 'name', e.target.value)}
+                        className="col-span-5 bg-surface-dim border border-outline-variant rounded px-2.5 py-2 text-on-surface text-xs focus:border-primary outline-none transition-colors"
+                      />
+                      <input
+                        type="number"
+                        placeholder="10"
+                        min={1}
+                        value={t.min_qty}
+                        onChange={e => handleTierFieldChange(idx, 'min_qty', e.target.value)}
+                        className="col-span-3 bg-surface-dim border border-outline-variant rounded px-2.5 py-2 text-on-surface font-mono text-xs text-center focus:border-primary outline-none transition-colors [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+                      />
+                      <input
+                        type="number"
+                        placeholder="2800"
+                        min={0}
+                        value={t.tier_price}
+                        onChange={e => handleTierFieldChange(idx, 'tier_price', e.target.value)}
+                        className="col-span-3 bg-surface-dim border border-outline-variant rounded px-2.5 py-2 text-on-surface font-mono text-xs text-right focus:border-primary outline-none transition-colors [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveTierRow(idx)}
+                        aria-label="Hapus tingkat harga"
+                        className="col-span-1 p-1.5 hover:bg-error-container hover:text-on-error-container rounded text-on-surface-variant transition-colors flex items-center justify-center cursor-pointer"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
 
-            <div className="flex gap-2 justify-end border-t border-outline-variant/30 pt-3 mt-2">
               <button
                 type="button"
-                onClick={() => setSelectedTiersProduct(null)}
-                className="bg-surface-container-highest text-on-surface font-label-md text-label-md rounded-lg px-4 py-2 hover:bg-surface-container-high transition-colors cursor-pointer"
+                onClick={handleAddTierRow}
+                className="bg-surface-container-highest border border-outline-variant text-on-surface text-xs rounded-lg py-2.5 flex items-center justify-center gap-1.5 hover:bg-surface-container-high transition-colors cursor-pointer w-full font-bold"
               >
-                Batal
+                <Plus size={14} /> Tambah Tingkat Harga
               </button>
-              <button
-                type="button"
-                onClick={handleSaveTiers}
-                disabled={saving || loadingTiers}
-                className="bg-secondary-container hover:bg-secondary-container/80 text-on-secondary-container font-label-md text-label-md font-bold rounded-lg px-5 py-2 flex items-center gap-1.5 transition-all shadow-md shadow-secondary/15 disabled:opacity-40 cursor-pointer"
-              >
-                {saving ? <><Loader2 size={14} className="animate-spin" /> Menyimpan...</> : 'Simpan Perubahan'}
-              </button>
-          </div>
+            </>
+          )}
         </div>
-      </div>
-    )}
+      </ModalDialog>
+
+      {/* Reusable Confirmation Dialog for Admin Actions */}
+      <ConfirmDialog
+        id="admin-confirm-dialog"
+        open={Boolean(confirmState)}
+        title={confirmState?.title || ''}
+        description={confirmState?.description || ''}
+        confirmLabel={confirmState?.confirmLabel}
+        tone={confirmState?.tone}
+        busy={confirmBusy}
+        onConfirm={async () => {
+          if (!confirmState) return;
+          setConfirmBusy(true);
+          try {
+            await confirmState.onConfirm();
+          } finally {
+            setConfirmBusy(false);
+            setConfirmState(null);
+          }
+        }}
+        onCancel={() => setConfirmState(null)}
+      />
   </main>
 </section>
 );

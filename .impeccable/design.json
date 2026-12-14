@@ -1,50 +1,55 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-07-16T19:46:00Z",
-  "title": "Design System: Warung Rafilah POS",
+  "generatedAt": "2026-12-14T14:45:00Z",
+  "title": "Design System: Fahinex POS (Brand Identity v1.0)",
   "extensions": {
     "colorMeta": {
       "primary": {
         "role": "primary",
-        "displayName": "Vibrant Blue",
-        "canonical": "oklch(65% 0.25 250)",
-        "tonalRamp": ["#1d4ed8", "#2563eb", "#3b82f6", "#60a5fa", "#93c5fd", "#bfdbfe", "#dbeafe", "#eff6ff"]
+        "displayName": "Fahinex Core Teal",
+        "canonical": "#008080",
+        "tonalRamp": ["#044A4D", "#066668", "#008080", "#0D9488", "#14B8A6", "#2DD4BF", "#5EEAD4", "#E0F2F2"]
       },
       "secondary": {
         "role": "secondary",
-        "displayName": "Indigo Accent",
-        "canonical": "oklch(60% 0.22 280)",
-        "tonalRamp": ["#4f46e5", "#6366f1", "#818cf8", "#a5b4fc", "#c7d2fe", "#e0e7ff", "#eef2ff", "#f5f7ff"]
+        "displayName": "Signal Teal",
+        "canonical": "#14B8A6",
+        "tonalRamp": ["#0D2B2B", "#0F766E", "#14B8A6", "#2DD4BF", "#5EEAD4", "#99F6E4", "#CCFBF1", "#F0FDFA"]
       },
       "neutral-bg": {
         "role": "neutral",
-        "displayName": "Midnight Obsidian",
-        "canonical": "oklch(12% 0.01 240)",
-        "tonalRamp": ["#05070c", "#090d16", "#0f172a", "#111827", "#1e293b", "#334155", "#475569", "#64748b"]
+        "displayName": "Dominant Obsidian Black",
+        "canonical": "#070709",
+        "tonalRamp": ["#050507", "#070709", "#101114", "#15171C", "#1D2027", "#262932", "#A1A1AA", "#F4F4F5"]
       }
     },
     "typographyMeta": {
+      "heading": {
+        "displayName": "Plus Jakarta Sans",
+        "purpose": "Wordmark, judul halaman, heading modal, dan judul seksi."
+      },
       "display": {
-        "displayName": "Mono Display",
-        "purpose": "Angka nominal kasir, stok, total harga, dan kodes."
+        "displayName": "JetBrains Mono",
+        "purpose": "Angka nominal kasir, kembalian, stok, barcode, dan kode transaksi (tabular-nums)."
       },
       "body": {
-        "displayName": "Body Text",
-        "purpose": "Tulisan deskripsi produk dan kores biasa."
+        "displayName": "Inter",
+        "purpose": "Label form, deskripsi produk, navigasi, dan teks operasional."
       }
     },
     "shadows": [],
     "motion": [
       {
         "name": "ease-standard",
-        "value": "cubic-bezier(0.4, 0, 0.2, 1)",
-        "purpose": "Default transition for buttons and input focuses."
+        "value": "cubic-bezier(0.2, 0, 0, 1)",
+        "purpose": "Transisi halus untuk tombol, popover, toast, dan dialog top-layer (menghormati prefers-reduced-motion)."
       }
     ],
     "breakpoints": [
       {"name": "sm", "value": "640px"},
       {"name": "md", "value": "768px"},
-      {"name": "lg", "value": "1024px"}
+      {"name": "lg", "value": "1024px"},
+      {"name": "xl", "value": "1280px"}
     ]
   },
   "components": [
@@ -52,48 +57,62 @@
       "name": "Primary Button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "Tombol aksi utama untuk checkout, simpan, atau konfirmasi.",
-      "html": "<button class=\"ds-btn-primary\">SIMPAN</button>",
-      "css": ".ds-btn-primary { background: #3b82f6; color: #fff; padding: 10px 16px; font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: bold; border: none; border-radius: 12px; cursor: pointer; transition: background 0.15s; } .ds-btn-primary:hover { background: #2563eb; }"
+      "description": "Tombol aksi primer untuk bayar, simpan, dan konfirmasi.",
+      "html": "<button type=\"button\" class=\"bg-primary text-on-primary rounded-xl px-4 py-2.5 font-semibold\">Simpan</button>",
+      "css": ".bg-primary { background: #008080; color: #FFFFFF; }"
     },
     {
-      "name": "Text Input",
-      "kind": "input",
-      "refersTo": "input-text",
-      "description": "Kolom pencarian produk, barcode, dan input teks nominal.",
-      "html": "<input type=\"text\" class=\"ds-input-text\" placeholder=\"Barcode...\" />",
-      "css": ".ds-input-text { background: #111827; color: #fff; border: 1px solid #334155; padding: 10px 16px; border-radius: 12px; font-family: 'Inter', sans-serif; font-size: 14px; outline: none; transition: border-color 0.15s; } .ds-input-text:focus { border-color: #3b82f6; }"
+      "name": "Native Modal Dialog",
+      "kind": "dialog",
+      "refersTo": "app-modal-dialog",
+      "description": "Dialog modal top-layer berbasis <dialog> showModal() dengan closedby dan overscroll-behavior: contain.",
+      "html": "<dialog class=\"app-modal-dialog\" closedby=\"any\">...</dialog>",
+      "css": ".app-modal-dialog { background: #101114; border: 1px solid #262932; border-radius: 16px; }"
+    },
+    {
+      "name": "Toast Notification",
+      "kind": "status",
+      "refersTo": "toast-card",
+      "description": "Notifikasi non-blocking top-layer popover=\"manual\" dengan 3px semantic left border.",
+      "html": "<div class=\"toast-region\" popover=\"manual\" role=\"region\" aria-label=\"Notifikasi\">...</div>",
+      "css": ".toast-card { background: #101114; border: 1px solid #262932; border-left: 3px solid #14B8A6; }"
     }
   ],
   "narrative": {
-    "northStar": "Midnight Ritel Studio (Blue Edition)",
-    "overview": "Midnight Ritel Studio memadukan nuansa malam yang tenang dengan fungsionalitas tinggi. Mengandalkan basis warna gelap slate/charcoal gelap yang dipadukan dengan aksen warna biru obsidian, indigo, dan cyan cerah, sistem ini dirancang untuk mengurangi ketegangan mata kasir selama shift kerja yang panjang.",
+    "northStar": "Obsidian Counter Clarity — Fahinex v1.0",
+    "overview": "Sistem desain dark-first Dominant Obsidian Black (#070709 / #101114) dengan aksen Core Teal (#008080) & Signal Teal (#14B8A6) serta dukungan Light Mode (#F4F8F8), dirancang untuk kecepatan kasir dan kejelasan operasional UMKM multi-kategori.",
     "keyCharacteristics": [
-      "High-Performance Dark Mode",
-      "Biru/Cyan Accents",
-      "Keyboard-First Affordances"
+      "Dominant Obsidian Black + Light Mode Toggle",
+      "Fahinex Core Teal & Signal Teal Accents",
+      "Native Top-Layer Dialogs & Accessible Toasts",
+      "Zero Raw Emojis — Lucide Icons Only"
     ],
     "rules": [
       {
         "name": "The Contrast Rule",
-        "body": "Warna teks utama wajib memiliki rasio kontras minimal 4.5:1 terhadap latar belakang gelap.",
+        "body": "Warna teks utama wajib memenuhi kontras WCAG AA (>= 4.5:1) di mode gelap maupun terang.",
         "section": "colors"
       },
       {
         "name": "The Price Monospace Rule",
-        "body": "Semua angka harga, nominal tunai, kembalian, dan stok wajib menggunakan font JetBrains Mono.",
+        "body": "Semua angka harga, nominal tunai, kembalian, dan stok wajib memakai JetBrains Mono dengan tabular-nums.",
         "section": "typography"
+      },
+      {
+        "name": "No Blocking Browser Dialogs",
+        "body": "Dilarang memakai window.alert/window.confirm; gunakan ModalDialog, ConfirmDialog, atau ToastProvider.",
+        "section": "components"
       }
     ],
     "dos": [
-      "Do gunakan font JetBrains Mono pada semua angka nominal.",
-      "Do gunakan tonal layering untuk kedalaman dimensi visual.",
-      "Do pastikan ring fokus terlihat jelas."
+      "Gunakan FahinexLogo flat vector tanpa shadow/glow.",
+      "Gunakan tonal layering (#070709 -> #101114 -> #15171C -> #1D2027) dan border 1px #262932.",
+      "Gunakan <details> untuk opsi sekunder agar layar kasir tetap ringkas."
     ],
     "donts": [
-      "Don't gunakan latar belakang cream/beige hangat.",
-      "Don't gunakan drop shadow hitam pekat.",
-      "Don't gunakan teks abu-abu di atas abu-abu gelap."
+      "Jangan gunakan warna Cobalt Blue (#4c8ff7 / #3b82f6) atau font Outfit lama.",
+      "Jangan gunakan emoji mentah sebagai ikon tombol.",
+      "Jangan hardcode identitas merchant tunggal di UI atau API."
     ]
   }
 }

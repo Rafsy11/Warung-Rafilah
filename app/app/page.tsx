@@ -14,7 +14,10 @@ import { printReceipt, type WarungReceiptData } from '@/lib/print/receipt';
 import type { CartItem } from '@/types/pos';
 import { type PosMode, isAgentModeRequested, sanitizePosMode } from '@/lib/pos/mode';
 import ModalDialog from '@/components/ui/ModalDialog';
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/ToastProvider';
+import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
+import OnboardingChecklist from '@/components/pos/OnboardingChecklist';
 import QrisPaymentModal from '@/components/pos/QrisPaymentModal';
 import CashSessionModal from '@/components/pos/CashSessionModal';
 import AIAssistant from '@/components/pos/AIAssistant';
@@ -44,6 +47,13 @@ export default function PosDashboard() {
   const [discount, setDiscount] = useState<number>(0);
   const [activeDiscounts, setActiveDiscounts] = useState<Discount[]>([]);
   const { showToast } = useToast();
+  const { settings: storeSettings, updateSettings } = useStoreSettings();
+  const [adminInitialTab, setAdminInitialTab] = useState<'products' | 'settings'>('products');
+  const [hasCatalogProducts, setHasCatalogProducts] = useState(true);
+  const [pendingPrintReceipt, setPendingPrintReceipt] = useState<{
+    receipt: WarungReceiptData;
+    kickDrawerOnSkip: boolean;
+  } | null>(null);
 
   const fetchActiveDiscounts = useCallback(async () => {
     try {
@@ -99,6 +109,7 @@ export default function PosDashboard() {
 
   const [rebalanceStatus, setRebalanceStatus] = useState<{
     status: 'healthy' | 'warning' | 'critical';
+    ppob_enabled?: boolean;
     alerts: string[];
     recommendations: string[];
     current_cash?: number;
@@ -126,6 +137,7 @@ export default function PosDashboard() {
             }
             return {
               status: data.status,
+              ppob_enabled: data.ppob_enabled,
               alerts: data.alerts,
               recommendations: data.recommendations,
               current_cash: data.current_cash,
@@ -188,9 +200,27 @@ export default function PosDashboard() {
             }
           })
           .catch(() => setCheckingSession(false));
+
+        // Check if catalog has at least 1 product for Day-1 onboarding
+        if (data.role === 'owner') {
+          fetch('/api/products?limit=1')
+            .then(res => (res.ok ? res.json() : null))
+            .then(pData => {
+              if (pData && typeof pData.total === 'number') {
+                setHasCatalogProducts(pData.total > 0);
+              }
+            })
+            .catch(() => {});
+        }
       })
       .catch(() => setCheckingSession(false));
   }, [fetchRebalanceStatus]);
+
+  useDeferredEffect(() => {
+    if (activeSession) {
+      void fetchRebalanceStatus();
+    }
+  }, [storeSettings.ppob_enabled, activeSession, fetchRebalanceStatus]);
 
 
   // ── Mode switch ──────────────────────────────────────────────────────────────
@@ -478,14 +508,13 @@ export default function PosDashboard() {
       try { localStorage.setItem('pos-receipt:' + userId, JSON.stringify(receiptData)); } catch { /* Receipt remains available in memory and on the server. */ }
       lastReceiptRef.current = receiptData;
       
-      const shouldPrint = window.confirm('Cetak struk belanja?');
-      if (shouldPrint) {
+      if (storeSettings.auto_print_receipt) {
         printReceipt(receiptData);
       } else {
-        // Buka laci kasir secara manual jika tidak dicetak (hanya untuk CASH/SPLIT)
-        if (method === 'CASH' || method === 'SPLIT') {
-          fetch('/api/cash-drawer', { method: 'POST' }).catch(() => {});
-        }
+        setPendingPrintReceipt({
+          receipt: receiptData,
+          kickDrawerOnSkip: method === 'CASH' || method === 'SPLIT',
+        });
       }
 
       setCart([]);
@@ -496,7 +525,7 @@ export default function PosDashboard() {
       checkoutBusy.current = false;
       setPaying(false);
     }
-  }, [cart, paying, showToast, discount, pendingQrisSale, userId, fetchRebalanceStatus]);
+  }, [cart, paying, showToast, discount, pendingQrisSale, userId, fetchRebalanceStatus, storeSettings.auto_print_receipt]);
 
   const handleReprint = useCallback(() => {
     if (lastReceiptRef.current) {
@@ -505,12 +534,12 @@ export default function PosDashboard() {
       // Mock receipt for testing thermal printer
       printReceipt({
         type: 'warung',
-        transaction_code: 'WRG-TEST-PRINT-9999',
+        transaction_code: 'TEST-PRINT-9999',
         cashier: userNameRef.current || 'System Test',
         items: [
-          { name: 'TEST PRINTER DUSTA', qty: 1, unit_price: 15000, subtotal: 15000 },
+          { name: 'TEST PRINTER THERMAL', qty: 1, unit_price: 15000, subtotal: 15000 },
           { name: 'KERTAS THERMAL OK', qty: 2, unit_price: 5000, subtotal: 10000 },
-          { name: 'WARUNG RAFILAH POS', qty: 1, unit_price: 0, subtotal: 0 }
+          { name: storeSettings.store_name.toUpperCase(), qty: 1, unit_price: 0, subtotal: 0 }
         ],
         total: 25000,
         payment_method: 'CASH',
@@ -519,7 +548,7 @@ export default function PosDashboard() {
         timestamp: new Date(),
       });
     }
-  }, []);
+  }, [storeSettings.store_name]);
 
   const handleManualKickDrawer = useCallback(() => {
     fetch('/api/cash-drawer', { method: 'POST' })
@@ -621,14 +650,36 @@ export default function PosDashboard() {
       onToggleCalculator={() => setIsCalculatorOpen(prev => !prev)}
       onCancel={() => setCart([])}
     >
-      {/* Warning Alert Banner */}
-      <div className="flex-1 flex flex-col gap-4 overflow-hidden h-full">
+      {/* Warning Alert Banner & Onboarding */}
+      <div className="flex-1 flex flex-col gap-3 overflow-hidden h-full">
+        {userRole === 'owner' && mode === 'warung' && (
+          <OnboardingChecklist
+            settings={storeSettings}
+            hasProducts={hasCatalogProducts}
+            hasActiveSession={Boolean(activeSession)}
+            onOpenStoreSettings={() => {
+              setAdminInitialTab('settings');
+              handleModeChange('admin');
+            }}
+            onOpenProducts={() => {
+              setAdminInitialTab('products');
+              handleModeChange('admin');
+            }}
+            onDismiss={() => {
+              void updateSettings({ onboarding_dismissed: true });
+            }}
+          />
+        )}
+
         {rebalanceStatus && rebalanceStatus.status !== 'healthy' && rebalanceStatus.alerts.length > 0 && !rebalanceAlertDismissed && (
           <div className="pos-operational-notice" role="status">
             <AlertTriangle size={17} aria-hidden="true" />
-            <span><strong>Saldo kas dan agen perlu diperiksa.</strong> {rebalanceStatus.alerts.length} pemberitahuan.</span>
-            <button className="notice-detail" onClick={async () => { await fetchRebalanceStatus(); setShowKasDetail(true); }}>Lihat rincian</button>
-            <button className="notice-close" onClick={() => setRebalanceAlertDismissed(true)} aria-label="Tutup pemberitahuan saldo"><X size={16} /></button>
+            <span>
+              <strong>{storeSettings.ppob_enabled ? 'Saldo kas dan agen perlu diperiksa.' : 'Saldo kas laci perlu diperiksa.'}</strong>{' '}
+              {rebalanceStatus.alerts.length} pemberitahuan.
+            </span>
+            <button type="button" className="notice-detail" onClick={async () => { await fetchRebalanceStatus(); setShowKasDetail(true); }}>Lihat rincian</button>
+            <button type="button" className="notice-close" onClick={() => setRebalanceAlertDismissed(true)} aria-label="Tutup pemberitahuan saldo"><X size={16} /></button>
           </div>
         )}
 
@@ -657,14 +708,18 @@ export default function PosDashboard() {
                   <span className="text-sm text-on-surface-variant font-medium">Kas Fisik di Laci</span>
                   <span className="font-mono font-bold text-on-surface">Rp {(rebalanceStatus.current_cash ?? 0).toLocaleString('id-ID')}</span>
                 </div>
-                <div className="flex justify-between items-center p-3 bg-surface-container-high rounded-xl">
-                  <span className="text-sm text-on-surface-variant font-medium">Saldo Float Digital</span>
-                  <span className="font-mono font-bold text-on-surface">Rp {(rebalanceStatus.current_float ?? 0).toLocaleString('id-ID')}</span>
-                </div>
-                <div className="flex justify-between items-center p-3 bg-secondary-container/20 border border-secondary/20 rounded-xl">
-                  <span className="text-sm font-semibold text-on-primary-container">Total Likuiditas</span>
-                  <span className="font-mono font-bold text-secondary text-base">Rp {(rebalanceStatus.total_liquidity ?? 0).toLocaleString('id-ID')}</span>
-                </div>
+                {storeSettings.ppob_enabled && (
+                  <>
+                    <div className="flex justify-between items-center p-3 bg-surface-container-high rounded-xl">
+                      <span className="text-sm text-on-surface-variant font-medium">Saldo Float Digital</span>
+                      <span className="font-mono font-bold text-on-surface">Rp {(rebalanceStatus.current_float ?? 0).toLocaleString('id-ID')}</span>
+                    </div>
+                    <div className="flex justify-between items-center p-3 bg-secondary-container/20 border border-secondary/20 rounded-xl">
+                      <span className="text-sm font-semibold text-on-primary-container">Total Likuiditas</span>
+                      <span className="font-mono font-bold text-secondary text-base">Rp {(rebalanceStatus.total_liquidity ?? 0).toLocaleString('id-ID')}</span>
+                    </div>
+                  </>
+                )}
               </div>
               {rebalanceStatus.alerts.length > 0 && (
                 <div className={`rounded-xl p-3 mb-4 last:mb-0 ${
@@ -688,12 +743,16 @@ export default function PosDashboard() {
         <>
           <CartTable
             items={cart}
-            mode="warung"
+            ppobEnabled={storeSettings.ppob_enabled}
             onScan={handleScan}
             onRemove={handleRemove}
             onBulkRemove={handleBulkRemove}
             onChangeQty={handleChangeQty}
             onAddDigitalItem={handleAddDigitalItem}
+            onOpenCatalog={userRole === 'owner' ? () => {
+              setAdminInitialTab('products');
+              handleModeChange('admin');
+            } : undefined}
           />
 
           {/* Desktop/Tablet Payment Panel (>=640px) */}
@@ -754,7 +813,11 @@ export default function PosDashboard() {
         </>
 
       ) : (
-        <AdminWorkspace onToast={showToast} scannedBarcode={scannedBarcode} />
+        <AdminWorkspace
+          onToast={showToast}
+          scannedBarcode={scannedBarcode}
+          initialTab={adminInitialTab}
+        />
       )}
         </div>
 
@@ -784,8 +847,13 @@ export default function PosDashboard() {
             lastReceiptRef.current = receiptData;
             try { localStorage.removeItem('pos-checkout:' + userId); } catch { /* Existing journal safely replays the same sale. */ }
             try { localStorage.setItem('pos-receipt:' + userId, JSON.stringify(receiptData)); } catch { /* Receipt remains available in memory and on the server. */ }
-            if (window.confirm('Cetak struk belanja?')) {
+            if (storeSettings.auto_print_receipt) {
               printReceipt(receiptData);
+            } else {
+              setPendingPrintReceipt({
+                receipt: receiptData,
+                kickDrawerOnSkip: isSplit,
+              });
             }
 
             setCart([]);
@@ -839,6 +907,28 @@ export default function PosDashboard() {
           onClose={() => setQuickAddBarcode(null)}
         />
       )}
+
+      {/* Non-blocking Print Receipt Confirmation Dialog */}
+      <ConfirmDialog
+        id="print-receipt-confirm-dialog"
+        open={Boolean(pendingPrintReceipt)}
+        title="Cetak Struk Belanja?"
+        description="Struk akan dikirim ke printer thermal yang terhubung. Anda dapat mengaktifkan cetak otomatis di Pengaturan Toko."
+        confirmLabel="Cetak Struk"
+        cancelLabel="Lewati"
+        onConfirm={() => {
+          if (pendingPrintReceipt) {
+            printReceipt(pendingPrintReceipt.receipt);
+          }
+          setPendingPrintReceipt(null);
+        }}
+        onCancel={() => {
+          if (pendingPrintReceipt?.kickDrawerOnSkip) {
+            fetch('/api/cash-drawer', { method: 'POST' }).catch(() => {});
+          }
+          setPendingPrintReceipt(null);
+        }}
+      />
     </AppShell>
   );
 }

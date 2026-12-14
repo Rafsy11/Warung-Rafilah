@@ -4,6 +4,7 @@ import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import type { ConversionMap } from '@/types/api';
 import React, { useState, useEffect, useCallback } from 'react';
 import { RefreshCw, Scale, X, Plus, AlertCircle, Loader2, Trash2 } from 'lucide-react';
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { Product } from '../AdminWorkspace';
 
 interface ProductConversionTabProps {
@@ -17,6 +18,8 @@ export default function ProductConversionTab({
   onToast
 }: ProductConversionTabProps) {
   const [saving, setSaving] = useState(false);
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
+  const [deletingMap, setDeletingMap] = useState(false);
 
   // Manual Conversion states
   const [sourceSearch, setSourceSearch] = useState('');
@@ -318,13 +321,18 @@ export default function ProductConversionTab({
     }
   };
 
-  const handleDeleteConversionMap = async (id: string) => {
-    if (!confirm('Apakah Anda yakin ingin menghapus peta konversi otomatis ini?')) return;
+  const handleDeleteConversionMap = (id: string) => {
+    setDeleteTargetId(id);
+  };
+
+  const confirmDeleteConversionMap = async () => {
+    if (!deleteTargetId) return;
+    setDeletingMap(true);
     try {
       const res = await fetch('/api/products/conversion-map', {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id }),
+        body: JSON.stringify({ id: deleteTargetId }),
       });
       if (res.ok) {
         onToast('✓ Peta konversi berhasil dihapus.', 'success');
@@ -334,6 +342,9 @@ export default function ProductConversionTab({
       }
     } catch {
       onToast('Koneksi bermasalah saat menghapus.', 'error');
+    } finally {
+      setDeletingMap(false);
+      setDeleteTargetId(null);
     }
   };
 
@@ -735,6 +746,18 @@ export default function ProductConversionTab({
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        id="conversion-confirm-dialog"
+        open={Boolean(deleteTargetId)}
+        title="Hapus Peta Konversi?"
+        description="Hubungan konversi otomatis ini akan dihapus permanen. Produk asal dan tujuan tetap aman."
+        confirmLabel="Hapus Peta"
+        tone="danger"
+        busy={deletingMap}
+        onConfirm={confirmDeleteConversionMap}
+        onCancel={() => setDeleteTargetId(null)}
+      />
     </section>
   );
 }

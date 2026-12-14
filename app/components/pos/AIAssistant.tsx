@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { X, Send, Loader2, CheckCircle2, XCircle, ArrowRight } from 'lucide-react';
 import FahinexLogo from '@/components/brand/FahinexLogo';
+import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 
 interface AIAssistantProps {
   userRole: string;
@@ -76,21 +77,26 @@ function renderMarkdown(text: string): React.ReactNode[] {
   });
 }
 
-const QUICK_PROMPTS = [
+const QUICK_PROMPTS_BASE = [
   { label: 'Omset & profit hari ini', prompt: 'omset dan profit hari ini berapa?' },
   { label: 'Daftar stok hampir habis', prompt: 'produk apa yang hampir habis?' },
   { label: 'Ringkasan bon pelanggan', prompt: 'siapa yang punya hutang?' },
-  { label: 'Saldo float agen & sesi kasir', prompt: 'saldo float agen berapa?' },
 ] as const;
 
-const WELCOME_TEXT = `Halo, Owner. Saya *Velo*, asisten operasional Fahinex untuk Warung Rafilah.
+const QUICK_PROMPT_SHIFT = { label: 'Status sesi kasir aktif', prompt: 'status shift kasir saat ini?' } as const;
+const QUICK_PROMPT_PPOB = { label: 'Saldo float agen & sesi kasir', prompt: 'saldo float agen berapa?' } as const;
 
-Pilih pintasan di bawah atau ketik perintah langsung (mis. *"tambah stok surya 10 slop"* atau *"transaksi QRIS hari ini"*).`;
+function buildWelcomeText(storeName: string): string {
+  return `Halo, Owner. Saya *Velo*, asisten operasional Fahinex untuk ${storeName}.\n\nPilih pintasan di bawah atau ketik perintah langsung (mis. *"tambah stok beras 10 pcs"* atau *"transaksi QRIS hari ini"*).`;
+}
 
 export default function AIAssistant({ userRole, userId, isOpen = false, onClose }: AIAssistantProps) {
+  const { settings: storeSettings } = useStoreSettings();
+  const quickPrompts = [...QUICK_PROMPTS_BASE, storeSettings.ppob_enabled ? QUICK_PROMPT_PPOB : QUICK_PROMPT_SHIFT];
+  const welcomeText = buildWelcomeText(storeSettings.store_name);
   const [prompt, setPrompt] = useState('');
   const [messages, setMessages] = useState<Message[]>([
-    { id: 'welcome', sender: 'ai', text: WELCOME_TEXT, timestamp: new Date(), showQuickPrompts: true },
+    { id: 'welcome', sender: 'ai', text: welcomeText, timestamp: new Date(), showQuickPrompts: true },
   ]);
   const [loading, setLoading] = useState(false);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
@@ -112,12 +118,12 @@ export default function AIAssistant({ userRole, userId, isOpen = false, onClose 
   const prevIsOpenRef = useRef(false);
   useEffect(() => {
     if (!isOpen && prevIsOpenRef.current) {
-      setMessages([{ id: 'welcome', sender: 'ai', text: WELCOME_TEXT, timestamp: new Date(), showQuickPrompts: true }]);
+      setMessages([{ id: 'welcome', sender: 'ai', text: welcomeText, timestamp: new Date(), showQuickPrompts: true }]);
       setHistory([]);
       setPrompt('');
     }
     prevIsOpenRef.current = isOpen;
-  }, [isOpen]);
+  }, [isOpen, welcomeText]);
 
   if (userRole !== 'owner') return null;
 
@@ -359,7 +365,7 @@ export default function AIAssistant({ userRole, userId, isOpen = false, onClose 
               {/* Structured Quick Prompt Chips (zero emojis, 1-click UMKM UX) */}
               {msg.showQuickPrompts && (
                 <div className="flex flex-col gap-1.5 mt-2 w-full">
-                  {QUICK_PROMPTS.map(qp => (
+                  {quickPrompts.map(qp => (
                     <button
                       key={qp.label}
                       type="button"

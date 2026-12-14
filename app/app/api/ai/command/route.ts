@@ -3,6 +3,7 @@ import { payDebt } from '@/lib/debt';
 import { beginTransaction } from '@/lib/transaction';
 import { NextResponse } from 'next/server';
 import { db as pool } from '@/lib/db';
+import { getStoreSettings } from '@/lib/store-settings';
 
 // ── Types ────────────────────────────────────────────────────────────────────
 interface HistoryEntry { role: 'user' | 'model'; text: string; }
@@ -42,19 +43,19 @@ function sanitize(s: string): string {
 }
 
 // ── Smart Fallback Intent Classifier (guarantees AI availability) ───────────
-function fallbackIntentClassifier(p: string): AiIntent {
+function fallbackIntentClassifier(p: string, storeName: string): AiIntent {
   const text = p.toLowerCase().trim();
 
   if (/\b(siapa|nama|halo|hi|helo|hallo|selamat)\b/.test(text)) {
     return {
       action: 'GREET',
-      direct_response: 'Halo! Saya Velo, Asisten AI resmi POS Warung Rafilah. Saya siap membantu Anda mengelola stok, melihat ringkasan penjualan, mengecek hutang pelanggan, dan laporan operasional warung.'
+      direct_response: `Halo! Saya Velo, Asisten AI resmi Fahinex POS untuk ${storeName}. Saya siap membantu Anda mengelola stok, melihat ringkasan penjualan, mengecek bon pelanggan, dan laporan operasional toko.`
     };
   }
   if (/\b(bantuan|help|panduan|bisa apa|fitur)\b/.test(text)) {
     return {
       action: 'HELP',
-      direct_response: 'Saya bisa membantu Anda dengan perintah seperti:\n- "Cek stok kritis"\n- "Ringkasan penjualan hari ini"\n- "Produk kadaluarsa"\n- "Daftar hutang pelanggan"\n- "Saldo float agen"\n- "Berapa total produk saya?"\n- "Tambah stok [nama produk] [jumlah]"'
+      direct_response: 'Saya bisa membantu Anda dengan perintah seperti:\n- "Cek stok kritis"\n- "Ringkasan penjualan hari ini"\n- "Produk kadaluarsa"\n- "Daftar hutang pelanggan"\n- "Berapa total produk saya?"\n- "Tambah stok [nama produk] [jumlah]"'
     };
   }
   // "berapa total produk", "jumlah produk", "ada berapa produk" etc.
@@ -149,7 +150,7 @@ function fallbackIntentClassifier(p: string): AiIntent {
 
   return {
     action: 'UNKNOWN',
-    direct_response: `Saya Velo, Asisten AI Warung Rafilah. Coba tanya "cek stok", "penjualan hari ini", "hutang pelanggan", atau "bantuan".`
+    direct_response: `Saya Velo, Asisten AI Fahinex POS (${storeName}). Coba tanya "cek stok", "penjualan hari ini", "hutang pelanggan", atau "bantuan".`
   };
 }
 
@@ -267,14 +268,17 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: { code: 'config_missing', message: 'Konfigurasi AI belum siap.' } }, { status: 500 });
       }
 
+      const storeSettings = await getStoreSettings();
+      const storeName = storeSettings.store_name;
+
       // Build conversation history context
       const historyBlock = (history as HistoryEntry[]).slice(-6).map(h =>
         `[${h.role === 'user' ? 'Owner' : 'Asisten'}]: ${h.text}`
       ).join('\n');
 
-      const systemPrompt = `Kamu adalah *Velo* — Asisten AI resmi POS Warung Rafilah. Nama kamu adalah Velo.
-Kamu dilatih khusus untuk membantu Owner mengelola seluruh operasional POS warung.
-Jika owner menanyakan nama kamu, jawab: "Saya Velo, asisten AI Warung Rafilah."
+      const systemPrompt = `Kamu adalah *Velo* — Asisten AI resmi Fahinex POS untuk ${storeName}. Nama kamu adalah Velo.
+Kamu dilatih khusus untuk membantu Owner mengelola seluruh operasional POS toko.
+Jika owner menanyakan nama kamu, jawab: "Saya Velo, asisten AI Fahinex POS untuk ${storeName}."
 
 ${historyBlock ? `KONTEKS PERCAKAPAN TERAKHIR:\n${historyBlock}\n\n` : ''}
 PESAN OWNER: "${prompt}"
@@ -442,7 +446,7 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
       }
 
       if (!p) {
-        p = fallbackIntentClassifier(prompt);
+        p = fallbackIntentClassifier(prompt, storeName);
       }
 
       const {
@@ -457,7 +461,7 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
       if (['UNKNOWN', 'HELP', 'GREET'].includes(action)) {
         return NextResponse.json({
           success: action !== 'UNKNOWN',
-          message: direct_response || 'Maaf, saya hanya membantu hal-hal seputar POS Warung Rafilah.'
+          message: direct_response || `Maaf, saya hanya membantu hal-hal seputar operasional Fahinex POS (${storeName}).`
         });
       }
 
@@ -750,7 +754,7 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
         if (!new_sell_price && !new_cost_price) return NextResponse.json({ success: false, message: 'Sebutkan harga baru yang diinginkan.' });
 
         let whereClause = `is_active = true AND (name ILIKE $1 OR category ILIKE $1)`;
-        const filterVals: any[] = [`%${product_query}%`];
+        const filterVals: unknown[] = [`%${product_query}%`];
         if (filter_old_price && Number(filter_old_price) > 0) {
           filterVals.push(Number(filter_old_price));
           whereClause += ` AND sell_price = $${filterVals.length}`;
@@ -773,7 +777,7 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
 
         const ids = matchRes.rows.map((p: { id: string }) => p.id);
         const setClauses: string[] = ['updated_at = now()'];
-        const updateVals: any[] = [];
+        const updateVals: unknown[] = [];
 
         if (new_sell_price && Number(new_sell_price) > 0) {
           updateVals.push(Number(new_sell_price));

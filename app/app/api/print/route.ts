@@ -6,6 +6,8 @@ import { requireRole } from '@/lib/rbac';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { ensureCupsProxy } from '@/lib/print/proxy';
 import type { ReceiptData } from '@/lib/print/receipt';
+import { getStoreSettings } from '@/lib/store-settings';
+import type { StoreSettings } from '@/lib/store-settings-types';
 
 const execAsync = promisify(exec);
 
@@ -35,15 +37,15 @@ function wrapText(text: string, width = 32): string[] {
   return lines;
 }
 
-function buildRawReceiptText(d: ReceiptData): Buffer {
+function buildRawReceiptText(d: ReceiptData, store: StoreSettings): Buffer {
   const width = 32;
   const parts: Buffer[] = [];
 
-  const STORE_NAME = 'Warung Rafilah';
-  const STORE_ADDR = 'Jl. Mawar No.2335, RT 08, RW 02, Kelurahan Sukajaya, Kecamatan Sukarami';
-  const STORE_PHONE = '082339176569';
+  const storeName = store.store_name;
+  const storeAddr = store.store_address;
+  const storePhone = store.store_phone;
+  const receiptFooter = store.receipt_footer;
 
-  // Helper untuk menulis teks
   const addLine = (text: string) => {
     parts.push(Buffer.from(text + '\n', 'utf-8'));
   };
@@ -65,20 +67,20 @@ function buildRawReceiptText(d: ReceiptData): Buffer {
   // 1. Header (Rata Tengah Hardware)
   alignCenter();
   addLine('='.repeat(width));
-  addLine(STORE_NAME);
-  
-  const wrappedAddr = wrapText(STORE_ADDR, width);
+  addLine(storeName);
+
+  const wrappedAddr = wrapText(storeAddr, width);
   for (const line of wrappedAddr) {
     addLine(line);
   }
-  if (STORE_PHONE) {
-    addLine(`Telp: ${STORE_PHONE}`);
+  if (storePhone) {
+    addLine(`Telp: ${storePhone}`);
   }
   addLine('='.repeat(width));
 
   // 2. Metadata Transaksi (Rata Kiri Hardware)
   alignLeft();
-  
+
   const ts = new Date(d.timestamp);
   const dateStr = ts.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
   const timeStr = ts.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
@@ -89,7 +91,6 @@ function buildRawReceiptText(d: ReceiptData): Buffer {
     addLine(alignLeftRight(`Struk : ${d.transaction_code}`, '', width));
     addLine('-'.repeat(width));
 
-    // Items
     for (const item of d.items) {
       const wrappedName = wrapText(item.name, width);
       for (const nameLine of wrappedName) {
@@ -101,26 +102,24 @@ function buildRawReceiptText(d: ReceiptData): Buffer {
     }
     addLine('-'.repeat(width));
 
-    // Totals
     if (d.discount && d.discount > 0) {
       const subTotalVal = d.total + d.discount;
       addLine(alignLeftRight('Subtotal', subTotalVal.toLocaleString('id-ID'), width));
       addLine(alignLeftRight('Diskon', `-${d.discount.toLocaleString('id-ID')}`, width));
       addLine('-'.repeat(width));
     }
-    
+
     addLine(alignLeftRight('TOTAL', `Rp ${d.total.toLocaleString('id-ID')}`, width));
     addLine('-'.repeat(width));
 
-    // Payment details
-    const method = d.payment_method?.toUpperCase();
-    if (method === 'SPLIT') {
-      addLine(alignLeftRight('Bayar (SPLIT)', '', width));
+    const payMethod = d.payment_method?.toUpperCase();
+    if (payMethod === 'SPLIT') {
+      addLine(alignLeftRight('Bayar (GABUNGAN)', '', width));
       addLine(alignLeftRight('  - Tunai', (d.split_cash_amount || 0).toLocaleString('id-ID'), width));
       addLine(alignLeftRight('  - QRIS', (d.split_qris_amount || 0).toLocaleString('id-ID'), width));
       addLine(alignLeftRight('Kembali', d.change.toLocaleString('id-ID'), width));
-    } else if (method === 'DEBT') {
-      addLine(alignLeftRight('Bayar (BON/HUTANG)', '', width));
+    } else if (payMethod === 'DEBT') {
+      addLine(alignLeftRight('Bayar (BON)', '', width));
       if (d.payment_received > 0) {
         addLine(alignLeftRight('  - DP Tunai', d.payment_received.toLocaleString('id-ID'), width));
         addLine(alignLeftRight('  - Sisa Bon', (d.total - d.payment_received).toLocaleString('id-ID'), width));
@@ -128,26 +127,24 @@ function buildRawReceiptText(d: ReceiptData): Buffer {
         addLine(alignLeftRight('  - Sisa Bon', d.total.toLocaleString('id-ID'), width));
       }
     } else {
-      const isQrisOverpaid = method === 'QRIS' && (d.change > 0 || d.payment_received > d.total);
-      const label = method === 'QRIS' ? 'Bayar (QRIS)' : 'Bayar (TUNAI)';
-      const receivedVal = method === 'QRIS' 
-        ? (isQrisOverpaid ? d.payment_received.toLocaleString('id-ID') : 'QRIS') 
+      const isQrisOverpaid = payMethod === 'QRIS' && (d.change > 0 || d.payment_received > d.total);
+      const label = payMethod === 'QRIS' ? 'Bayar (QRIS)' : 'Bayar (TUNAI)';
+      const receivedVal = payMethod === 'QRIS'
+        ? (isQrisOverpaid ? d.payment_received.toLocaleString('id-ID') : 'QRIS')
         : d.payment_received.toLocaleString('id-ID');
       addLine(alignLeftRight(label, receivedVal, width));
-      if (method !== 'QRIS' || isQrisOverpaid) {
+      if (payMethod !== 'QRIS' || isQrisOverpaid) {
         const changeLabel = isQrisOverpaid ? 'Kembali (Tunai)' : 'Kembali';
         addLine(alignLeftRight(changeLabel, d.change.toLocaleString('id-ID'), width));
       }
     }
-
   } else {
-    // Agent receipt
     alignCenter();
     addLine('STRUK LAYANAN AGEN');
     addLine(d.service_label.toUpperCase());
     alignLeft();
     addLine('-'.repeat(width));
-    
+
     addLine(alignLeftRight(`Tgl   : ${dateStr} ${timeStr}`, '', width));
     addLine(alignLeftRight(`Opr   : ${d.operator}`, '', width));
     addLine(alignLeftRight(`Struk : ${d.transaction_code}`, '', width));
@@ -159,10 +156,10 @@ function buildRawReceiptText(d: ReceiptData): Buffer {
       addLine(alignLeftRight('No. HP', d.customer_phone, width));
     }
     addLine('-'.repeat(width));
-    
+
     addLine(alignLeftRight('TOTAL BAYAR', `Rp ${d.total_charge.toLocaleString('id-ID')}`, width));
     addLine('-'.repeat(width));
-    
+
     alignCenter();
     addLine('Status: PENDING');
     addLine('Simpan struk sebagai');
@@ -172,10 +169,11 @@ function buildRawReceiptText(d: ReceiptData): Buffer {
   // 3. Footer (Rata Tengah Hardware)
   alignCenter();
   addLine('='.repeat(width));
-  addLine('Terima Kasih');
-  addLine('Atas Kunjungan Anda!');
+  for (const footerLine of wrapText(receiptFooter, width)) {
+    addLine(footerLine);
+  }
   alignLeft();
-  
+
   // Perintah potong kertas otomatis (GS V 66 0)
   parts.push(Buffer.from([0x1D, 0x56, 0x42, 0x00]));
 
@@ -189,28 +187,24 @@ export async function POST(req: Request) {
   const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/print');
   if (rateLimited) return rateLimited;
 
-  // Pastikan proxy TCP ke CUPS host aktif
   ensureCupsProxy();
 
   try {
-    const data = await req.json();
-    const buffer = buildRawReceiptText(data);
-    
-    // Tulis buffer ke file sementara
+    const [data, store] = await Promise.all([req.json(), getStoreSettings()]);
+    const buffer = buildRawReceiptText(data, store);
+
     const tempPath = `/tmp/receipt-${Date.now()}-${Math.floor(Math.random() * 1000)}.bin`;
     await fs.writeFile(tempPath, buffer);
 
     try {
-      // Cetak ke printer default CUPS di host melalui proxy local secara RAW (raw bytes)
       await execAsync(`lp -o raw ${tempPath}`, {
         env: {
           ...process.env,
-          CUPS_SERVER: '127.0.0.1:8631'
-        }
+          CUPS_SERVER: '127.0.0.1:8631',
+        },
       });
       return NextResponse.json({ ok: true });
     } finally {
-      // Bersihkan file sementara
       await fs.unlink(tempPath).catch(() => {});
     }
   } catch (err) {

@@ -1,0 +1,164 @@
+export interface StoreSettings {
+  store_name: string;
+  store_subtitle: string;
+  store_address: string;
+  store_phone: string;
+  qris_nmid: string;
+  receipt_footer: string;
+  auto_print_receipt: boolean;
+  ppob_enabled: boolean;
+  onboarding_dismissed: boolean;
+  updated_at?: string;
+}
+
+export interface PublicStoreBranding {
+  store_name: string;
+  store_subtitle: string;
+}
+
+export const DEFAULT_STORE_SETTINGS: StoreSettings = {
+  store_name: 'Toko Saya',
+  store_subtitle: 'Sistem Kasir & Operasional',
+  store_address: '',
+  store_phone: '',
+  qris_nmid: '',
+  receipt_footer: 'Terima kasih telah berbelanja!',
+  auto_print_receipt: false,
+  ppob_enabled: false,
+  onboarding_dismissed: false,
+};
+
+export const STORE_SETTINGS_LIMITS = {
+  store_name: 120,
+  store_subtitle: 160,
+  store_address: 300,
+  store_phone: 40,
+  qris_nmid: 64,
+  receipt_footer: 200,
+} as const;
+
+export type StoreSettingsPatch = Partial<Omit<StoreSettings, 'updated_at'>>;
+
+export interface StoreSettingsValidationResult {
+  valid: boolean;
+  patch: StoreSettingsPatch;
+  error?: string;
+}
+
+function cleanText(value: unknown, maxLen: number): string {
+  if (typeof value !== 'string') return '';
+  return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim().slice(0, maxLen);
+}
+
+/**
+ * Validates and sanitizes an incoming store-settings PATCH payload.
+ *
+ * @param raw - Unknown JSON body from client request.
+ * @returns Validation outcome containing normalized fields or an error message.
+ * @example
+ * sanitizeStoreSettingsPatch({ store_name: 'Toko Makmur', auto_print_receipt: true });
+ */
+export function sanitizeStoreSettingsPatch(raw: unknown): StoreSettingsValidationResult {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { valid: false, patch: {}, error: 'Payload pengaturan toko tidak valid.' };
+  }
+
+  const input = raw as Record<string, unknown>;
+  const patch: StoreSettingsPatch = {};
+
+  if ('store_name' in input) {
+    const cleaned = cleanText(input.store_name, STORE_SETTINGS_LIMITS.store_name);
+    if (cleaned.length < 2) {
+      return { valid: false, patch: {}, error: 'Nama toko minimal 2 karakter.' };
+    }
+    patch.store_name = cleaned;
+  }
+
+  if ('store_subtitle' in input) {
+    patch.store_subtitle = cleanText(input.store_subtitle, STORE_SETTINGS_LIMITS.store_subtitle) || DEFAULT_STORE_SETTINGS.store_subtitle;
+  }
+
+  if ('store_address' in input) {
+    patch.store_address = cleanText(input.store_address, STORE_SETTINGS_LIMITS.store_address);
+  }
+
+  if ('store_phone' in input) {
+    patch.store_phone = cleanText(input.store_phone, STORE_SETTINGS_LIMITS.store_phone);
+  }
+
+  if ('qris_nmid' in input) {
+    patch.qris_nmid = cleanText(input.qris_nmid, STORE_SETTINGS_LIMITS.qris_nmid);
+  }
+
+  if ('receipt_footer' in input) {
+    patch.receipt_footer = cleanText(input.receipt_footer, STORE_SETTINGS_LIMITS.receipt_footer) || DEFAULT_STORE_SETTINGS.receipt_footer;
+  }
+
+  if ('auto_print_receipt' in input) {
+    if (typeof input.auto_print_receipt !== 'boolean') {
+      return { valid: false, patch: {}, error: 'Format auto_print_receipt harus boolean.' };
+    }
+    patch.auto_print_receipt = input.auto_print_receipt;
+  }
+
+  if ('ppob_enabled' in input) {
+    if (typeof input.ppob_enabled !== 'boolean') {
+      return { valid: false, patch: {}, error: 'Format ppob_enabled harus boolean.' };
+    }
+    patch.ppob_enabled = input.ppob_enabled;
+  }
+
+  if ('onboarding_dismissed' in input) {
+    if (typeof input.onboarding_dismissed !== 'boolean') {
+      return { valid: false, patch: {}, error: 'Format onboarding_dismissed harus boolean.' };
+    }
+    patch.onboarding_dismissed = input.onboarding_dismissed;
+  }
+
+  if (Object.keys(patch).length === 0) {
+    return { valid: false, patch: {}, error: 'Tidak ada perubahan yang dikirim.' };
+  }
+
+  return { valid: true, patch };
+}
+
+/**
+ * Normalizes a database row or partial API object into a complete StoreSettings object.
+ *
+ * @param row - Partial database or API record.
+ * @returns Full StoreSettings with defaults applied for missing fields.
+ * @example
+ * normalizeStoreSettings({ store_name: 'Kopi Senja' });
+ */
+export function normalizeStoreSettings(row: Partial<StoreSettings> | null | undefined): StoreSettings {
+  if (!row) return { ...DEFAULT_STORE_SETTINGS };
+  return {
+    store_name: typeof row.store_name === 'string' && row.store_name.trim() ? row.store_name.trim() : DEFAULT_STORE_SETTINGS.store_name,
+    store_subtitle: typeof row.store_subtitle === 'string' && row.store_subtitle.trim() ? row.store_subtitle.trim() : DEFAULT_STORE_SETTINGS.store_subtitle,
+    store_address: typeof row.store_address === 'string' ? row.store_address.trim() : '',
+    store_phone: typeof row.store_phone === 'string' ? row.store_phone.trim() : '',
+    qris_nmid: typeof row.qris_nmid === 'string' ? row.qris_nmid.trim() : '',
+    receipt_footer: typeof row.receipt_footer === 'string' && row.receipt_footer.trim() ? row.receipt_footer.trim() : DEFAULT_STORE_SETTINGS.receipt_footer,
+    auto_print_receipt: Boolean(row.auto_print_receipt),
+    ppob_enabled: Boolean(row.ppob_enabled),
+    onboarding_dismissed: Boolean(row.onboarding_dismissed),
+    updated_at: typeof row.updated_at === 'string' ? row.updated_at : undefined,
+  };
+}
+
+/**
+ * Produces a filesystem-safe filename slug from a store name.
+ *
+ * @param storeName - Store display name.
+ * @returns Safe ASCII slug suitable for CSV/export filenames.
+ * @example
+ * slugifyStoreName('Toko Berkah Jaya!') // 'Toko_Berkah_Jaya'
+ */
+export function slugifyStoreName(storeName: string): string {
+  const cleaned = storeName
+    .trim()
+    .replace(/[^a-zA-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 40);
+  return cleaned || 'Fahinex_POS';
+}

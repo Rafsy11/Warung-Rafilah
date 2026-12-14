@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Package, Trash2, Plus, Search, Loader2, Tag, Edit2, AlertCircle, Save, TrendingDown, CalendarX2, Camera } from 'lucide-react';
 import CameraScannerModal from '../CameraScannerModal';
 import ModalDialog from '@/components/ui/ModalDialog';
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { Product } from '../AdminWorkspace';
 
 
@@ -33,6 +34,13 @@ export default function ProductManagementTab({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
   const [cameraScanTarget, setCameraScanTarget] = useState<'search' | 'form' | null>(null);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
 
   // Computed stats from existing products data — no extra fetch needed
@@ -142,40 +150,52 @@ export default function ProductManagementTab({
     );
   };
 
-  const handleDeleteProduct = async (id: string, prodName: string) => {
-    if (!confirm(`Apakah Anda yakin ingin menonaktifkan produk "${prodName}"? (Stok akan diset ke 0 dan produk diarsipkan)`)) return;
-    try {
-      const res = await fetch(`/api/products/${id}`, { method: 'DELETE' });
-      if (res.ok) {
-        onToast(`✓ Produk "${prodName}" berhasil dinonaktifkan.`, 'success');
-        fetchProducts(searchQuery);
-      } else {
-        onToast('Gagal menonaktifkan produk.', 'error');
-      }
-    } catch {
-      onToast('Koneksi database bermasalah.', 'error');
-    }
+  const handleDeleteProduct = (id: string, prodName: string) => {
+    setConfirmState({
+      title: 'Nonaktifkan Produk?',
+      description: `Produk "${prodName}" akan diarsipkan dan stoknya diset ke 0.`,
+      confirmLabel: 'Nonaktifkan',
+      onConfirm: async () => {
+        try {
+          const res = await fetch(`/api/products/${id}`, { method: 'DELETE' });
+          if (res.ok) {
+            onToast(`✓ Produk "${prodName}" berhasil dinonaktifkan.`, 'success');
+            fetchProducts(searchQuery);
+          } else {
+            onToast('Gagal menonaktifkan produk.', 'error');
+          }
+        } catch {
+          onToast('Koneksi database bermasalah.', 'error');
+        }
+      },
+    });
   };
 
-  const handleBulkDeleteProducts = async () => {
+  const handleBulkDeleteProducts = () => {
     if (selectedProductIds.length === 0) return;
-    if (!confirm(`Apakah Anda yakin ingin menonaktifkan ${selectedProductIds.length} produk terpilih?`)) return;
-
-    setSaving(true);
-    let successCount = 0;
-    try {
-      for (const id of selectedProductIds) {
-        const res = await fetch(`/api/products/${id}`, { method: 'DELETE' });
-        if (res.ok) successCount++;
-      }
-      onToast(`✓ Berhasil menonaktifkan ${successCount} produk.`, 'success');
-      setSelectedProductIds([]);
-      fetchProducts(searchQuery);
-    } catch {
-      onToast('Terjadi kendala jaringan saat memproses bulk delete.', 'error');
-    } finally {
-      setSaving(false);
-    }
+    const count = selectedProductIds.length;
+    setConfirmState({
+      title: `Nonaktifkan ${count} Produk?`,
+      description: `${count} produk terpilih akan dinonaktifkan dan diarsipkan dari daftar aktif.`,
+      confirmLabel: 'Nonaktifkan Semua',
+      onConfirm: async () => {
+        setSaving(true);
+        let successCount = 0;
+        try {
+          for (const id of selectedProductIds) {
+            const res = await fetch(`/api/products/${id}`, { method: 'DELETE' });
+            if (res.ok) successCount++;
+          }
+          onToast(`✓ Berhasil menonaktifkan ${successCount} produk.`, 'success');
+          setSelectedProductIds([]);
+          fetchProducts(searchQuery);
+        } catch {
+          onToast('Terjadi kendala jaringan saat memproses bulk delete.', 'error');
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   };
 
   const handleInlineRestock = async (prod: Product, qty: number) => {
@@ -936,6 +956,28 @@ export default function ProductManagementTab({
           )}
         </form>
       </ModalDialog>
+
+      {/* Confirmation Dialog for Product Archiving */}
+      <ConfirmDialog
+        id="product-confirm-dialog"
+        open={Boolean(confirmState)}
+        title={confirmState?.title || ''}
+        description={confirmState?.description || ''}
+        confirmLabel={confirmState?.confirmLabel}
+        tone="danger"
+        busy={confirmBusy}
+        onConfirm={async () => {
+          if (!confirmState) return;
+          setConfirmBusy(true);
+          try {
+            await confirmState.onConfirm();
+          } finally {
+            setConfirmBusy(false);
+            setConfirmState(null);
+          }
+        }}
+        onCancel={() => setConfirmState(null)}
+      />
 
     {/* Camera Barcode Scanner Modal for Admin */}
     {cameraScanTarget && (

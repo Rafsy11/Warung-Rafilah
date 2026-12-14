@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useState, useCallback } from 'react';
-import { Loader2, XCircle, CheckCircle, Smartphone, Banknote, AlertCircle } from 'lucide-react';
+import { Loader2, XCircle, CheckCircle, Smartphone, Banknote, AlertCircle, QrCode } from 'lucide-react';
+import ModalDialog from '@/components/ui/ModalDialog';
+import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 
 type QrisPaymentModalProps = {
   sale: {
@@ -25,6 +27,7 @@ export default function QrisPaymentModal({
   onCancel,
   showToast,
 }: QrisPaymentModalProps) {
+  const { settings: storeSettings } = useStoreSettings();
   const [cancelling, setCancelling] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -78,45 +81,94 @@ export default function QrisPaymentModal({
   }, [cancelling, confirming, sale.id, onCancel, showToast]);
 
   return (
-    <dialog id="qris-payment-dialog" open aria-modal="true" aria-labelledby="qris-dialog-title" className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4 w-full h-full border-none">
-      <section id="qris-payment-card" className="bg-surface-container-lowest rounded-2xl border border-outline-variant max-w-md w-full max-h-[90dvh] overflow-y-auto p-6 flex flex-col items-center gap-4 animate-in fade-in zoom-in-95 duration-150">
-        
-        {/* Header */}
-        <header id="qris-modal-header" className="w-full text-center">
-          <h2 id="qris-dialog-title" className="text-headline-md font-bold text-on-surface">Pembayaran QRIS</h2>
-          <p id="qris-transaction-code" className="text-body-sm text-on-surface-variant font-medium mt-1">Kode Transaksi: {sale.transaction_code}</p>
-        </header>
+    <ModalDialog
+      id="qris-payment-dialog"
+      open
+      onClose={() => {}}
+      dismissible={false}
+      title="Pembayaran QRIS"
+      subtitle={`Kode Transaksi: ${sale.transaction_code}`}
+      icon={<QrCode size={18} aria-hidden="true" />}
+      maxWidth="28rem"
+      footer={
+        <div id="qris-modal-footer" className="w-full flex flex-col gap-2">
+          <button
+            id="btn-confirm-qris-manual"
+            type="button"
+            onClick={handleConfirmManual}
+            disabled={confirming || cancelling}
+            className="w-full bg-accent-green hover:bg-accent-green/90 text-white font-label-lg text-label-lg font-bold rounded-xl py-3 flex items-center justify-center gap-2 border border-emerald-600/30 transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+          >
+            {confirming ? (
+              <>
+                <Loader2 size={20} className="animate-spin" />
+                MENGONFIRMASI...
+              </>
+            ) : (
+              <>
+                <CheckCircle size={20} />
+                KONFIRMASI MANUAL (SUDAH BAYAR)
+              </>
+            )}
+          </button>
 
+          <button
+            id="btn-cancel-qris-transaction"
+            type="button"
+            onClick={handleCancel}
+            disabled={cancelling || confirming}
+            className="w-full bg-error-container hover:bg-error-container/90 text-on-error-container font-label-lg text-label-lg font-bold rounded-xl py-3 flex items-center justify-center gap-2 border border-error transition-all disabled:opacity-50 cursor-pointer"
+          >
+            {cancelling ? (
+              <>
+                <Loader2 size={20} className="animate-spin" />
+                MEMBATALKAN...
+              </>
+            ) : (
+              <>
+                <XCircle size={20} />
+                BATALKAN TRANSAKSI
+              </>
+            )}
+          </button>
+        </div>
+      }
+    >
+      <section id="qris-payment-card" className="flex flex-col items-center gap-4">
         {/* QRIS Card Container */}
         <article id="qris-code-article" className="w-full bg-white rounded-xl p-4 flex flex-col items-center shadow-inner border border-outline/10 text-black">
-          
-          {/* QRIS Logo area */}
           <header id="qris-brand-header" className="w-full flex justify-between items-center border-b border-gray-100 pb-2 mb-3">
             <div className="flex items-center gap-1">
               <span className="text-[14px] font-black tracking-tighter text-red-600">QR</span>
               <span className="text-[14px] font-black tracking-tighter text-slate-900">IS</span>
               <span className="text-[9px] bg-red-600 text-white font-bold px-1 rounded ml-1">GPN</span>
             </div>
-            <div className="text-right">
-              <div id="qris-nmid" className="text-[10px] font-bold text-gray-500">NMID : ID1020260233917</div>
-            </div>
+            {storeSettings.qris_nmid && (
+              <div className="text-right">
+                <div id="qris-nmid" className="text-[10px] font-bold text-gray-500">
+                  NMID : {storeSettings.qris_nmid}
+                </div>
+              </div>
+            )}
           </header>
 
           <h3 id="qris-merchant-name" className="font-bold text-sm uppercase tracking-wide text-gray-800 text-center w-full">
-            WARUNG RAFILAH
+            {storeSettings.store_name.toUpperCase()}
           </h3>
-          <address id="qris-merchant-address" className="text-xs text-gray-400 text-center mb-3 not-italic">
-            Jl. Mawar No.2335, RT 08, RW 02, Sukajaya
-          </address>
+          {storeSettings.store_address && (
+            <address id="qris-merchant-address" className="text-xs text-gray-500 text-center mt-0.5 mb-2 not-italic">
+              {storeSettings.store_address}
+            </address>
+          )}
 
-          <p className="text-sm text-center text-gray-700 py-4">Gunakan QRIS fisik yang terpasang di kasir.</p>
+          <p className="text-sm text-center text-gray-700 py-3">Gunakan QRIS fisik yang terpasang di kasir.</p>
 
           {/* Amount to pay */}
-          <section id="qris-amount-summary-section" className="w-full text-center mt-4 border-t border-dashed border-gray-200 pt-3">
+          <section id="qris-amount-summary-section" className="w-full text-center mt-3 border-t border-dashed border-gray-200 pt-3">
             {sale.split_qris_amount !== undefined && sale.split_qris_amount > 0 ? (
               <>
                 <div className="flex justify-between items-center text-xs text-gray-600 mb-1">
-                  <span>Nominal Tunai (Cash):</span>
+                  <span>Nominal Tunai:</span>
                   <output id="qris-split-cash-output" className="font-bold text-gray-800">Rp {sale.split_cash_amount?.toLocaleString('id-ID')}</output>
                 </div>
                 <div className="flex justify-between items-center text-xs text-gray-600 border-b border-gray-100 pb-2 mb-2">
@@ -156,8 +208,7 @@ export default function QrisPaymentModal({
                 </output>
               </>
             )}
-            
-            {/* Direct Instructions */}
+
             <aside id="qris-customer-instruction-aside" className="bg-[#E0F2F2] border border-[#14B8A6]/40 rounded-lg p-2.5 mt-2 text-xs text-[#044A4D] font-semibold leading-relaxed">
               Minta pelanggan untuk men-scan QRIS statis di kasir dan bayar sesuai nominal di atas.
             </aside>
@@ -183,51 +234,7 @@ export default function QrisPaymentModal({
             <span>{errorMsg}</span>
           </div>
         )}
-
-        {/* Modal Action Buttons Footer */}
-        <footer id="qris-modal-footer" className="w-full flex flex-col gap-2">
-          {/* Manual Confirm Button */}
-          <button
-            id="btn-confirm-qris-manual"
-            onClick={handleConfirmManual}
-            disabled={confirming || cancelling}
-            className="w-full bg-accent-green hover:bg-accent-green/90 text-white font-label-lg text-label-lg font-bold rounded-xl py-3 flex items-center justify-center gap-2 border border-emerald-600/30 transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-          >
-            {confirming ? (
-              <>
-                <Loader2 size={20} className="animate-spin" />
-                MENGONFIRMASI...
-              </>
-            ) : (
-              <>
-                <CheckCircle size={20} />
-                KONFIRMASI MANUAL (SUDAH BAYAR)
-              </>
-            )}
-          </button>
-
-          {/* Action button */}
-          <button
-            id="btn-cancel-qris-transaction"
-            onClick={handleCancel}
-            disabled={cancelling || confirming}
-            className="w-full bg-error-container hover:bg-error-container/90 text-on-error-container font-label-lg text-label-lg font-bold rounded-xl py-3 flex items-center justify-center gap-2 border border-error transition-all disabled:opacity-50 cursor-pointer"
-          >
-            {cancelling ? (
-              <>
-                <Loader2 size={20} className="animate-spin" />
-                MEMBATALKAN...
-              </>
-            ) : (
-              <>
-                <XCircle size={20} />
-                BATALKAN TRANSAKSI
-              </>
-            )}
-          </button>
-        </footer>
-
       </section>
-    </dialog>
+    </ModalDialog>
   );
 }

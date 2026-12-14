@@ -136,8 +136,9 @@ export async function POST(req: Request) {
         await client.query('COMMIT');
         return NextResponse.json(rows[0], { status: 201 });
     } finally { await client.query('ROLLBACK'); client.release(); }
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("Product Create Error:", err);
-    return NextResponse.json({ error: { code: 'internal_error', message: err?.message || 'Database error' } }, { status: 500 });
+    const message = err instanceof Error ? err.message : 'Database error';
+    return NextResponse.json({ error: { code: 'internal_error', message } }, { status: 500 });
   }
 }

@@ -21,6 +21,7 @@ import FahinexLogo from '@/components/brand/FahinexLogo';
 import Link from 'next/link';
 import { clearMobileSnapshot } from '@/lib/mobile-snapshot';
 import { useToast } from '@/components/ui/ToastProvider';
+import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 
 type AppShellProps = {
   children: React.ReactNode;
@@ -70,6 +71,7 @@ export default function AppShell({
 
   const router = useRouter();
   const { showToast } = useToast();
+  const { settings: storeSettings } = useStoreSettings();
 
   const wasOnlineRef = useRef<boolean | null>(null);
   const utilityContainerRef = useRef<HTMLDivElement>(null);
@@ -322,12 +324,12 @@ export default function AppShell({
 
             <div className="h-6 w-px bg-outline-variant" aria-hidden="true" />
 
-            <div className="flex flex-col">
-              <h1 id="brand-title" className="font-heading text-xs sm:text-[13px] font-bold tracking-[-0.01em] text-on-surface leading-none whitespace-nowrap">
-                Warung Rafilah
+            <div className="flex flex-col min-w-0">
+              <h1 id="brand-title" className="font-heading text-xs sm:text-[13px] font-bold tracking-[-0.01em] text-on-surface leading-none whitespace-nowrap truncate max-w-[140px] sm:max-w-[200px]">
+                {storeSettings.store_name}
               </h1>
-              <span className="text-[10px] text-on-surface-variant font-medium mt-0.5 leading-none">
-                Kasir &amp; Operasional
+              <span className="text-[10px] text-on-surface-variant font-medium mt-0.5 leading-none truncate max-w-[140px] sm:max-w-[200px]">
+                {storeSettings.store_subtitle}
               </span>
             </div>
           </div>
@@ -353,7 +355,7 @@ export default function AppShell({
                   F1
                 </kbd>
               )}
-              Warung
+              Kasir
             </button>
             {userRole === 'owner' && (
               <button
@@ -678,7 +680,7 @@ export default function AppShell({
       <footer id="pos-footer" role="contentinfo" aria-label="Status Pintasan Keyboard" className="hidden sm:flex bg-surface-container border-t border-outline-variant h-10 shrink-0 items-center justify-between px-4 z-50">
         <nav id="footer-shortcut-list" aria-label="Pintasan Tombol Cepat" className="flex items-center gap-5 text-on-surface-variant text-xs font-medium">
           <button id="btn-footer-f1" type="button" onClick={() => onModeChange('warung')} className="hover:text-on-surface transition-colors flex items-center gap-1.5 cursor-pointer">
-            <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-bold text-on-surface text-[11px]">F1</kbd> Warung
+            <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-bold text-on-surface text-[11px]">F1</kbd> Kasir
           </button>
           {userRole === 'owner' ? (
             <button id="btn-footer-f3" type="button" onClick={() => onModeChange('admin')} className="hover:text-on-surface transition-colors flex items-center gap-1.5 cursor-pointer">
