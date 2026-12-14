@@ -1,0 +1,179 @@
+"use client";
+
+import React, { useState, useCallback } from 'react';
+import { ReceiptText, Printer, RefreshCw, Loader2, AlertCircle } from 'lucide-react';
+import ModalDialog from '@/components/ui/ModalDialog';
+import { useDeferredEffect } from '@/lib/useDeferredEffect';
+import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
+import { printReceipt, type WarungReceiptData } from '@/lib/print/receipt';
+
+interface ShiftSaleRow {
+  id: string;
+  transaction_code: string;
+  total_amount: string | number;
+  payment_method: string;
+  status: string;
+  created_at: string;
+}
+
+interface ShiftSalesModalProps {
+  open: boolean;
+  onClose: () => void;
+  onToast: (msg: string, type: 'success' | 'error' | 'info') => void;
+}
+
+function jakartaTodayISO(): string {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+}
+
+/**
+ * Modal displaying today's completed POS transactions so cashiers can reprint
+ * any recent receipt without leaving the counter screen.
+ */
+export default function ShiftSalesModal({ open, onClose, onToast }: ShiftSalesModalProps) {
+  const { settings: storeSettings } = useStoreSettings();
+  const [sales, setSales] = useState<ShiftSaleRow[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [printingId, setPrintingId] = useState<string | null>(null);
+  const [error, setError] = useState('');
+
+  const fetchTodaySales = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const date = jakartaTodayISO();
+      const res = await fetch(`/api/sales?date=${date}&limit=30`, { cache: 'no-store' });
+      if (!res.ok) {
+        setError('Gagal memuat riwayat transaksi hari ini.');
+        return;
+      }
+      const data = await res.json();
+      setSales(data.items || []);
+    } catch {
+      setError('Koneksi bermasalah saat memuat riwayat transaksi.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useDeferredEffect(() => {
+    if (open) {
+      void fetchTodaySales();
+    }
+  }, [open, fetchTodaySales]);
+
+  const handleReprintRow = async (saleId: string, code: string) => {
+    setPrintingId(saleId);
+    try {
+      const res = await fetch(`/api/sales/${saleId}`, { cache: 'no-store' });
+      if (!res.ok) {
+        onToast(`Gagal memuat detail struk ${code}.`, 'error');
+        return;
+      }
+      const data = await res.json();
+      if (data.receipt) {
+        printReceipt(data.receipt as WarungReceiptData, storeSettings);
+        onToast(`Struk ${code} dikirim ke printer.`, 'success');
+      }
+    } catch {
+      onToast('Koneksi bermasalah saat mencetak ulang struk.', 'error');
+    } finally {
+      setPrintingId(null);
+    }
+  };
+
+  return (
+    <ModalDialog
+      id="shift-sales-dialog"
+      open={open}
+      onClose={onClose}
+      title="Riwayat Transaksi Hari Ini"
+      subtitle="Cetak ulang struk transaksi terbaru langsung dari layar kasir"
+      icon={<ReceiptText size={18} aria-hidden="true" />}
+      maxWidth="36rem"
+      footer={
+        <div className="w-full flex items-center justify-between gap-2">
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => void fetchTodaySales()}
+            className="px-3.5 py-2 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-xs font-semibold text-on-surface flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+          >
+            <RefreshCw size={13} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
+            <span>Perbarui</span>
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-5 py-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold cursor-pointer"
+          >
+            Tutup
+          </button>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        {error && (
+          <div role="alert" className="flex items-center gap-2 bg-error-container text-on-error-container border border-error/25 rounded-lg p-3 text-xs">
+            <AlertCircle size={15} className="shrink-0" aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {loading && sales.length === 0 ? (
+          <div className="py-10 flex items-center justify-center gap-2 text-xs text-on-surface-variant">
+            <Loader2 size={18} className="animate-spin text-primary" aria-hidden="true" />
+            <span>Memuat transaksi hari ini...</span>
+          </div>
+        ) : sales.length === 0 ? (
+          <div className="py-10 text-center text-sm text-on-surface-variant">
+            Belum ada transaksi selesai pada hari ini.
+          </div>
+        ) : (
+          <div className="divide-y divide-outline-variant border border-outline-variant rounded-xl overflow-hidden bg-surface-dim">
+            {sales.map(row => (
+              <div
+                key={row.id}
+                className="flex items-center justify-between gap-3 px-3.5 py-2.5 hover:bg-surface-container-high/50 transition-colors"
+              >
+                <div className="flex flex-col min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs font-bold text-on-surface truncate">
+                      {row.transaction_code}
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant text-[10px] font-semibold uppercase text-on-surface-variant shrink-0">
+                      {row.payment_method}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[11px] text-on-surface-variant mt-0.5">
+                    {new Date(row.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <span className="font-mono text-xs sm:text-sm font-bold text-primary">
+                    Rp {Number(row.total_amount).toLocaleString('id-ID')}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={printingId === row.id}
+                    onClick={() => void handleReprintRow(row.id, row.transaction_code)}
+                    className="px-2.5 py-1.5 rounded-lg bg-primary-container hover:bg-primary text-on-primary-container hover:text-on-primary border border-signal-teal/30 text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
+                    title="Cetak ulang struk ini"
+                  >
+                    {printingId === row.id ? (
+                      <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Printer size={13} aria-hidden="true" />
+                    )}
+                    <span className="hidden sm:inline">Cetak</span>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </ModalDialog>
+  );
+}

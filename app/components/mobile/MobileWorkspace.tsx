@@ -161,7 +161,7 @@ export default function MobileWorkspace() {
             <h2 id="mobile-app-title">Aplikasi di HP</h2>
             <InstallAppButton />
             <a href="/offline.html" className="mobile-text-link"><Download size={18} /> Lihat data tersimpan</a>
-            <p className="mobile-caption">Produk dan ringkasan terakhir disimpan di HP ini selama 24 jam. Penjualan tetap membutuhkan sambungan ke PC kasir.</p>
+            <p className="mobile-caption">Produk dan ringkasan terakhir disimpan di perangkat ini selama 24 jam. Penjualan tetap membutuhkan sambungan ke server POS.</p>
             <button className="mobile-text-link" onClick={() => { clearMobileSnapshot(); setError('Data tersimpan di HP sudah dihapus. Pembaruan berikutnya akan menyimpannya kembali.'); }}>Hapus data tersimpan</button>
           </section>
           <footer className="mobile-account"><Link href="/"><ChevronLeft size={16} /> Ruang kerja lengkap</Link><button disabled={logoutBusy} onClick={() => void logout()}><LogOut size={17} />{logoutBusy ? 'Keluar…' : 'Keluar'}</button></footer>

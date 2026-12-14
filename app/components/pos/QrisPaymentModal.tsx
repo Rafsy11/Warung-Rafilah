@@ -161,7 +161,19 @@ export default function QrisPaymentModal({
             </address>
           )}
 
-          <p className="text-sm text-center text-gray-700 py-3">Gunakan QRIS fisik yang terpasang di kasir.</p>
+          {storeSettings.qris_image_data ? (
+            <div className="my-2 p-2 rounded-xl border border-gray-200 bg-white">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                id="qris-merchant-image"
+                src={storeSettings.qris_image_data}
+                alt={`Kode QRIS ${storeSettings.store_name}`}
+                className="w-48 h-48 object-contain"
+              />
+            </div>
+          ) : (
+            <p className="text-sm text-center text-gray-700 py-3">Gunakan QRIS fisik yang terpasang di kasir.</p>
+          )}
 
           {/* Amount to pay */}
           <section id="qris-amount-summary-section" className="w-full text-center mt-3 border-t border-dashed border-gray-200 pt-3">

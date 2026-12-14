@@ -14,7 +14,10 @@ export type AuditAction =
   | 'transaction_create'
   | 'transaction_manual_confirm'
   | 'closing_perform'
-  | 'store_settings_update';
+  | 'store_settings_update'
+  | 'staff_create'
+  | 'staff_update'
+  | 'products_csv_import';
 
 export interface AuditLogEntry {
   user_id?: string;

@@ -13,6 +13,14 @@ import { useGlobalHotkeys } from '@/lib/keyboard/useGlobalHotkeys';
 import { printReceipt, type WarungReceiptData } from '@/lib/print/receipt';
 import type { CartItem } from '@/types/pos';
 import { type PosMode, isAgentModeRequested, sanitizePosMode } from '@/lib/pos/mode';
+import {
+  holdCart,
+  loadHeldCarts,
+  popHeldCart,
+  removeHeldCart,
+  saveHeldCarts,
+  type HeldCart,
+} from '@/lib/pos/held-carts';
 import ModalDialog from '@/components/ui/ModalDialog';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/ToastProvider';
@@ -24,6 +32,7 @@ import AIAssistant from '@/components/pos/AIAssistant';
 import QuickAddProductModal from '@/components/pos/QuickAddProductModal';
 import KeyboardShortcutsModal from '@/components/pos/KeyboardShortcutsModal';
 import CalculatorModal from '@/components/pos/CalculatorModal';
+import ShiftSalesModal from '@/components/pos/ShiftSalesModal';
 
 function getTierPrice(qty: number, basePrice: number, tiers?: { min_qty: number; tier_price: number; name: string }[]) {
   if (!tiers || tiers.length === 0) return { price: basePrice, name: undefined };
@@ -121,7 +130,9 @@ export default function PosDashboard() {
   const [isAiOpen, setIsAiOpen] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [isCalculatorOpen, setIsCalculatorOpen] = useState(false);
+  const [isShiftHistoryOpen, setIsShiftHistoryOpen] = useState(false);
   const [isPaymentDrawerOpen, setIsPaymentDrawerOpen] = useState(false);
+  const [heldCarts, setHeldCarts] = useState<HeldCart[]>([]);
 
 
   const fetchRebalanceStatus = useCallback(async () => {
@@ -222,6 +233,49 @@ export default function PosDashboard() {
     }
   }, [storeSettings.ppob_enabled, activeSession, fetchRebalanceStatus]);
 
+
+  useDeferredEffect(() => {
+    if (userId) {
+      setHeldCarts(loadHeldCarts(`pos-held-carts:${userId}`));
+    }
+  }, [userId]);
+
+  const handleHoldCurrentCart = useCallback(() => {
+    const result = holdCart(heldCarts, cart, discount);
+    if (!result.ok) {
+      showToast(result.error || 'Gagal menahan transaksi.', 'error');
+      return;
+    }
+    setHeldCarts(result.list);
+    if (userId) saveHeldCarts(`pos-held-carts:${userId}`, result.list);
+    setCart([]);
+    setDiscount(0);
+    showToast(`Transaksi diparkir (${result.held?.label}).`, 'info');
+  }, [heldCarts, cart, discount, userId, showToast]);
+
+  const handleRestoreHeldCart = useCallback((heldId: string) => {
+    let workingList = heldCarts;
+    if (cart.length > 0) {
+      const parked = holdCart(workingList, cart, discount, 'Keranjang sebelumnya');
+      if (parked.ok) {
+        workingList = parked.list;
+      }
+    }
+    const { popped, remaining } = popHeldCart(workingList, heldId);
+    if (!popped) return;
+    setHeldCarts(remaining);
+    if (userId) saveHeldCarts(`pos-held-carts:${userId}`, remaining);
+    setCart(popped.items);
+    setDiscount(popped.discount);
+    showToast(`Transaksi "${popped.label}" dipulihkan.`, 'success');
+  }, [heldCarts, cart, discount, userId, showToast]);
+
+  const handleDeleteHeldCart = useCallback((heldId: string) => {
+    const remaining = removeHeldCart(heldCarts, heldId);
+    setHeldCarts(remaining);
+    if (userId) saveHeldCarts(`pos-held-carts:${userId}`, remaining);
+    showToast('Antrean parkir dihapus.', 'info');
+  }, [heldCarts, userId, showToast]);
 
   // ── Mode switch ──────────────────────────────────────────────────────────────
   const handleF1 = useCallback(() => { handleModeChange('warung'); }, [handleModeChange]);
@@ -509,7 +563,7 @@ export default function PosDashboard() {
       lastReceiptRef.current = receiptData;
       
       if (storeSettings.auto_print_receipt) {
-        printReceipt(receiptData);
+        printReceipt(receiptData, storeSettings);
       } else {
         setPendingPrintReceipt({
           receipt: receiptData,
@@ -525,11 +579,11 @@ export default function PosDashboard() {
       checkoutBusy.current = false;
       setPaying(false);
     }
-  }, [cart, paying, showToast, discount, pendingQrisSale, userId, fetchRebalanceStatus, storeSettings.auto_print_receipt]);
+  }, [cart, paying, showToast, discount, pendingQrisSale, userId, fetchRebalanceStatus, storeSettings]);
 
   const handleReprint = useCallback(() => {
     if (lastReceiptRef.current) {
-      printReceipt(lastReceiptRef.current);
+      printReceipt(lastReceiptRef.current, storeSettings);
     } else {
       // Mock receipt for testing thermal printer
       printReceipt({
@@ -546,9 +600,9 @@ export default function PosDashboard() {
         payment_received: 50000,
         change: 25000,
         timestamp: new Date(),
-      });
+      }, storeSettings);
     }
-  }, [storeSettings.store_name]);
+  }, [storeSettings]);
 
   const handleManualKickDrawer = useCallback(() => {
     fetch('/api/cash-drawer', { method: 'POST' })
@@ -648,6 +702,7 @@ export default function PosDashboard() {
       onToggleShortcuts={() => setIsShortcutsOpen(prev => !prev)}
       isCalculatorOpen={isCalculatorOpen}
       onToggleCalculator={() => setIsCalculatorOpen(prev => !prev)}
+      onOpenShiftHistory={() => setIsShiftHistoryOpen(true)}
       onCancel={() => setCart([])}
     >
       {/* Warning Alert Banner & Onboarding */}
@@ -744,6 +799,10 @@ export default function PosDashboard() {
           <CartTable
             items={cart}
             ppobEnabled={storeSettings.ppob_enabled}
+            heldCarts={heldCarts}
+            onHoldCart={handleHoldCurrentCart}
+            onRestoreHeldCart={handleRestoreHeldCart}
+            onDeleteHeldCart={handleDeleteHeldCart}
             onScan={handleScan}
             onRemove={handleRemove}
             onBulkRemove={handleBulkRemove}
@@ -848,7 +907,7 @@ export default function PosDashboard() {
             try { localStorage.removeItem('pos-checkout:' + userId); } catch { /* Existing journal safely replays the same sale. */ }
             try { localStorage.setItem('pos-receipt:' + userId, JSON.stringify(receiptData)); } catch { /* Receipt remains available in memory and on the server. */ }
             if (storeSettings.auto_print_receipt) {
-              printReceipt(receiptData);
+              printReceipt(receiptData, storeSettings);
             } else {
               setPendingPrintReceipt({
                 receipt: receiptData,
@@ -899,6 +958,12 @@ export default function PosDashboard() {
 
       <CalculatorModal isOpen={isCalculatorOpen} onClose={() => setIsCalculatorOpen(false)} />
 
+      <ShiftSalesModal
+        open={isShiftHistoryOpen}
+        onClose={() => setIsShiftHistoryOpen(false)}
+        onToast={showToast}
+      />
+
       {/* Quick Add Product Modal — triggered when barcode scan returns 404 */}
       {quickAddBarcode && (
         <QuickAddProductModal
@@ -918,7 +983,7 @@ export default function PosDashboard() {
         cancelLabel="Lewati"
         onConfirm={() => {
           if (pendingPrintReceipt) {
-            printReceipt(pendingPrintReceipt.receipt);
+            printReceipt(pendingPrintReceipt.receipt, storeSettings);
           }
           setPendingPrintReceipt(null);
         }}

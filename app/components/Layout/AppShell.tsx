@@ -14,6 +14,7 @@ import {
   Calculator,
   SlidersHorizontal,
   ChevronDown,
+  ReceiptText,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import BottomNav from '@/components/Layout/BottomNav';
@@ -37,6 +38,7 @@ type AppShellProps = {
   onToggleShortcuts?: () => void;
   isCalculatorOpen?: boolean;
   onToggleCalculator?: () => void;
+  onOpenShiftHistory?: () => void;
   onCancel?: () => void;
 };
 
@@ -62,6 +64,7 @@ export default function AppShell({
   onToggleShortcuts,
   isCalculatorOpen = false,
   onToggleCalculator,
+  onOpenShiftHistory,
   onCancel,
 }: AppShellProps) {
   const [time, setTime] = useState<string>('');
@@ -495,6 +498,24 @@ export default function AppShell({
                   </kbd>
                 </button>
 
+                {onOpenShiftHistory && (
+                  <button
+                    id="btn-shift-history"
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onOpenShiftHistory();
+                      setShowUtilityMenu(false);
+                    }}
+                    className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-left text-sm text-on-surface hover:bg-surface-container-low transition-colors cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <ReceiptText size={15} className="text-primary" aria-hidden="true" />
+                      <span>Riwayat Transaksi</span>
+                    </span>
+                  </button>
+                )}
+
                 {userRole === 'owner' && (
                   <Link
                     id="btn-daily-reports"
@@ -669,6 +690,7 @@ export default function AppShell({
         onToggleAi={onToggleAi}
         onToggleShortcuts={onToggleShortcuts}
         onToggleCalculator={onToggleCalculator}
+        onOpenShiftHistory={onOpenShiftHistory}
         onCloseSession={onCloseSession}
         activeSession={activeSession}
         theme={theme}

@@ -1,10 +1,14 @@
+export type PrintMode = 'browser' | 'cups' | 'bluetooth';
+
 export interface StoreSettings {
   store_name: string;
   store_subtitle: string;
   store_address: string;
   store_phone: string;
   qris_nmid: string;
+  qris_image_data: string;
   receipt_footer: string;
+  print_mode: PrintMode;
   auto_print_receipt: boolean;
   ppob_enabled: boolean;
   onboarding_dismissed: boolean;
@@ -16,13 +20,19 @@ export interface PublicStoreBranding {
   store_subtitle: string;
 }
 
+export const VALID_PRINT_MODES: readonly PrintMode[] = ['browser', 'cups', 'bluetooth'] as const;
+export const MAX_QRIS_IMAGE_DATA_LENGTH = 350_000;
+const SAFE_IMAGE_DATA_URL_REGEX = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   store_name: 'Toko Saya',
   store_subtitle: 'Sistem Kasir & Operasional',
   store_address: '',
   store_phone: '',
   qris_nmid: '',
+  qris_image_data: '',
   receipt_footer: 'Terima kasih telah berbelanja!',
+  print_mode: 'browser',
   auto_print_receipt: false,
   ppob_enabled: false,
   onboarding_dismissed: false,
@@ -56,7 +66,7 @@ function cleanText(value: unknown, maxLen: number): string {
  * @param raw - Unknown JSON body from client request.
  * @returns Validation outcome containing normalized fields or an error message.
  * @example
- * sanitizeStoreSettingsPatch({ store_name: 'Toko Makmur', auto_print_receipt: true });
+ * sanitizeStoreSettingsPatch({ store_name: 'Toko Makmur', print_mode: 'browser' });
  */
 export function sanitizeStoreSettingsPatch(raw: unknown): StoreSettingsValidationResult {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -90,8 +100,31 @@ export function sanitizeStoreSettingsPatch(raw: unknown): StoreSettingsValidatio
     patch.qris_nmid = cleanText(input.qris_nmid, STORE_SETTINGS_LIMITS.qris_nmid);
   }
 
+  if ('qris_image_data' in input) {
+    if (typeof input.qris_image_data !== 'string') {
+      return { valid: false, patch: {}, error: 'Format gambar QRIS tidak valid.' };
+    }
+    const trimmed = input.qris_image_data.trim();
+    if (trimmed !== '') {
+      if (trimmed.length > MAX_QRIS_IMAGE_DATA_LENGTH) {
+        return { valid: false, patch: {}, error: 'Ukuran gambar QRIS terlalu besar (maksimal ~250 KB).' };
+      }
+      if (!SAFE_IMAGE_DATA_URL_REGEX.test(trimmed)) {
+        return { valid: false, patch: {}, error: 'Gambar QRIS harus berformat PNG, JPG, atau WebP.' };
+      }
+    }
+    patch.qris_image_data = trimmed;
+  }
+
   if ('receipt_footer' in input) {
     patch.receipt_footer = cleanText(input.receipt_footer, STORE_SETTINGS_LIMITS.receipt_footer) || DEFAULT_STORE_SETTINGS.receipt_footer;
+  }
+
+  if ('print_mode' in input) {
+    if (typeof input.print_mode !== 'string' || !VALID_PRINT_MODES.includes(input.print_mode as PrintMode)) {
+      return { valid: false, patch: {}, error: 'Mode printer harus browser, cups, atau bluetooth.' };
+    }
+    patch.print_mode = input.print_mode as PrintMode;
   }
 
   if ('auto_print_receipt' in input) {
@@ -132,13 +165,21 @@ export function sanitizeStoreSettingsPatch(raw: unknown): StoreSettingsValidatio
  */
 export function normalizeStoreSettings(row: Partial<StoreSettings> | null | undefined): StoreSettings {
   if (!row) return { ...DEFAULT_STORE_SETTINGS };
+  const rawPrintMode = row.print_mode;
+  const printMode: PrintMode =
+    typeof rawPrintMode === 'string' && VALID_PRINT_MODES.includes(rawPrintMode as PrintMode)
+      ? (rawPrintMode as PrintMode)
+      : DEFAULT_STORE_SETTINGS.print_mode;
+
   return {
     store_name: typeof row.store_name === 'string' && row.store_name.trim() ? row.store_name.trim() : DEFAULT_STORE_SETTINGS.store_name,
     store_subtitle: typeof row.store_subtitle === 'string' && row.store_subtitle.trim() ? row.store_subtitle.trim() : DEFAULT_STORE_SETTINGS.store_subtitle,
     store_address: typeof row.store_address === 'string' ? row.store_address.trim() : '',
     store_phone: typeof row.store_phone === 'string' ? row.store_phone.trim() : '',
     qris_nmid: typeof row.qris_nmid === 'string' ? row.qris_nmid.trim() : '',
+    qris_image_data: typeof row.qris_image_data === 'string' ? row.qris_image_data.trim() : '',
     receipt_footer: typeof row.receipt_footer === 'string' && row.receipt_footer.trim() ? row.receipt_footer.trim() : DEFAULT_STORE_SETTINGS.receipt_footer,
+    print_mode: printMode,
     auto_print_receipt: Boolean(row.auto_print_receipt),
     ppob_enabled: Boolean(row.ppob_enabled),
     onboarding_dismissed: Boolean(row.onboarding_dismissed),

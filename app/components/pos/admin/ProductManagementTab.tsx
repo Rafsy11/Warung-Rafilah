@@ -1,10 +1,19 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from 'react';
-import { Package, Trash2, Plus, Search, Loader2, Tag, Edit2, AlertCircle, Save, TrendingDown, CalendarX2, Camera } from 'lucide-react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { Package, Trash2, Plus, Search, Loader2, Tag, Edit2, AlertCircle, Save, TrendingDown, CalendarX2, Camera, Upload, Download, FileSpreadsheet } from 'lucide-react';
 import CameraScannerModal from '../CameraScannerModal';
 import ModalDialog from '@/components/ui/ModalDialog';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
+import { slugifyStoreName } from '@/lib/store-settings-types';
+import {
+  exportProductsToCsv,
+  parseProductsCsv,
+  PRODUCTS_CSV_TEMPLATE,
+  type CsvParseError,
+  type CsvProductRow,
+} from '@/lib/products/csv';
 import { Product } from '../AdminWorkspace';
 
 
@@ -27,6 +36,8 @@ export default function ProductManagementTab({
   handleOpenTiersModal,
   scannedBarcode
 }: ProductManagementTabProps) {
+  const { settings: storeSettings } = useStoreSettings();
+  const csvFileInputRef = useRef<HTMLInputElement>(null);
   const [nowDate] = useState(() => new Date());
   const [sevenDaysLater] = useState(() => new Date(Date.now() + 7 * 24 * 60 * 60 * 1000));
 
@@ -34,6 +45,11 @@ export default function ProductManagementTab({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
   const [cameraScanTarget, setCameraScanTarget] = useState<'search' | 'form' | null>(null);
+  const [csvModalOpen, setCsvModalOpen] = useState(false);
+  const [csvRows, setCsvRows] = useState<CsvProductRow[]>([]);
+  const [csvErrors, setCsvErrors] = useState<CsvParseError[]>([]);
+  const [csvFileName, setCsvFileName] = useState('');
+  const [importingCsv, setImportingCsv] = useState(false);
   const [confirmState, setConfirmState] = useState<{
     title: string;
     description: string;
@@ -130,6 +146,82 @@ export default function ProductManagementTab({
     }, 150);
     return () => clearTimeout(timer);
   }, [scannedBarcode, products]);
+
+  const handleExportProductsCsv = () => {
+    if (products.length === 0) {
+      onToast('Belum ada produk untuk diekspor.', 'error');
+      return;
+    }
+    const csv = exportProductsToCsv(products);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Katalog_${slugifyStoreName(storeSettings.store_name)}_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    onToast(`Berhasil mengekspor ${products.length} produk ke CSV.`, 'success');
+  };
+
+  const handleDownloadCsvTemplate = () => {
+    const blob = new Blob([PRODUCTS_CSV_TEMPLATE], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'Template_Produk_Fahinex.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleCsvFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setCsvFileName(file.name);
+    try {
+      const text = await file.text();
+      const parsed = parseProductsCsv(text);
+      setCsvRows(parsed.rows);
+      setCsvErrors(parsed.errors);
+    } catch {
+      setCsvRows([]);
+      setCsvErrors([{ line: 1, reason: 'Gagal membaca file CSV.' }]);
+    }
+  };
+
+  const handleCommitCsvImport = async () => {
+    if (csvRows.length === 0 || importingCsv) return;
+    setImportingCsv(true);
+    try {
+      const res = await fetch('/api/products/import-csv', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rows: csvRows }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        onToast(data.error || 'Gagal mengimpor CSV produk.', 'error');
+        return;
+      }
+      onToast(
+        `Impor CSV selesai: ${data.created || 0} baru, ${data.updated || 0} diperbarui.`,
+        'success'
+      );
+      setCsvModalOpen(false);
+      setCsvRows([]);
+      setCsvErrors([]);
+      setCsvFileName('');
+      await fetchProducts(searchQuery);
+    } catch {
+      onToast('Koneksi bermasalah saat impor CSV.', 'error');
+    } finally {
+      setImportingCsv(false);
+    }
+  };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -333,6 +425,31 @@ export default function ProductManagementTab({
                 Hapus Terpilih ({selectedProductIds.length})
               </button>
             )}
+            <button
+              id="btn-export-products-csv"
+              type="button"
+              onClick={handleExportProductsCsv}
+              className="bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-xs font-semibold rounded-lg px-3 py-2 flex items-center gap-1.5 transition-colors border border-outline-variant cursor-pointer"
+              title="Ekspor katalog produk ke CSV"
+            >
+              <Download size={14} aria-hidden="true" />
+              <span className="hidden sm:inline">Ekspor CSV</span>
+            </button>
+            <button
+              id="btn-import-products-csv"
+              type="button"
+              onClick={() => {
+                setCsvRows([]);
+                setCsvErrors([]);
+                setCsvFileName('');
+                setCsvModalOpen(true);
+              }}
+              className="bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-xs font-semibold rounded-lg px-3 py-2 flex items-center gap-1.5 transition-colors border border-outline-variant cursor-pointer"
+              title="Impor massal produk dari CSV"
+            >
+              <Upload size={14} aria-hidden="true" />
+              <span className="hidden sm:inline">Impor CSV</span>
+            </button>
             <button
               id="btn-open-add-product-modal"
               type="button"
@@ -955,6 +1072,133 @@ export default function ProductManagementTab({
             </div>
           )}
         </form>
+      </ModalDialog>
+
+      {/* CSV Bulk Product Import Modal */}
+      <ModalDialog
+        id="product-csv-import-dialog"
+        open={csvModalOpen}
+        onClose={() => { if (!importingCsv) setCsvModalOpen(false); }}
+        dismissible={!importingCsv}
+        title="Impor Katalog Produk (CSV)"
+        subtitle="Tambah atau perbarui hingga 500 produk sekaligus berdasarkan barcode"
+        icon={<FileSpreadsheet size={18} aria-hidden="true" />}
+        maxWidth="38rem"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={importingCsv}
+              onClick={() => setCsvModalOpen(false)}
+              className="px-4 py-2.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface text-xs font-semibold cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={importingCsv || csvRows.length === 0}
+              onClick={() => void handleCommitCsvImport()}
+              className="px-5 py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              {importingCsv ? (
+                <>
+                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                  <span>Mengimpor...</span>
+                </>
+              ) : (
+                <>
+                  <Upload size={14} aria-hidden="true" />
+                  <span>Impor {csvRows.length > 0 ? `${csvRows.length} Produk` : 'CSV'}</span>
+                </>
+              )}
+            </button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-surface-dim border border-outline-variant">
+            <div className="text-xs text-on-surface-variant">
+              Kolom wajib: <code className="font-mono text-on-surface">barcode, name, sell_price</code> (opsional: <code className="font-mono">category, unit, cost_price, stock_qty, reorder_threshold</code>).
+            </div>
+            <button
+              type="button"
+              onClick={handleDownloadCsvTemplate}
+              className="px-3 py-1.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <Download size={13} aria-hidden="true" />
+              <span>Unduh Template</span>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <input
+              ref={csvFileInputRef}
+              type="file"
+              accept=".csv,text/csv"
+              onChange={handleCsvFileSelect}
+              className="hidden"
+              aria-label="Pilih file CSV katalog produk"
+            />
+            <button
+              type="button"
+              disabled={importingCsv}
+              onClick={() => csvFileInputRef.current?.click()}
+              className="px-4 py-2.5 rounded-lg bg-primary-container hover:bg-primary text-on-primary-container hover:text-on-primary border border-signal-teal/30 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <Upload size={14} aria-hidden="true" />
+              <span>Pilih File CSV</span>
+            </button>
+            {csvFileName && (
+              <span className="text-xs font-mono text-on-surface-variant truncate max-w-[260px]">
+                {csvFileName} ({csvRows.length} baris valid)
+              </span>
+            )}
+          </div>
+
+          {csvErrors.length > 0 && (
+            <div role="alert" className="rounded-xl border border-error/25 bg-error-container p-3 text-xs text-on-error-container flex flex-col gap-1 max-h-32 overflow-y-auto">
+              <div className="font-bold flex items-center gap-1.5">
+                <AlertCircle size={14} aria-hidden="true" />
+                <span>{csvErrors.length} peringatan/kesalahan ditemukan:</span>
+              </div>
+              {csvErrors.slice(0, 8).map((err, i) => (
+                <div key={i}>• Baris {err.line}: {err.reason}</div>
+              ))}
+            </div>
+          )}
+
+          {csvRows.length > 0 && (
+            <div tabIndex={0} role="region" aria-label="Pratinjau produk CSV" className="responsive-table-region border border-outline-variant rounded-xl bg-surface-dim max-h-56">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-surface-container border-b border-outline-variant text-[10px] text-on-surface-variant uppercase sticky top-0">
+                    <th className="p-2 pl-3">Barcode</th>
+                    <th className="p-2">Nama</th>
+                    <th className="p-2 text-right">Modal</th>
+                    <th className="p-2 text-right">Jual</th>
+                    <th className="p-2 text-center pr-3">Stok</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-outline-variant/20">
+                  {csvRows.slice(0, 15).map((r, idx) => (
+                    <tr key={`${r.barcode}-${idx}`}>
+                      <td className="p-2 pl-3 font-mono text-[11px] text-on-surface-variant">{r.barcode}</td>
+                      <td className="p-2 font-semibold text-on-surface">{r.name}</td>
+                      <td className="p-2 text-right font-mono">Rp {r.cost_price.toLocaleString('id-ID')}</td>
+                      <td className="p-2 text-right font-mono font-bold text-primary">Rp {r.sell_price.toLocaleString('id-ID')}</td>
+                      <td className="p-2 text-center font-mono pr-3">{r.stock_qty} {r.unit}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {csvRows.length > 15 && (
+                <p className="text-[11px] text-on-surface-variant px-3 py-2 border-t border-outline-variant/30">
+                  Menampilkan 15 dari {csvRows.length} baris valid.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
       </ModalDialog>
 
       {/* Confirmation Dialog for Product Archiving */}

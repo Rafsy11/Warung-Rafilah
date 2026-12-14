@@ -1,9 +1,11 @@
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { Zap, X, ScanBarcode, Plus, Minus, Trash2, AlertCircle, Camera } from 'lucide-react';
+import { Zap, X, ScanBarcode, Plus, Minus, Trash2, AlertCircle, Camera, LayoutGrid, PauseCircle, PlayCircle, Clock } from 'lucide-react';
 import type { CartItem } from '@/types/pos';
+import type { HeldCart } from '@/lib/pos/held-carts';
 import { refreshProductCache, searchProductsLocal } from '@/lib/cache/product-cache';
 import CameraScannerModal from '@/components/pos/CameraScannerModal';
+import QuickPickPanel from '@/components/pos/QuickPickPanel';
 import ModalDialog from '@/components/ui/ModalDialog';
 
 const SERVICES = [
@@ -17,6 +19,10 @@ const SERVICES = [
 export default function CartTable({
   items,
   ppobEnabled = false,
+  heldCarts = [],
+  onHoldCart,
+  onRestoreHeldCart,
+  onDeleteHeldCart,
   onScan,
   onRemove,
   onBulkRemove,
@@ -26,6 +32,10 @@ export default function CartTable({
 }: {
   items: CartItem[];
   ppobEnabled?: boolean;
+  heldCarts?: HeldCart[];
+  onHoldCart?: () => void;
+  onRestoreHeldCart?: (id: string) => void;
+  onDeleteHeldCart?: (id: string) => void;
   onScan: (barcode: string) => void;
   onRemove: (id: string) => void;
   onBulkRemove?: (ids: string[]) => void;
@@ -39,6 +49,33 @@ export default function CartTable({
   const [selectedIndex, setSelectedIndex] = useState(-1);
   const [selectedCartIds, setSelectedCartIds] = useState<string[]>([]);
   const [showCameraScanner, setShowCameraScanner] = useState(false);
+  const [showQuickPick, setShowQuickPick] = useState(false);
+  const [showHeldModal, setShowHeldModal] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        if (localStorage.getItem('pos_quick_pick_open') === '1') {
+          setShowQuickPick(true);
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const toggleQuickPick = () => {
+    setShowQuickPick(prev => {
+      const next = !prev;
+      try {
+        localStorage.setItem('pos_quick_pick_open', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   // Focus input on mount and whenever items count changes
   useEffect(() => {
@@ -280,6 +317,21 @@ export default function CartTable({
                 <span>Scan Kamera</span>
               </button>
               <button
+                id="btn-toggle-quick-pick"
+                type="button"
+                aria-pressed={showQuickPick}
+                onClick={toggleQuickPick}
+                className={`flex-1 sm:flex-initial rounded-xl px-3 py-2 flex items-center justify-center gap-1.5 font-semibold text-xs border cursor-pointer active:scale-95 transition-colors ${
+                  showQuickPick
+                    ? 'bg-primary text-on-primary border-primary'
+                    : 'bg-surface-container hover:bg-surface-container-high text-on-surface border-outline-variant'
+                }`}
+                title="Tampilkan / sembunyikan grid produk cepat tanpa barcode"
+              >
+                <LayoutGrid size={14} className="shrink-0" aria-hidden="true" />
+                <span>Katalog</span>
+              </button>
+              <button
                 id="btn-open-custom-item-modal"
                 type="button"
                 onClick={() => {
@@ -293,6 +345,30 @@ export default function CartTable({
                 <Plus size={14} className="shrink-0" />
                 <span>Item Manual</span>
               </button>
+              {items.length > 0 && onHoldCart && (
+                <button
+                  id="btn-hold-cart"
+                  type="button"
+                  onClick={onHoldCart}
+                  className="bg-surface-container hover:bg-surface-container-high text-on-surface border border-outline-variant rounded-xl px-2.5 py-2 flex items-center justify-center gap-1 font-semibold text-xs cursor-pointer transition-colors"
+                  title="Tahan / parkir transaksi sementara"
+                >
+                  <PauseCircle size={14} className="text-warning shrink-0" aria-hidden="true" />
+                  <span>Tahan</span>
+                </button>
+              )}
+              {heldCarts.length > 0 && (
+                <button
+                  id="btn-open-held-carts"
+                  type="button"
+                  onClick={() => setShowHeldModal(true)}
+                  className="bg-warning-container hover:bg-warning/25 text-on-warning-container border border-warning/35 rounded-xl px-2.5 py-2 flex items-center justify-center gap-1.5 font-bold text-xs cursor-pointer transition-colors"
+                  title="Lihat & pulihkan antrean transaksi yang ditahan"
+                >
+                  <Clock size={13} className="shrink-0" aria-hidden="true" />
+                  <span>Antrean ({heldCarts.length})</span>
+                </button>
+              )}
               {ppobEnabled && (
                 <button
                   id="btn-open-digital-modal"
@@ -309,6 +385,9 @@ export default function CartTable({
           )}
         </div>
       </div>
+
+      {/* Optional 1-Click Quick-Pick Product Grid */}
+      {showQuickPick && <QuickPickPanel onSelectProduct={onScan} />}
 
       {/* Cart Header (Desktop/Tablet >= 640px) */}
       <header id="cart-table-header" className="hidden sm:grid grid-cols-12 gap-2 p-3 px-5 border-b border-outline-variant/40 bg-surface-container-low font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider items-center">
@@ -828,6 +907,76 @@ export default function CartTable({
             </div>
           )}
         </form>
+      </ModalDialog>
+
+      {/* Held / Parked Carts Modal */}
+      <ModalDialog
+        id="held-carts-dialog"
+        open={showHeldModal}
+        onClose={() => setShowHeldModal(false)}
+        title={`Antrean Ditahan (${heldCarts.length})`}
+        subtitle="Pulihkan keranjang pembeli yang sebelumnya diparkir"
+        icon={<Clock size={18} aria-hidden="true" />}
+        maxWidth="30rem"
+        footer={
+          <button
+            type="button"
+            onClick={() => setShowHeldModal(false)}
+            className="px-5 py-2 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface text-xs font-semibold cursor-pointer"
+          >
+            Tutup
+          </button>
+        }
+      >
+        {heldCarts.length === 0 ? (
+          <p className="text-sm text-on-surface-variant text-center py-6">
+            Tidak ada transaksi yang ditahan.
+          </p>
+        ) : (
+          <div className="flex flex-col gap-2.5">
+            {heldCarts.map(entry => (
+              <div
+                key={entry.id}
+                className="p-3 rounded-xl bg-surface-dim border border-outline-variant flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-on-surface truncate">{entry.label}</div>
+                  <div className="text-[11px] text-on-surface-variant mt-0.5 truncate">
+                    {entry.items.reduce((sum, i) => sum + i.qty, 0)} item •{' '}
+                    <span className="font-mono font-bold text-primary">
+                      Rp {entry.total.toLocaleString('id-ID')}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {onRestoreHeldCart && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onRestoreHeldCart(entry.id);
+                        setShowHeldModal(false);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                    >
+                      <PlayCircle size={13} aria-hidden="true" />
+                      <span>Pulihkan</span>
+                    </button>
+                  )}
+                  {onDeleteHeldCart && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteHeldCart(entry.id)}
+                      aria-label={`Hapus ${entry.label}`}
+                      className="p-1.5 rounded-lg text-on-surface-variant hover:text-error hover:bg-error-container/40 transition-colors cursor-pointer"
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </ModalDialog>
 
       {/* Camera Barcode Scanner Modal */}

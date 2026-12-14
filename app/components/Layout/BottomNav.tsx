@@ -3,7 +3,7 @@
 import type { CashSession } from '@/types/api';
 import type { PosMode } from '@/lib/pos/mode';
 import React, { useEffect, useState } from 'react';
-import { Store, Shield, MessageSquareText, Menu, X, Printer, Calculator, Keyboard, House, Sun, Moon, LogOut, RefreshCw, BarChart3 } from 'lucide-react';
+import { Store, Shield, MessageSquareText, Menu, X, Printer, Calculator, Keyboard, House, Sun, Moon, LogOut, RefreshCw, BarChart3, ReceiptText } from 'lucide-react';
 import Link from 'next/link';
 
 interface BottomNavProps {
@@ -14,6 +14,7 @@ interface BottomNavProps {
   onToggleAi?: () => void;
   onToggleShortcuts?: () => void;
   onToggleCalculator?: () => void;
+  onOpenShiftHistory?: () => void;
   onCloseSession?: () => void;
   activeSession?: CashSession | null;
   theme: 'light' | 'dark';
@@ -29,6 +30,7 @@ export default function BottomNav({
   onToggleAi,
   onToggleShortcuts,
   onToggleCalculator,
+  onOpenShiftHistory,
   onCloseSession,
   activeSession,
   theme,
@@ -99,6 +101,17 @@ export default function BottomNav({
                 <Printer size={20} className="mb-1 text-primary" />
                 <span className="text-[11px] font-semibold">Cetak Struk</span>
               </button>
+
+              {onOpenShiftHistory && (
+                <button
+                  type="button"
+                  onClick={() => { onOpenShiftHistory(); setShowMenu(false); }}
+                  className="flex flex-col items-center justify-center p-3 rounded-xl bg-surface-dim border border-outline-variant text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer"
+                >
+                  <ReceiptText size={20} className="mb-1 text-primary" />
+                  <span className="text-[11px] font-semibold">Riwayat</span>
+                </button>
+              )}
 
               {userRole === 'owner' && (
                 <Link
