@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { Package, Trash2, Plus, Search, Loader2, Tag, Edit2, X, AlertCircle, Save, TrendingDown, ShieldAlert, CalendarX2, Camera } from 'lucide-react';
+import { Package, Trash2, Plus, Search, Loader2, Tag, Edit2, AlertCircle, Save, TrendingDown, CalendarX2, Camera } from 'lucide-react';
 import CameraScannerModal from '../CameraScannerModal';
+import ModalDialog from '@/components/ui/ModalDialog';
 import { Product } from '../AdminWorkspace';
 
 
@@ -291,32 +292,35 @@ export default function ProductManagementTab({
 
   return (
     <>
-      {/* ── LEFT: Product Table ─────────────────────────────────────────── */}
-      <div className="flex-1 flex flex-col bg-surface-container rounded-xl border border-outline-variant p-4 overflow-hidden">
-        <div className="flex justify-between items-center mb-4 shrink-0">
-          <div className="flex items-center gap-2">
-            <Package size={20} className="text-secondary" />
-            <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">
-              Daftar Produk & Stok
+      {/* ── Full-Width Product Table ─────────────────────────────────────── */}
+      <div className="flex-1 min-w-0 flex flex-col bg-surface-container-lowest rounded-xl border border-outline-variant p-3.5 sm:p-4 overflow-hidden">
+        <div className="flex flex-wrap justify-between items-center gap-2.5 mb-4 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Package size={20} className="text-secondary shrink-0" />
+            <h2 className="font-heading text-base sm:text-lg text-on-surface font-bold">
+              Daftar Produk &amp; Stok
             </h2>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {selectedProductIds.length > 0 && (
               <button
+                type="button"
                 onClick={handleBulkDeleteProducts}
                 disabled={saving}
-                className="bg-error-container hover:bg-error-container/85 text-on-error-container font-label-md text-label-md rounded-lg px-4 py-2 flex items-center gap-1.5 transition-all shadow-md border border-error/20 cursor-pointer"
+                className="bg-error-container hover:bg-error-container/85 text-on-error-container text-xs font-semibold rounded-lg px-3.5 py-2 flex items-center gap-1.5 transition-colors border border-error/25 cursor-pointer"
               >
-                <Trash2 size={16} />
-                HAPUS TERPILIH ({selectedProductIds.length})
+                <Trash2 size={15} />
+                Hapus Terpilih ({selectedProductIds.length})
               </button>
             )}
             <button
+              id="btn-open-add-product-modal"
+              type="button"
               onClick={handleOpenAddForm}
-              className="bg-secondary-container hover:bg-secondary-container/80 text-on-secondary-container font-label-md text-label-md rounded-lg px-4 py-2 flex items-center gap-1.5 transition-all shadow-md shadow-secondary/10 border border-secondary/20 cursor-pointer"
+              className="bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold rounded-lg px-4 py-2 flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <Plus size={16} />
-              TAMBAH PRODUK
+              Tambah Produk
             </button>
           </div>
         </div>
@@ -414,7 +418,7 @@ export default function ProductManagementTab({
 
 
         {/* Product Table */}
-        <div className="flex-1 overflow-y-auto border border-outline-variant/30 rounded-lg bg-surface-dim">
+        <div className="flex-1 min-h-0 overflow-y-auto border border-outline-variant rounded-lg bg-surface-dim">
           {loading ? (
             <div className="flex items-center justify-center h-48 text-on-surface-variant">
               <Loader2 size={24} className="animate-spin mr-2" /> Loading data produk...
@@ -482,8 +486,8 @@ export default function ProductManagementTab({
               </div>
 
               {/* ── Desktop Product Table (>=640px) ── */}
-              <div className="hidden sm:block overflow-x-auto">
-                <table className="w-full text-left border-collapse min-w-[650px]">
+              <div tabIndex={0} role="region" aria-label="Tabel daftar produk dan stok" className="hidden sm:block responsive-table-region h-full">
+                <table className="w-full text-left border-collapse min-w-[680px]">
                   <thead>
                     <tr className="bg-surface-container border-b border-outline-variant font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider sticky top-0 z-10">
                       <th className="p-3 pl-4 text-center w-12">
@@ -648,47 +652,83 @@ export default function ProductManagementTab({
   </div>
 
 
-      {/* ── RIGHT: Add / Edit Form Panel ─────────────────────────────────── */}
-      {showForm && (
-        <aside className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm sm:static sm:z-auto sm:bg-transparent sm:backdrop-blur-none flex items-end sm:items-stretch justify-center p-0 sm:p-0 sm:w-80 sm:shrink-0 animate-in fade-in duration-150" onClick={() => setShowForm(false)}>
-          <div className="w-full sm:w-80 max-h-[90dvh] sm:max-h-full flex flex-col bg-surface-container rounded-t-3xl sm:rounded-xl border border-outline-variant p-4 overflow-y-auto shadow-2xl sm:shadow-none animate-in slide-in-from-bottom sm:slide-in-from-right duration-200" onClick={(e) => e.stopPropagation()}>
-
-
-          <div className="flex justify-between items-center mb-4 shrink-0">
-            <h3 className="font-label-lg text-label-lg font-bold text-on-surface">
-              {editingProduct ? 'EDIT PRODUK' : 'TAMBAH PRODUK BARU'}
-            </h3>
+      {/* ── Native Top-Layer Modal Box: Add / Edit Product ─────────────────── */}
+      <ModalDialog
+        id="product-form-modal"
+        open={showForm}
+        onClose={() => {
+          if (saving) return;
+          setShowForm(false);
+          setEditingProduct(null);
+        }}
+        dismissible={!saving}
+        title={editingProduct ? 'Edit Produk' : 'Tambah Produk Baru'}
+        subtitle={
+          editingProduct
+            ? `Mengubah detail SKU ${editingProduct.barcode}`
+            : 'Tambahkan item baru ke katalog kasir dan inventori'
+        }
+        icon={<Package size={18} />}
+        maxWidth="38rem"
+        footer={
+          <>
             <button
-              onClick={() => setShowForm(false)}
-              className="p-1 hover:bg-surface-container-high rounded text-on-surface-variant transition-colors"
+              type="button"
+              onClick={() => {
+                if (saving) return;
+                setShowForm(false);
+                setEditingProduct(null);
+              }}
+              disabled={saving}
+              className="px-4 py-2.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40"
             >
-              <X size={18} />
+              Batal
             </button>
-          </div>
-
-          <form onSubmit={handleSubmitForm} className="flex flex-col gap-4">
-            {/* Barcode */}
+            <button
+              type="submit"
+              form="product-modal-form"
+              disabled={saving}
+              className="px-5 py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {saving ? (
+                <>
+                  <Loader2 size={15} className="animate-spin" /> Menyimpan...
+                </>
+              ) : (
+                <>
+                  <Save size={15} /> {editingProduct ? 'Simpan Perubahan' : 'Simpan Produk'}
+                </>
+              )}
+            </button>
+          </>
+        }
+      >
+        <form id="product-modal-form" onSubmit={handleSubmitForm} className="flex flex-col gap-4">
+          {/* Row 1: Barcode & Name */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div className="flex flex-col gap-1.5">
-              <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
+              <label htmlFor="product-modal-barcode" className="text-xs font-semibold text-on-surface-variant">
                 Barcode / PLU *
               </label>
               <div className="relative flex items-center">
                 <input
+                  id="product-modal-barcode"
                   type="text"
+                  autoFocus={!editingProduct}
                   value={barcode}
                   onChange={e => setBarcode(e.target.value)}
                   placeholder="Contoh: 89912345"
-                  className="w-full bg-surface-dim border border-outline-variant rounded-lg pl-3 pr-10 py-2 text-on-surface font-label-md text-label-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors font-mono"
+                  className="w-full bg-surface-dim border border-outline-variant rounded-lg pl-3 pr-11 py-2.5 text-on-surface text-sm focus:border-signal-teal focus:ring-1 focus:ring-signal-teal outline-none transition-colors font-mono"
                   required
-                  disabled={saving || (editingProduct !== null)}
+                  disabled={saving || editingProduct !== null}
                 />
                 {!editingProduct && (
                   <button
                     type="button"
                     onClick={() => setCameraScanTarget('form')}
-                    className="absolute right-2 p-1.5 bg-secondary-container hover:bg-secondary hover:text-white text-on-secondary-container rounded-md transition-colors cursor-pointer md:hidden"
-                    title="Scan Barcode Kemasan Produk via Kamera HP"
-                    aria-label="Scan Barcode Form Admin"
+                    className="absolute right-1.5 p-1.5 bg-surface-container-high hover:bg-primary hover:text-on-primary text-on-surface-variant rounded-md transition-colors cursor-pointer"
+                    title="Scan Barcode Kemasan via Kamera"
+                    aria-label="Scan Barcode via Kamera"
                   >
                     <Camera size={16} />
                   </button>
@@ -696,212 +736,206 @@ export default function ProductManagementTab({
               </div>
             </div>
 
-
-            {/* Name */}
             <div className="flex flex-col gap-1.5">
-              <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
+              <label htmlFor="product-modal-name" className="text-xs font-semibold text-on-surface-variant">
                 Nama Barang *
               </label>
               <input
+                id="product-modal-name"
                 type="text"
+                autoFocus={Boolean(editingProduct)}
                 value={name}
                 onChange={e => setName(e.target.value)}
                 placeholder="Nama produk lengkap"
-                className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors"
+                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-signal-teal focus:ring-1 focus:ring-signal-teal outline-none transition-colors"
                 required
                 disabled={saving}
               />
             </div>
+          </div>
 
-            {/* Category & Unit */}
-            <div className="grid grid-cols-2 gap-2">
-              <div className="flex flex-col gap-1.5">
-                <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
-                  Kategori
-                </label>
-                <select
-                  value={category}
-                  onChange={e => setCategory(e.target.value)}
-                  className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors"
-                  disabled={saving}
-                >
-                  <option value="general">Umum</option>
-                  <option value="Makanan">Makanan</option>
-                  <option value="Minuman">Minuman</option>
-                  <option value="Sembako">Sembako</option>
-                  <option value="Rokok">Rokok</option>
-                </select>
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
-                  Satuan
-                </label>
-                <input
-                  type="text"
-                  value={unit}
-                  onChange={e => setUnit(e.target.value)}
-                  placeholder="pcs"
-                  className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors"
-                  disabled={saving}
-                />
-              </div>
-            </div>
-
-            {/* Cost & Sell Price */}
-            <div className="grid grid-cols-2 gap-2">
-              <div className="flex flex-col gap-1.5">
-                <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
-                  Harga Modal (Rp)
-                </label>
-                <input
-                  type="text"
-                  value={costPrice ? Number(costPrice.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
-                  onChange={e => setCostPrice(e.target.value.replace(/[^0-9]/g, ''))}
-                  placeholder="0"
-                  className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors"
-                  disabled={saving}
-                />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
-                  Harga Jual (Rp) *
-                </label>
-                <input
-                  type="text"
-                  value={sellPrice ? Number(sellPrice.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
-                  onChange={e => setSellPrice(e.target.value.replace(/[^0-9]/g, ''))}
-                  placeholder="0"
-                  className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors"
-                  required
-                  disabled={saving}
-                />
-              </div>
-            </div>
-
-            {/* Stock Qty & Reorder Limit */}
-            <div className="grid grid-cols-2 gap-2">
-              <div className="flex flex-col gap-1.5">
-                <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
-                  Stok Saat Ini *
-                </label>
-                <input
-                  type="text"
-                  value={stockQty ? Number(stockQty.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
-                  onChange={e => setStockQty(e.target.value.replace(/[^0-9]/g, ''))}
-                  placeholder="0"
-                  className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors"
-                  required
-                  disabled={saving}
-                />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
-                  Batas Min Stok
-                </label>
-                <input
-                  type="text"
-                  value={reorderThreshold ? Number(reorderThreshold.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
-                  onChange={e => setReorderThreshold(e.target.value.replace(/[^0-9]/g, ''))}
-                  placeholder="5"
-                  className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors"
-                  disabled={saving}
-                />
-              </div>
-            </div>
-
-            {/* Consignment Fields */}
-            <div className="flex flex-col gap-3 p-3 bg-surface-container-high rounded-lg border border-outline-variant/30 mt-1">
-              <div className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  id="isConsignment"
-                  checked={isConsignment}
-                  onChange={e => setIsConsignment(e.target.checked)}
-                  className="w-4 h-4 accent-secondary rounded border-outline-variant cursor-pointer"
-                  disabled={saving}
-                />
-                <label htmlFor="isConsignment" className="font-label-md text-label-md font-bold text-on-surface cursor-pointer select-none">
-                  Produk Konsinyasi (Barang Titipan)
-                </label>
-              </div>
-
-              {isConsignment && (
-                <div className="grid grid-cols-2 gap-2 animate-in fade-in slide-in-from-top-1 duration-150">
-                  <div className="flex flex-col gap-1.5">
-                    <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
-                      Nama Penitip *
-                    </label>
-                    <input
-                      type="text"
-                      value={consignmentSupplierName}
-                      onChange={e => setConsignmentSupplierName(e.target.value)}
-                      placeholder="e.g. Bu Joko"
-                      required={isConsignment}
-                      className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-colors"
-                      disabled={saving}
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
-                      Setoran Ke Supplier (Rp) *
-                    </label>
-                    <input
-                      type="number"
-                      value={consignmentCostShare}
-                      onChange={e => setConsignmentCostShare(e.target.value)}
-                      placeholder="0"
-                      min="0"
-                      required={isConsignment}
-                      className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-colors [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
-                      disabled={saving}
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Expiry Date Field */}
+          {/* Row 2: Category & Unit */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div className="flex flex-col gap-1.5">
-              <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
-                Tanggal Kedaluwarsa Terdekat
+              <label htmlFor="product-modal-category" className="text-xs font-semibold text-on-surface-variant">
+                Kategori
+              </label>
+              <select
+                id="product-modal-category"
+                value={category}
+                onChange={e => setCategory(e.target.value)}
+                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-signal-teal focus:ring-1 focus:ring-signal-teal outline-none transition-colors"
+                disabled={saving}
+              >
+                <option value="general">Umum</option>
+                <option value="Makanan">Makanan</option>
+                <option value="Minuman">Minuman</option>
+                <option value="Sembako">Sembako</option>
+                <option value="Rokok">Rokok</option>
+              </select>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="product-modal-unit" className="text-xs font-semibold text-on-surface-variant">
+                Satuan
               </label>
               <input
-                type="date"
-                value={nearestExpiryDate}
-                onChange={e => setNearestExpiryDate(e.target.value)}
-                className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors"
+                id="product-modal-unit"
+                type="text"
+                value={unit}
+                onChange={e => setUnit(e.target.value)}
+                placeholder="pcs"
+                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-signal-teal focus:ring-1 focus:ring-signal-teal outline-none transition-colors"
                 disabled={saving}
               />
             </div>
+          </div>
 
-            {/* Error Message */}
-            {formError && (
-              <div className="flex items-center gap-2 bg-error-container text-on-error-container rounded-lg p-3 font-body-md text-body-md">
-                <AlertCircle size={16} className="shrink-0" />
-                <span>{formError}</span>
+          {/* Row 3: Cost & Sell Price */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="product-modal-cost" className="text-xs font-semibold text-on-surface-variant">
+                Harga Modal (Rp)
+              </label>
+              <input
+                id="product-modal-cost"
+                type="text"
+                inputMode="numeric"
+                value={costPrice ? Number(costPrice.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
+                onChange={e => setCostPrice(e.target.value.replace(/[^0-9]/g, ''))}
+                placeholder="0"
+                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-signal-teal focus:ring-1 focus:ring-signal-teal outline-none transition-colors"
+                disabled={saving}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="product-modal-sell" className="text-xs font-semibold text-on-surface-variant">
+                Harga Jual (Rp) *
+              </label>
+              <input
+                id="product-modal-sell"
+                type="text"
+                inputMode="numeric"
+                value={sellPrice ? Number(sellPrice.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
+                onChange={e => setSellPrice(e.target.value.replace(/[^0-9]/g, ''))}
+                placeholder="0"
+                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-signal-teal focus:ring-1 focus:ring-signal-teal outline-none transition-colors"
+                required
+                disabled={saving}
+              />
+            </div>
+          </div>
+
+          {/* Row 4: Stock Qty & Reorder Limit */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="product-modal-stock" className="text-xs font-semibold text-on-surface-variant">
+                Stok Saat Ini *
+              </label>
+              <input
+                id="product-modal-stock"
+                type="text"
+                inputMode="numeric"
+                value={stockQty ? Number(stockQty.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
+                onChange={e => setStockQty(e.target.value.replace(/[^0-9]/g, ''))}
+                placeholder="0"
+                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-signal-teal focus:ring-1 focus:ring-signal-teal outline-none transition-colors"
+                required
+                disabled={saving}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="product-modal-reorder" className="text-xs font-semibold text-on-surface-variant">
+                Batas Min Stok
+              </label>
+              <input
+                id="product-modal-reorder"
+                type="text"
+                inputMode="numeric"
+                value={reorderThreshold ? Number(reorderThreshold.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
+                onChange={e => setReorderThreshold(e.target.value.replace(/[^0-9]/g, ''))}
+                placeholder="5"
+                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-signal-teal focus:ring-1 focus:ring-signal-teal outline-none transition-colors"
+                disabled={saving}
+              />
+            </div>
+          </div>
+
+          {/* Row 5: Expiry Date */}
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="product-modal-expiry" className="text-xs font-semibold text-on-surface-variant">
+              Tanggal Kedaluwarsa Terdekat
+            </label>
+            <input
+              id="product-modal-expiry"
+              type="date"
+              value={nearestExpiryDate}
+              onChange={e => setNearestExpiryDate(e.target.value)}
+              className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-signal-teal focus:ring-1 focus:ring-signal-teal outline-none transition-colors"
+              disabled={saving}
+            />
+          </div>
+
+          {/* Consignment Section */}
+          <div className="flex flex-col gap-3 p-3.5 bg-surface-container-low rounded-xl border border-outline-variant">
+            <label htmlFor="isConsignment" className="inline-flex items-center gap-2.5 text-sm font-semibold text-on-surface cursor-pointer select-none">
+              <input
+                type="checkbox"
+                id="isConsignment"
+                checked={isConsignment}
+                onChange={e => setIsConsignment(e.target.checked)}
+                className="w-4 h-4 rounded border-outline-variant cursor-pointer"
+                disabled={saving}
+              />
+              <span>Produk Konsinyasi (Barang Titipan)</span>
+            </label>
+
+            {isConsignment && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="product-modal-supplier" className="text-xs font-semibold text-on-surface-variant">
+                    Nama Penitip *
+                  </label>
+                  <input
+                    id="product-modal-supplier"
+                    type="text"
+                    value={consignmentSupplierName}
+                    onChange={e => setConsignmentSupplierName(e.target.value)}
+                    placeholder="Contoh: Bu Joko"
+                    required={isConsignment}
+                    className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-signal-teal outline-none transition-colors"
+                    disabled={saving}
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="product-modal-cost-share" className="text-xs font-semibold text-on-surface-variant">
+                    Setoran Ke Supplier (Rp) *
+                  </label>
+                  <input
+                    id="product-modal-cost-share"
+                    type="number"
+                    inputMode="numeric"
+                    value={consignmentCostShare}
+                    onChange={e => setConsignmentCostShare(e.target.value)}
+                    placeholder="0"
+                    min="0"
+                    required={isConsignment}
+                    className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-signal-teal outline-none transition-colors [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+                    disabled={saving}
+                  />
+                </div>
               </div>
             )}
+          </div>
 
-            {/* Submit */}
-            <button
-              type="submit"
-              disabled={saving}
-              className="bg-secondary-container hover:bg-secondary-container/80 text-on-secondary-container font-label-md text-label-md rounded-lg py-3 flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] shadow-md shadow-secondary/15 disabled:opacity-50 disabled:cursor-not-allowed border border-secondary/30 mt-2"
-            >
-              {saving ? (
-                <>
-                  <Loader2 size={16} className="animate-spin" /> Menyimpan...
-                </>
-              ) : (
-                <>
-                  <Save size={16} /> SIMPAN PRODUK
-                </>
-              )}
-            </button>
-          </form>
-        </div>
-      </aside>
-    )}
+          {/* Error Message */}
+          {formError && (
+            <div role="alert" className="flex items-center gap-2 bg-error-container text-on-error-container border border-error/25 rounded-lg p-3 text-xs font-medium">
+              <AlertCircle size={16} className="shrink-0" />
+              <span>{formError}</span>
+            </div>
+          )}
+        </form>
+      </ModalDialog>
 
     {/* Camera Barcode Scanner Modal for Admin */}
     {cameraScanTarget && (
