@@ -1,31 +1,58 @@
 import type { Metadata, Viewport } from "next";
+import { Plus_Jakarta_Sans, Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import "./pos-workspace.css";
 import { PwaRegistration } from '@/components/pwa/PwaRegistration';
+
+const plusJakartaSans = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  weight: ["600", "700"],
+  variable: "--font-jakarta",
+  display: "swap",
+});
+
+const inter = Inter({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-inter",
+  display: "swap",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-jetbrains-mono",
+  display: "swap",
+});
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#0f172a",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#FFFFFF" },
+    { media: "(prefers-color-scheme: dark)", color: "#044A4D" },
+  ],
 };
 
 export const metadata: Metadata = {
-  title: "Warung Rafilah POS",
-  description: "Warung Rafilah POS - Hybrid System",
-  applicationName: "Warung POS",
+  title: "Fahinex POS — Warung Rafilah",
+  description: "Sistem Point of Sale, layanan agen digital, dan operasional Warung Rafilah oleh Fahinex",
+  applicationName: "Fahinex POS",
   manifest: "/manifest.json",
   icons: {
-    icon: "/logo.png",
+    icon: [
+      { url: "/favicon.svg", type: "image/svg+xml" },
+      { url: "/logo-192.png", sizes: "192x192", type: "image/png" },
+    ],
     apple: "/logo.png",
   },
   appleWebApp: {
     capable: true,
-    statusBarStyle: "black-translucent",
-    title: "Warung POS",
+    statusBarStyle: "default",
+    title: "Fahinex POS",
   },
 };
-
 
 export default function RootLayout({
   children,
@@ -33,26 +60,30 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="id" className="h-full antialiased" suppressHydrationWarning>
+    <html
+      lang="id"
+      className={`h-full antialiased ${plusJakartaSans.variable} ${inter.variable} ${jetbrainsMono.variable}`}
+      suppressHydrationWarning
+    >
       <head>
-        <meta name="theme-color" content="#0f172a" />
         <script
           dangerouslySetInnerHTML={{
             __html: `
               try {
                 const savedTheme = localStorage.getItem('theme');
-                if (savedTheme === 'light') {
-                  document.documentElement.classList.remove('dark');
-                } else {
+                if (savedTheme === 'dark') {
                   document.documentElement.classList.add('dark');
+                } else {
+                  document.documentElement.classList.remove('dark');
                 }
               } catch (_) {}
-
             `,
           }}
         />
       </head>
-      <body className="min-h-full flex flex-col"><PwaRegistration>{children}</PwaRegistration></body>
+      <body className="min-h-full flex flex-col">
+        <PwaRegistration>{children}</PwaRegistration>
+      </body>
     </html>
   );
 }

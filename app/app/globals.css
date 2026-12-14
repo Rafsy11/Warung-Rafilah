@@ -1,9 +1,9 @@
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
 
 @theme {
-  --font-sans: 'Outfit', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
+  --font-heading: var(--font-jakarta), 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-sans: var(--font-inter), 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
   --color-background: var(--background);
   --color-on-background: var(--on-background);
@@ -20,6 +20,7 @@
   --color-outline: var(--outline);
   --color-outline-variant: var(--outline-variant);
   --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
   --color-primary-container: var(--primary-container);
   --color-on-primary: var(--on-primary);
   --color-on-primary-container: var(--on-primary-container);
@@ -30,10 +31,19 @@
   --color-tertiary: var(--tertiary);
   --color-tertiary-container: var(--tertiary-container);
   --color-on-tertiary: var(--on-tertiary);
+  --color-on-tertiary-container: var(--on-tertiary-container);
+  --color-signal-teal: var(--signal-teal);
+  --color-petroleum: var(--petroleum);
   --color-error: var(--error);
   --color-error-container: var(--error-container);
   --color-on-error: var(--on-error);
   --color-on-error-container: var(--on-error-container);
+  --color-success: var(--success);
+  --color-success-container: var(--success-container);
+  --color-on-success-container: var(--on-success-container);
+  --color-warning: var(--warning);
+  --color-warning-container: var(--warning-container);
+  --color-on-warning-container: var(--on-warning-container);
   --color-warung: var(--warung);
   --color-agentmode: var(--agentmode);
   --color-accent-amber: var(--accent-amber);
@@ -41,71 +51,91 @@
   --color-accent-green: var(--accent-green);
 }
 
+/* ── Fahinex Brand Identity v1.0 — Monochromatic Teal System (Light Default) ── */
 :root {
   color-scheme: light;
-  --background: #edf0f3;
-  --on-background: #17212e; /* Slate 950 - Jet Black Text (Contrast > 19:1) */
-  --on-tertiary: #ffffff;
-  --on-primary-fixed-variant: #1d4ed8;
-  --inverse-surface: #020617;
-  --on-secondary-fixed: #1e3a8a;
 
-  --outline: #6b7787;
-  --outline-variant: #c8d0d9;
+  /* Surfaces (Pure White 35–40% + Alabaster Mist) */
+  --background: #F4F8F8;
+  --on-background: #0F172A;
+  --surface-container-lowest: #FFFFFF;
+  --surface-container-low: #EEF4F4;
+  --surface-container: #FFFFFF;
+  --surface-container-high: #E4EFEF;
+  --surface-container-highest: #D9E8E8;
+  --surface-dim: #F4F8F8;
+  --surface-variant: #EEF4F4;
+  --surface-bright: #FFFFFF;
+  --on-surface: #0F172A;
+  --on-surface-variant: #475569;
+  --inverse-surface: #044A4D;
+  --inverse-on-surface: #FFFFFF;
 
-  --primary: #1d4ed8;
-  --surface-bright: #ffffff;
-  --on-primary: #ffffff;
-  --on-primary-fixed: #1e3a8a;
-  --on-tertiary-container: #0f766e;
-  --on-secondary: #ffffff;
+  /* Borders & Outlines (Cool Slate Grey muted family) */
+  --outline: #64748B;
+  --outline-variant: #D4E2E2;
 
-  --secondary-container: #bfdbfe;
-  --on-secondary-container: #1e3a8a;
-  --primary-container: #bfdbfe;
-  --on-primary-container: #1e3a8a;
+  /* Primary: Fahinex Core Teal #008080 (4.77:1 AA with #FFFFFF) */
+  --primary: #008080;
+  --primary-hover: #044A4D;
+  --on-primary: #FFFFFF;
+  --primary-container: #E0F2F2;
+  --on-primary-container: #044A4D;
+  --primary-fixed: #CCFBF1;
+  --primary-fixed-dim: #14B8A6;
+  --on-primary-fixed: #044A4D;
+  --on-primary-fixed-variant: #006B6B;
+  --inverse-primary: #14B8A6;
+  --surface-tint: #008080;
 
-  --error-container: #fecaca;
-  --on-surface-variant: #526071; /* Slate 900 - Dark Slate Text (Contrast > 16:1) */
+  /* Secondary: Deep Petroleum Teal #044A4D (10.05:1 AAA with #FFFFFF) */
+  --secondary: #044A4D;
+  --on-secondary: #FFFFFF;
+  --secondary-container: #D6ECEC;
+  --on-secondary-container: #044A4D;
+  --secondary-fixed: #D6ECEC;
+  --secondary-fixed-dim: #008080;
+  --on-secondary-fixed: #044A4D;
+  --on-secondary-fixed-variant: #006B6B;
 
-  --surface-container-low: #f1f5f9;
-  --surface-container: #ffffff;
-  --surface-container-high: #e2e8f0;
-  --surface-container-highest: #e2e8ee;
-  --surface-dim: #f7f8fa;
-  --surface-container-lowest: #ffffff;
-  --surface-variant: #f1f5f9;
+  /* Tertiary / Signal Teal (Digital UI hover, active indicator & charts ONLY) */
+  --signal-teal: #14B8A6;
+  --petroleum: #044A4D;
+  --tertiary: #0F766E;
+  --on-tertiary: #FFFFFF;
+  --tertiary-container: #CCFBF1;
+  --on-tertiary-container: #044A4D;
+  --tertiary-fixed: #CCFBF1;
+  --tertiary-fixed-dim: #14B8A6;
+  --on-tertiary-fixed: #044A4D;
+  --on-tertiary-fixed-variant: #0F766E;
 
-  --secondary-fixed-dim: #2563eb;
-  --primary-fixed: #bfdbfe;
-  --secondary: #4338ca;
-  --tertiary-fixed: #99f6e4;
-  --on-tertiary-fixed: #115e59;
-  --on-surface: #020617;
-  --error: #dc2626;
-  --secondary-fixed: #dbeafe;
-  --on-error-container: #7f1d1d;
-  --inverse-on-surface: #f8fafc;
-  --on-secondary-fixed-variant: #1d4ed8;
-  --primary-fixed-dim: #3b82f6;
-  --on-error: #ffffff;
-  --tertiary-container: #99f6e4;
-  --surface-tint: #1d4ed8;
-  --tertiary-fixed-dim: #6366f1;
-  --on-tertiary-fixed-variant: #0f766e;
-  --inverse-primary: #1d4ed8;
-  --tertiary: #0f766e;
-  --warung: #1d4ed8;
-  --agentmode: #0284c7;
-  --accent-amber: #b45309;
-  --accent-orange: #c2410c;
-  --accent-green: #15803d;
+  /* Semantic Status Tokens (WCAG AA on Light Canvas) */
+  --success: #0F766E;
+  --success-container: #DCFCE7;
+  --on-success-container: #065F46;
+  --warning: #B45309;
+  --warning-container: #FEF3C7;
+  --on-warning-container: #92400E;
+  --error: #DC2626;
+  --on-error: #FFFFFF;
+  --error-container: #FEE2E2;
+  --on-error-container: #991B1B;
 
-  --shadow-subtle: 0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04);
-  --shadow-card: 0 4px 6px -1px rgba(0,0,0,0.07), 0 2px 4px -2px rgba(0,0,0,0.05);
+  /* POS Mode & Legacy Alias Tokens */
+  --warung: #008080;
+  --agentmode: #044A4D;
+  --accent-amber: #B45309;
+  --accent-orange: #C2410C;
+  --accent-green: #0F766E;
 
-  --font-family-sans: 'Outfit', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-family-mono: 'JetBrains Mono', monospace;
+  /* Flat Elevation System */
+  --shadow-subtle: 0 1px 2px rgba(4, 74, 77, 0.05);
+  --shadow-card: 0 2px 6px rgba(4, 74, 77, 0.06);
+
+  --font-family-heading: var(--font-jakarta), 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-family-sans: var(--font-inter), 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-family-mono: var(--font-jetbrains-mono), 'JetBrains Mono', ui-monospace, monospace;
 
   /* Typographic Scale Tokens */
   --text-label-sm: 12px;
@@ -113,7 +143,7 @@
   --text-label-sm--font-weight: 500;
 
   --text-body-md: 14px;
-  --text-body-md--line-height: 20px;
+  --text-body-md--line-height: 21px;
   --text-body-md--font-weight: 400;
 
   --text-body-lg: 16px;
@@ -121,7 +151,7 @@
   --text-body-lg--font-weight: 400;
 
   --text-headline-md: 20px;
-  --text-headline-md--line-height: 28px;
+  --text-headline-md--line-height: 25px;
   --text-headline-md--font-weight: 700;
 
   --text-display-price: 28px;
@@ -130,33 +160,64 @@
   --text-display-price--font-weight: 700;
 }
 
+/* ── Fahinex Deep Petroleum Teal Dark Mode ── */
 .dark {
   color-scheme: dark;
-  --background: #10151c;
-  --on-background: #f1f4f8;
-  --outline: #788697;
-  --outline-variant: #384451;
-  --primary: #4c8ff7;
-  --on-primary: #ffffff;
-  --primary-container: #203958;
-  --on-primary-container: #c9ddff;
-  --secondary: #a6bdf5;
-  --secondary-container: #26364b;
-  --on-secondary-container: #d9e6fb;
-  --surface-bright: #283340;
-  --surface-container-lowest: #141b23;
-  --surface-container-low: #171f29;
-  --surface-container: #1d2732;
-  --surface-container-high: #27333f;
-  --surface-container-highest: #344351;
-  --surface-dim: #151d26;
-  --surface-variant: #202b37;
-  --on-surface: #f1f4f8;
-  --on-surface-variant: #b3becb;
-  --error: #ff9a9a;
-  --error-container: #3a252c;
-  --on-error-container: #ffcbcb;
-  --accent-green: #258459;
+
+  --background: #06181A;
+  --on-background: #F4F8F8;
+  --surface-container-lowest: #0B2225;
+  --surface-container-low: #0F2C30;
+  --surface-container: #102F33;
+  --surface-container-high: #163C40;
+  --surface-container-highest: #1D494E;
+  --surface-dim: #081D20;
+  --surface-variant: #0F2C30;
+  --surface-bright: #1B464B;
+  --on-surface: #F4F8F8;
+  --on-surface-variant: #9BB5B7;
+  --inverse-surface: #F4F8F8;
+  --inverse-on-surface: #0F172A;
+
+  --outline: #5E8386;
+  --outline-variant: #1E4A4E;
+
+  /* On dark petroleum surfaces, Signal Teal #14B8A6 achieves 6.8:1 AA with #06181A, dark ink #042F31 on fills */
+  --primary: #14B8A6;
+  --primary-hover: #2DD4BF;
+  --on-primary: #042F31;
+  --primary-container: #044A4D;
+  --on-primary-container: #CCFBF1;
+
+  --secondary: #5EEAD4;
+  --on-secondary: #042F31;
+  --secondary-container: #123C40;
+  --on-secondary-container: #CCFBF1;
+
+  --tertiary: #2DD4BF;
+  --on-tertiary: #042F31;
+  --tertiary-container: #0D3A3E;
+  --on-tertiary-container: #CCFBF1;
+
+  --signal-teal: #14B8A6;
+  --petroleum: #044A4D;
+
+  --success: #34D399;
+  --success-container: #0A2E25;
+  --on-success-container: #6EE7B7;
+  --warning: #FBBF24;
+  --warning-container: #33250B;
+  --on-warning-container: #FDE68A;
+  --error: #F87171;
+  --on-error: #3B0A0A;
+  --error-container: #3B181C;
+  --on-error-container: #FECACA;
+
+  --warung: #14B8A6;
+  --agentmode: #5EEAD4;
+  --accent-amber: #FBBF24;
+  --accent-orange: #FB923C;
+  --accent-green: #34D399;
 }
 
 @custom-variant dark (&:is(.dark *));
@@ -175,12 +236,17 @@
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
   }
-  h1, h2, h3, h4, h5, h6 { font-weight: 600; line-height: 1.3; }
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-family-heading);
+    font-weight: 600;
+    line-height: 1.22;
+    letter-spacing: -0.015em;
+  }
   button, input, select, textarea { font: inherit; }
   button { touch-action: manipulation; }
   input, textarea { caret-color: var(--primary); }
   ::selection { background: var(--primary-container); color: var(--on-primary-container); }
-  input::placeholder, textarea::placeholder { color: var(--on-surface-variant); opacity: 1; }
+  input::placeholder, textarea::placeholder { color: var(--on-surface-variant); opacity: 0.75; }
 }
 
 /* Numerical Data Standardization (Tabular Nums & Slashed Zero) */
@@ -201,9 +267,8 @@ input[type="number"],
   font-feature-settings: "tnum" 1, "zero" 1;
 }
 
-* { scrollbar-width: thin; scrollbar-color: var(--outline) transparent; }
+* { scrollbar-width: thin; scrollbar-color: var(--outline-variant) transparent; }
 
-/* Hide scrollbars utility */
 .scrollbar-hide::-webkit-scrollbar,
 .no-scrollbar::-webkit-scrollbar {
   display: none;
@@ -214,7 +279,6 @@ input[type="number"],
   scrollbar-width: none;
 }
 
-/* Firefox Input & Focus Normalization */
 input[type="number"] {
   -moz-appearance: textfield;
 }
@@ -224,13 +288,12 @@ input::-moz-focus-inner {
   padding: 0;
 }
 
-/* Base Design System overrides */
 .price-display {
   @apply font-mono tabular-nums;
 }
 
 :focus-visible {
-  outline: 2px solid var(--primary);
+  outline: 2px solid var(--signal-teal);
   outline-offset: 2px;
 }
 
