@@ -52,4 +52,6 @@ app/rust/**/*.so
 app/rust/**/*.dylib
 app/rust/**/*.dll
 app/rust/app-cases/shadow/
+app/rust/app-cases/http/
+app/rust/app-cases/replay-report.md
 app/rust/**/*.journal.jsonl

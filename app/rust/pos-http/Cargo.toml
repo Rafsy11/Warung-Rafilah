@@ -1,0 +1,31 @@
+[package]
+name = "pos-http"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+description = "Axum HTTP middleware and Wave 1 route handlers for Warung Rafilah POS"
+
+[dependencies]
+auth-rs = { path = "../auth-rs", default-features = false }
+axum = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+pos-core = { path = "../pos-core" }
+pos-db = { path = "../pos-db" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sqlx = { version = "0.8", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls", "uuid"] }
+tokio = { version = "1", features = ["rt", "time"] }
+tower = { version = "0.5", features = ["util"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[lints.rust]
+unused_lifetimes = "warn"
+trivial_numeric_casts = "warn"

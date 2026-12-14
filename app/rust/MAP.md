@@ -38,8 +38,8 @@ None. All Round 1 design-tree questions (`Q1`–`Q6`) were approved by the user 
 ### Phase 1–2 Infrastructure
 | Item | State | Paths | Notes |
 | --- | --- | --- | --- |
-| `obligations-source.toml` + `app-cases/` recording | `open` | `app/rust/obligations-source.toml`, `app/rust/app-cases/` | Requires isolated disposable PostgreSQL 16 (`pos_test_record`) via Docker Desktop |
-| Axum Front Door (`rust/app`) | `open` | `app/rust/app/` | Scaffolded via `rust-anything app front-door app`; requires Phase 1 baseline replay 100% |
+| Whole-app HTTP recording (`app-cases/`) | `done` | `app/rust/app-cases/`, `db/test-hooks/` | **335/335** cases (`35` inputs + `300` traps, 0 noise, DB reset+dump on `pos_test_record` PG16) |
+| Axum Front Door (`rust/app`) | `done` | `app/rust/app/` | Scaffolded via `rust-anything app front-door app`; verified **335/335** baseline replay (100% fallback) |
 
 ### Wave 0 — Core Utilities, Types, Runtime Foundations & Ops Scripts
 | Unit / Source File | Crate | State | Paths | Gate / Diff |
@@ -49,15 +49,15 @@ None. All Round 1 design-tree questions (`Q1`–`Q6`) were approved by the user 
 | `lib/runtime-env.ts`, `lib/rbac.ts`, `lib/rate-limiter.ts`, `lib/validation.ts`, `lib/product-write.ts` (schema), `types/`, `lib/print/proxy.ts` | `pos-core` | `done` | `app/rust/pos-core/` | `fmt` + `clippy -D warnings` + `cargo test` 6/6 PASS (0 `unsafe`) |
 | `lib/db.ts`, `lib/transaction.ts`, `lib/debt.ts`, `lib/audit-logger.ts`, `lib/product-write.ts` (`logStockChange`), `scripts/*.mjs` | `pos-db` | `done` | `app/rust/pos-db/` | `fmt` + `clippy -D warnings` + `cargo test` 4/4 PASS (0 `unsafe`) |
 
-### Wave 1 — Middleware, Health, Auth & Webhook Stub (6 routes)
-| Unit | State | Routes |
-| --- | --- | --- |
-| `proxy.ts` | `open` | Global Axum auth/session/CSRF/security-header middleware |
-| `app/api/health/` | `open` | `GET /api/health` |
-| `app/api/auth/login/` | `open` | `POST /api/auth/login` |
-| `app/api/auth/logout/` | `open` | `POST /api/auth/logout` |
-| `app/api/auth/me/` | `open` | `GET /api/auth/me` |
-| `app/api/webhooks/qris/` | `open` | `POST /api/webhooks/qris` (`404 Endpoint Disabled`) |
+### Wave 1 — Middleware, Health, Auth & Webhook Stub (6 units)
+| Unit | Crate / Module | State | Routes / Notes |
+| --- | --- | --- | --- |
+| `proxy.ts` | `pos-http::proxy` + `pos-core::jwt` | `done` | Axum middleware (JWT HS256, `core.sessions`, header strip, CSRF, `next.config.ts` + `proxy.ts` headers, reviewed) |
+| `app/api/health/` | `pos-http::routes::health` | `done` | `GET /api/health` (kill switch `RUST_ANYTHING_UNIT_HEALTH=original`, replay PASS) |
+| `app/api/auth/login/` | `pos-http::routes::auth` + `auth-rs` | `done` | `POST /api/auth/login` (wired via `app wire auth-rs`, dual rate limits, `spawn_blocking` bcrypt, replay PASS) |
+| `app/api/auth/logout/` | `pos-http::routes::auth` | `done` | `POST /api/auth/logout` (wired via `app wire auth-rs`, session delete + audit + clear cookie, replay PASS) |
+| `app/api/auth/me/` | `pos-http::routes::auth` | `done` | `GET /api/auth/me` (wired via `app wire auth-rs`, replay PASS) |
+| `app/api/webhooks/qris/` | `pos-http::routes::webhooks` | `done` | `POST /api/webhooks/qris` (`404 Endpoint Disabled`, kill switch `RUST_ANYTHING_UNIT_QRIS_WEBHOOK=original`, replay PASS) |
 
 ### Wave 2 — Products, Inventory & Master Catalog (14 routes)
 | Unit | State | Routes |

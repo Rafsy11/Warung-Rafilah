@@ -19,6 +19,12 @@
 | [`lib/auth.ts`](../lib/auth.ts) | [`rust/auth-rs`](../rust/auth-rs) | gate passed | 261 | 261/261 | passed | switch it on with `rust-anything enable rust/auth-rs` |
 | [`lib/sanitize.ts`](../lib/sanitize.ts) | [`rust/sanitize-rs`](../rust/sanitize-rs) | gate passed | 2025 | 2025/2025 | passed | switch it on with `rust-anything enable rust/sanitize-rs` |
 
+## Whole app
+
+| Glue | Runs |
+| --- | --- |
+| `rust/app/src/units/auth.rs` | Rust only |
+
 ## Not ported yet
 
 In the order `analyze` suggests.
@@ -122,7 +128,7 @@ In the order `analyze` suggests.
 - **In Rust:** `verifyPin`
 - **Kept in the original:** `hashPin`
 - **Switched on:** no
-- **Last change:** none
+- **Last change:** 2026-12-14: wired to POST /api/auth/login, POST /api/auth/logout, GET /api/auth/me, gate SKIPPED
 
 ### `lib/sanitize.ts` in `rust/sanitize-rs`
 
