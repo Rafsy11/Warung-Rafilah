@@ -10,6 +10,7 @@ import { clearMobileSnapshot, saveMobileSnapshot } from '@/lib/mobile-snapshot';
 import { jakartaDate, mobileGet, MobileApiError, rupiah, type MobileProduct, type MobileSummary } from '@/lib/mobile-api';
 import MobileProducts from './MobileProducts';
 import MobileRecords from './MobileRecords';
+import FahinexLogo from '@/components/brand/FahinexLogo';
 
 const Scanner = dynamic(() => import('@/components/pos/CameraScannerModal'), { ssr: false });
 type Tab = 'home' | 'products' | 'sales' | 'debts';
@@ -33,7 +34,7 @@ export default function MobileWorkspace() {
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [scanner, setScanner] = useState(false);
   const [barcode, setBarcode] = useState('');
-  const [dark, setDark] = useState(true);
+  const [dark, setDark] = useState(false);
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const request = useRef<AbortController | null>(null);
@@ -108,7 +109,10 @@ export default function MobileWorkspace() {
   return (
     <div className="mobile-workspace">
       <header className="mobile-header">
-        <Link href="/mobile" className="mobile-brand">Warung Rafilah</Link>
+        <Link href="/mobile" className="mobile-brand" aria-label="Fahinex POS — Warung Rafilah">
+          <FahinexLogo variant="horizontal" tone="auto" size="xs" />
+          <span className="mobile-brand-sub">Warung Rafilah</span>
+        </Link>
         <div className="mobile-header-actions">
           <button aria-label={dark ? 'Gunakan tema terang' : 'Gunakan tema gelap'} onClick={() => { document.documentElement.classList.toggle('dark', !dark); try { localStorage.setItem('theme', dark ? 'light' : 'dark'); } catch {} setDark(!dark); }}>{dark ? <Sun size={20} /> : <Moon size={20} />}</button>
           <button aria-label="Perbarui data" disabled={loading} onClick={() => void refresh()}><RefreshCw size={20} className={loading ? 'animate-spin' : ''} /></button>

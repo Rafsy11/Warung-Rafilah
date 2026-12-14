@@ -694,7 +694,7 @@ export default function ProductConversionTab({
                       <div className="text-[10px] text-on-surface-variant/70 font-mono">Stok: <strong className="text-secondary">{Number(m.dest_stock)}</strong> {m.dest_unit}</div>
                     </td>
                     <td className="p-2.5 text-center">
-                      <span className="bg-emerald-950/40 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider leading-none">
+                      <span className="bg-success-container text-on-success-container border border-success/25 px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider leading-none">
                         Aktif
                       </span>
                     </td>

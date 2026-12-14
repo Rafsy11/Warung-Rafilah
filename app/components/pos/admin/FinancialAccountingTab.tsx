@@ -240,18 +240,18 @@ export default function FinancialAccountingTab() {
             </div>
 
             {/* Laba Bersih */}
-            <div className="bg-gradient-to-br from-emerald-950/40 to-surface-container border border-emerald-500/30 p-4 rounded-2xl shadow-sm flex flex-col justify-between">
+            <div className="bg-surface-container-lowest border border-signal-teal/40 p-4 rounded-xl flex flex-col justify-between">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider">Laba Operasional Tercatat</span>
-                <div className="p-2 bg-emerald-500/20 text-emerald-400 rounded-xl">
+                <span className="text-xs font-bold text-success uppercase tracking-wider">Laba Operasional Tercatat</span>
+                <div className="p-2 bg-success-container text-on-success-container rounded-lg">
                   <TrendingUp size={18} />
                 </div>
               </div>
               <div className="mt-3">
-                <div className="text-xl font-black text-emerald-400 font-mono tracking-tight">{formatRp(data.net_profit)}</div>
-                <div className="flex items-center gap-1 text-[11px] text-emerald-300/90 font-semibold mt-0.5">
+                <div className="text-xl font-black text-success font-mono tracking-tight">{formatRp(data.net_profit)}</div>
+                <div className="flex items-center gap-1 text-[11px] text-on-surface-variant font-semibold mt-0.5">
                   <span>Margin Profit:</span>
-                  <span className="font-bold font-mono">{profitMarginPercent}%</span>
+                  <span className="font-bold font-mono text-success">{profitMarginPercent}%</span>
                 </div>
               </div>
             </div>
@@ -276,12 +276,12 @@ export default function FinancialAccountingTab() {
             <div className="bg-surface-container border border-outline-variant/40 p-4 rounded-2xl shadow-sm flex flex-col justify-between">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">Total Aset Toko</span>
-                <div className="p-2 bg-amber-500/10 text-amber-400 rounded-xl">
+                <div className="p-2 bg-warning-container text-on-warning-container rounded-lg">
                   <ShieldCheck size={18} />
                 </div>
               </div>
               <div className="mt-3">
-                <div className="text-xl font-black text-amber-400 font-mono tracking-tight">{formatRp(data.balance_sheet.total_store_wealth)}</div>
+                <div className="text-xl font-black text-warning font-mono tracking-tight">{formatRp(data.balance_sheet.total_store_wealth)}</div>
                 <div className="text-[11px] text-on-surface-variant font-medium mt-0.5">
                   Inventori + Float + Piutang
                 </div>
@@ -307,38 +307,38 @@ export default function FinancialAccountingTab() {
                   </div>
 
                   {/* HPP */}
-                  <div className="py-2.5 flex justify-between items-center text-rose-400">
+                  <div className="py-2.5 flex justify-between items-center text-error">
                     <span className="font-medium">2. Harga Pokok Penjualan (HPP / COGS)</span>
                     <span className="font-mono font-semibold">- {formatRp(data.total_cogs)}</span>
                   </div>
 
                   {/* Laba Kotor */}
-                  <div className="py-2.5 flex justify-between items-center bg-surface-container-high/40 px-2 rounded-lg font-bold">
+                  <div className="py-2.5 flex justify-between items-center bg-surface-container-low px-2.5 rounded-lg font-bold">
                     <span className="text-on-surface">3. Laba Kotor Ritel (Gross Margin)</span>
-                    <span className="font-mono text-emerald-400">{formatRp(data.gross_margin)}</span>
+                    <span className="font-mono text-success">{formatRp(data.gross_margin)}</span>
                   </div>
 
                   {/* Komisi PPOB */}
-                  <div className="py-2.5 flex justify-between items-center text-emerald-400">
+                  <div className="py-2.5 flex justify-between items-center text-success">
                     <span className="font-medium">+ Pendapatan Komisi Layanan Agen PPOB</span>
                     <span className="font-mono font-semibold">+ {formatRp(data.agent_commission)}</span>
                   </div>
 
                   {/* Kerugian Shrinkage */}
-                  <div className="py-2.5 flex justify-between items-center text-rose-400">
+                  <div className="py-2.5 flex justify-between items-center text-error">
                     <span className="font-medium">- Beban Kerugian Barang Rusak / Kadaluarsa / Hilang</span>
                     <span className="font-mono font-semibold">- {formatRp(data.shrinkage_loss)}</span>
                   </div>
 
                   {/* Konsinyasi */}
-                  <div className="py-2.5 flex justify-between items-center text-rose-400">
+                  <div className="py-2.5 flex justify-between items-center text-error">
                     <span className="font-medium">Setoran Konsinyasi (informasi arus kas)</span>
                     <span className="font-mono font-semibold">{formatRp(data.consignment_cost)}</span>
                   </div>
 
                   {/* LABA BERSIH TOTAL */}
-                  <div className="py-3.5 flex justify-between items-center bg-emerald-500/15 border border-emerald-500/30 px-3 rounded-xl mt-2 font-black text-sm text-emerald-400">
-                    <span className="uppercase tracking-wide">🏆 LABA OPERASIONAL TERCATAT</span>
+                  <div className="py-3.5 flex justify-between items-center bg-success-container border border-success/25 px-3 rounded-xl mt-2 font-black text-sm text-on-success-container">
+                    <span className="uppercase tracking-wide">Laba Operasional Tercatat</span>
                     <span className="font-mono text-base">{formatRp(data.net_profit)}</span>
                   </div>
                 </div>
@@ -347,12 +347,12 @@ export default function FinancialAccountingTab() {
               <p className="text-body-sm text-on-surface-variant mt-4">Belum termasuk biaya umum seperti listrik dan sewa. {data.unknown_shrinkage_cost_count > 0 ? `Ada ${data.unknown_shrinkage_cost_count} mutasi kerugian lama tanpa catatan harga modal; nominalnya belum masuk perhitungan.` : ''}</p>
               {/* Shrinkage Details Alert if any */}
               {data.shrinkage_details.length > 0 && (
-                <div className="mt-4 bg-rose-950/30 border border-rose-500/20 rounded-xl p-3 text-xs">
-                  <div className="font-bold text-rose-300 mb-1 flex items-center gap-1.5">
+                <div className="mt-4 bg-error-container border border-error/25 rounded-xl p-3 text-xs text-on-error-container">
+                  <div className="font-bold mb-1 flex items-center gap-1.5">
                     <AlertTriangle size={14} />
                     Catatan Kerugian Barang ({data.shrinkage_details.length} item):
                   </div>
-                  <div className="space-y-1 text-[11px] text-rose-200/80 font-mono">
+                  <div className="space-y-1 text-[11px] font-mono">
                     {data.shrinkage_details.slice(0, 3).map((s, idx) => (
                       <div key={idx} className="flex justify-between">
                         <span>• {s.product_name} ({s.qty} unit - {s.type})</span>

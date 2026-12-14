@@ -9,6 +9,7 @@ import {
   AlertTriangle, Skull, Bug, ShieldAlert, TrendingDown, Package
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import FahinexLogo from '@/components/brand/FahinexLogo';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -131,16 +132,16 @@ function StatCard({
   accent?: 'primary' | 'secondary' | 'accentGreen' | 'tertiary';
 }) {
   const colors: Record<string, string> = {
-    primary:   'bg-primary-container/20 border-primary/30 text-primary',
-    secondary: 'bg-secondary-container/20 border-secondary/30 text-secondary',
-    accentGreen: 'bg-emerald-950/40 border-emerald-500/20 text-emerald-400',
-    tertiary:  'bg-tertiary-container/20 border-tertiary/30 text-tertiary',
+    primary:     'bg-surface-container-lowest border-outline-variant text-on-surface',
+    secondary:   'bg-surface-container-lowest border-outline-variant text-on-surface',
+    accentGreen: 'bg-surface-container-lowest border-signal-teal/40 text-on-surface',
+    tertiary:    'bg-surface-container-lowest border-outline-variant text-on-surface',
   };
   const iconColors: Record<string, string> = {
-    primary:   'bg-primary-container text-on-primary-container',
-    secondary: 'bg-secondary-container text-on-secondary-container',
-    accentGreen: 'bg-emerald-500 text-black',
-    tertiary:  'bg-tertiary-container text-on-tertiary-container',
+    primary:     'bg-primary-container text-on-primary-container',
+    secondary:   'bg-secondary-container text-on-secondary-container',
+    accentGreen: 'bg-success-container text-on-success-container',
+    tertiary:    'bg-tertiary-container text-on-tertiary-container',
   };
   return (
     <div className={`rounded-xl border p-4 flex gap-3 items-start ${colors[accent]}`}>
@@ -384,9 +385,11 @@ export default function ReportsPage() {
         >
           <ArrowLeft size={18} />
         </button>
-        <div className="flex items-center gap-2">
-          <BarChart3 size={18} className="text-secondary" />
-          <h1 className="font-headline-sm text-headline-sm font-bold text-on-surface">Laporan Detail</h1>
+        <div className="flex items-center gap-2.5">
+          <FahinexLogo variant="mark" tone="auto" size="xs" />
+          <div className="h-5 w-px bg-outline-variant" aria-hidden="true" />
+          <BarChart3 size={18} className="text-primary" />
+          <h1 className="font-heading text-base sm:text-lg font-bold text-on-surface">Laporan Detail · Warung Rafilah</h1>
         </div>
         <div className="ml-auto flex items-center gap-3">
           <input
@@ -406,10 +409,10 @@ export default function ReportsPage() {
           </button>
           <button
             onClick={handleExportCSV}
-            className="bg-secondary-container hover:bg-secondary-container/85 border border-secondary/20 text-on-secondary-container font-label-md text-label-md rounded-lg px-3.5 py-1.5 flex items-center gap-1.5 transition-all shadow-md shadow-secondary/10 cursor-pointer"
+            className="bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold rounded-lg px-3.5 py-2 flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <Download size={14} />
-            EKSPOR CSV
+            Ekspor CSV
           </button>
         </div>
       </header>
@@ -420,7 +423,7 @@ export default function ReportsPage() {
           onClick={() => setActiveTab('financial')}
           className={`font-label-md text-label-md px-4 py-2 rounded-lg transition-all cursor-pointer ${
             activeTab === 'financial'
-              ? 'bg-secondary-container text-on-secondary-container font-bold shadow-md'
+              ? 'bg-primary text-on-primary font-semibold'
               : 'text-on-surface-variant hover:bg-surface-container-high/50'
           }`}
         >
@@ -430,7 +433,7 @@ export default function ReportsPage() {
           onClick={() => setActiveTab('profit')}
           className={`font-label-md text-label-md px-4 py-2 rounded-lg transition-all cursor-pointer ${
             activeTab === 'profit'
-              ? 'bg-secondary-container text-on-secondary-container font-bold shadow-md'
+              ? 'bg-primary text-on-primary font-semibold'
               : 'text-on-surface-variant hover:bg-surface-container-high/50'
           }`}
         >
@@ -440,7 +443,7 @@ export default function ReportsPage() {
           onClick={() => setActiveTab('closings')}
           className={`font-label-md text-label-md px-4 py-2 rounded-lg transition-all cursor-pointer ${
             activeTab === 'closings'
-              ? 'bg-secondary-container text-on-secondary-container font-bold shadow-md'
+              ? 'bg-primary text-on-primary font-semibold'
               : 'text-on-surface-variant hover:bg-surface-container-high/50'
           }`}
         >
@@ -450,7 +453,7 @@ export default function ReportsPage() {
           onClick={() => setActiveTab('net-profit')}
           className={`font-label-md text-label-md px-4 py-2 rounded-lg transition-all cursor-pointer ${
             activeTab === 'net-profit'
-              ? 'bg-secondary-container text-on-secondary-container font-bold shadow-md'
+              ? 'bg-primary text-on-primary font-semibold'
               : 'text-on-surface-variant hover:bg-surface-container-high/50'
           }`}
         >
@@ -596,7 +599,7 @@ export default function ReportsPage() {
                   <span className={`ml-2 px-2 py-0.5 rounded-full text-[10px] font-bold ${
                     agent.closing.status === 'closed'
                       ? 'bg-secondary-container text-on-secondary-container'
-                      : 'bg-amber-950 text-amber-400 border border-amber-500/20'
+                      : 'bg-warning-container text-on-warning-container border border-warning/25'
                   }`}>
                     KAS {agent.closing.status === 'closed' ? 'SUDAH DITUTUP' : 'OPEN'}
                   </span>
@@ -662,7 +665,7 @@ export default function ReportsPage() {
                               <span className="font-label-md text-label-md text-on-surface font-semibold">
                                 {formatRp(b.volume)}
                               </span>
-                              <span className="text-emerald-400 font-label-sm text-label-sm font-semibold text-[11px] font-mono">
+                              <span className="text-success font-label-sm text-label-sm font-semibold text-[11px] font-mono">
                                 +{formatRp(b.commission)}
                               </span>
                             </div>
@@ -676,10 +679,10 @@ export default function ReportsPage() {
 
               {/* Closing info */}
               {agent?.closing && agent.closing.status === 'closed' && (
-                <div className="bg-emerald-950/40 border border-emerald-500/20 rounded-xl p-4 flex items-center gap-3">
-                  <AlertCircle size={16} className="text-emerald-400 shrink-0" />
-                  <span className="font-body-md text-body-md text-on-surface">
-                    Kas agen sudah diverifikasi dan ditutup hari ini. Komisi agen yang dibukukan: <strong className="text-emerald-400 font-mono">{formatRp(agent.closing.total_commission)}</strong>
+                <div className="bg-success-container border border-success/25 rounded-xl p-4 flex items-center gap-3 text-on-success-container">
+                  <AlertCircle size={16} className="text-success shrink-0" />
+                  <span className="text-sm">
+                    Kas agen sudah diverifikasi dan ditutup hari ini. Komisi agen yang dibukukan: <strong className="font-mono">{formatRp(agent.closing.total_commission)}</strong>
                   </span>
                 </div>
               )}
@@ -697,7 +700,7 @@ export default function ReportsPage() {
                     {expiringProducts.map(p => (
                       <div key={p.id} className="flex items-center justify-between bg-surface-dim border border-outline-variant/20 rounded-lg px-3 py-2">
                         <div className="flex items-center gap-3">
-                          <ShieldAlert size={16} className={`shrink-0 ${p.days_until_expiry <= 0 ? 'text-error' : 'text-amber-400'}`} />
+                          <ShieldAlert size={16} className={`shrink-0 ${p.days_until_expiry <= 0 ? 'text-error' : 'text-warning'}`} />
                           <div>
                             <span className="font-semibold text-on-surface text-sm">{p.name}</span>
                             <span className="text-on-surface-variant text-xs ml-2">({Number(p.stock_qty)} {p.unit})</span>
@@ -705,8 +708,8 @@ export default function ReportsPage() {
                         </div>
                         <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
                           p.days_until_expiry <= 0
-                            ? 'bg-red-950/50 text-red-400 border border-red-500/20'
-                            : 'bg-amber-950/50 text-amber-400 border border-amber-500/20'
+                            ? 'bg-error-container text-on-error-container border border-error/25'
+                            : 'bg-warning-container text-on-warning-container border border-warning/25'
                         }`}>
                           {p.days_until_expiry <= 0 ? 'SUDAH EXPIRED' : `${p.days_until_expiry} hari lagi`}
                         </span>
@@ -747,7 +750,7 @@ export default function ReportsPage() {
                       <th className="p-3">Kategori</th>
                       <th className="p-3 text-center">Terjual</th>
                       <th className="p-3 text-right">Omzet Penjualan</th>
-                      <th className="p-3 text-right text-emerald-400">Total Profit (Margin)</th>
+                      <th className="p-3 text-right text-success">Total Profit (Margin)</th>
                       <th className="p-3 text-center">Margin %</th>
                     </tr>
                   </thead>
@@ -763,9 +766,9 @@ export default function ReportsPage() {
                           <td className="p-3 capitalize text-on-surface-variant/80">{p.category}</td>
                           <td className="p-3 text-center font-bold">{Number(p.total_qty)} {p.unit}</td>
                           <td className="p-3 text-right font-semibold font-mono">{formatRp(p.total_revenue)}</td>
-                          <td className="p-3 text-right font-bold text-emerald-400 font-mono">{formatRp(p.total_margin)}</td>
+                          <td className="p-3 text-right font-bold text-success font-mono">{formatRp(p.total_margin)}</td>
                           <td className="p-3 text-center">
-                            <span className="bg-emerald-950/40 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded text-[11px] font-bold font-mono">
+                            <span className="bg-success-container text-on-success-container border border-success/25 px-2 py-0.5 rounded text-[11px] font-bold font-mono">
                               {marginPct}%
                             </span>
                           </td>
@@ -806,7 +809,7 @@ export default function ReportsPage() {
                       <th className="p-3 text-right">Saldo Float Awal</th>
                       <th className="p-3 text-right">Saldo Float Akhir</th>
                       <th className="p-3 text-center">Total Tx</th>
-                      <th className="p-3 text-right text-emerald-400">Total Komisi</th>
+                      <th className="p-3 text-right text-success">Total Komisi</th>
                       <th className="p-3 text-right">Total Admin Fee</th>
                       <th className="p-3">Penanggung Jawab</th>
                     </tr>
@@ -820,7 +823,7 @@ export default function ReportsPage() {
                         <td className="p-3 text-right font-mono font-semibold">{formatRp(c.opening_float)}</td>
                         <td className="p-3 text-right font-mono font-semibold">{formatRp(c.closing_float)}</td>
                         <td className="p-3 text-center font-bold">{c.total_transactions}x</td>
-                        <td className="p-3 text-right font-bold text-emerald-400 font-mono">{formatRp(c.total_commission)}</td>
+                        <td className="p-3 text-right font-bold text-success font-mono">{formatRp(c.total_commission)}</td>
                         <td className="p-3 text-right font-mono font-semibold">{formatRp(c.total_admin_fee)}</td>
                         <td className="p-3 text-on-surface-variant">{c.closed_by_name || 'Operator'}</td>
                       </tr>
@@ -874,11 +877,11 @@ export default function ReportsPage() {
                   <div className="flex flex-col gap-2 font-label-md text-label-md">
                     <div className="flex justify-between items-center">
                       <span className="text-on-surface-variant">Gross Margin Ritel (Jual − Modal)</span>
-                      <span className="font-bold text-emerald-400 font-mono">+ {formatRp(netProfit.gross_margin)}</span>
+                      <span className="font-bold text-success font-mono">+ {formatRp(netProfit.gross_margin)}</span>
                     </div>
                     <div className="flex justify-between items-center">
                       <span className="text-on-surface-variant">Komisi Agen PPOB</span>
-                      <span className="font-bold text-emerald-400 font-mono">+ {formatRp(netProfit.agent_commission)}</span>
+                      <span className="font-bold text-success font-mono">+ {formatRp(netProfit.agent_commission)}</span>
                     </div>
                     <div className="h-px bg-outline-variant/30 my-1" />
                     <div className="flex justify-between items-center">
@@ -889,18 +892,18 @@ export default function ReportsPage() {
                     </div>
                     <div className="flex justify-between items-center">
                       <span className="text-on-surface-variant flex items-center gap-1.5">
-                        <Package size={14} className="text-amber-400" /> Biaya Setoran Konsinyasi
+                        <Package size={14} className="text-warning" /> Biaya Setoran Konsinyasi
                       </span>
-                      <span className="font-bold text-amber-400 font-mono">− {formatRp(netProfit.consignment_cost)}</span>
+                      <span className="font-bold text-warning font-mono">− {formatRp(netProfit.consignment_cost)}</span>
                     </div>
                     <div className="h-px bg-outline-variant/30 my-1" />
                     <div className={`flex justify-between items-center p-3 rounded-lg border ${
                       netProfit.net_profit >= 0 
-                        ? 'bg-emerald-950/30 border-emerald-500/20' 
-                        : 'bg-red-950/30 border-red-500/20'
+                        ? 'bg-success-container border-success/25 text-on-success-container' 
+                        : 'bg-error-container border-error/25 text-on-error-container'
                     }`}>
                       <span className="font-bold text-on-surface text-base">LABA BERSIH (NET PROFIT)</span>
-                      <span className={`font-black text-lg font-mono ${netProfit.net_profit >= 0 ? 'text-emerald-400' : 'text-error'}`}>
+                      <span className={`font-black text-lg font-mono ${netProfit.net_profit >= 0 ? 'text-success' : 'text-error'}`}>
                         {netProfit.net_profit >= 0 ? '+' : ''}{formatRp(netProfit.net_profit)}
                       </span>
                     </div>
@@ -918,9 +921,9 @@ export default function ReportsPage() {
                         <div key={i} className="flex items-center justify-between bg-surface-dim border border-outline-variant/20 rounded-lg px-3 py-2 text-sm">
                           <div className="flex items-center gap-2">
                             <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
-                              d.type === 'expired' ? 'bg-amber-950/40 text-amber-400 border border-amber-500/20'
-                              : d.type === 'stolen' ? 'bg-red-950/40 text-red-400 border border-red-500/20'
-                              : 'bg-orange-950/40 text-orange-400 border border-orange-500/20'
+                              d.type === 'expired' ? 'bg-warning-container text-on-warning-container border border-warning/25'
+                              : d.type === 'stolen' ? 'bg-error-container text-on-error-container border border-error/25'
+                              : 'bg-warning-container text-on-warning-container border border-warning/25'
                             }`}>{d.type}</span>
                             <span className="text-on-surface font-medium">{d.product_name}</span>
                             <span className="text-on-surface-variant text-xs">({d.qty} unit)</span>

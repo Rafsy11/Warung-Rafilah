@@ -463,7 +463,7 @@ export default function ProductManagementTab({
                         const isUp = diff > 0;
                         return (
                           <span className={`text-[9px] px-1 py-0.5 rounded leading-none font-bold border ${
-                            isUp ? 'bg-red-950/40 text-red-400 border-red-500/20' : 'bg-emerald-950/40 text-emerald-400 border-emerald-500/20'
+                            isUp ? 'bg-error-container text-on-error-container border-error/25' : 'bg-success-container text-on-success-container border-success/25'
                           }`}>
                             {isUp ? '↑' : '↓'}{pct}%
                           </span>
@@ -520,16 +520,16 @@ export default function ProductManagementTab({
                       <div className="flex flex-col gap-0.5 text-left">
                         <span>{prod.name}</span>
                         {prod.is_consignment && (
-                          <span className="text-[10px] bg-amber-950/40 text-amber-400 border border-amber-500/20 px-1.5 py-0.5 rounded w-fit leading-none font-bold uppercase tracking-wide">
+                          <span className="text-[10px] bg-warning-container text-on-warning-container border border-warning/25 px-1.5 py-0.5 rounded w-fit leading-none font-bold uppercase tracking-wide">
                             Titipan: {prod.consignment_supplier_name}
                           </span>
                         )}
                         {prod.nearest_expiry_date && (
                           <span className={`text-[10px] px-1.5 py-0.5 rounded w-fit leading-none font-bold uppercase tracking-wide border mt-0.5 ${
                             new Date(prod.nearest_expiry_date) <= nowDate
-                              ? 'bg-red-950/40 text-red-400 border-red-500/20'
+                              ? 'bg-error-container text-on-error-container border-error/25'
                               : new Date(prod.nearest_expiry_date) <= sevenDaysLater
-                              ? 'bg-amber-950/40 text-amber-400 border-amber-500/20'
+                              ? 'bg-warning-container text-on-warning-container border-warning/25'
                               : 'bg-surface-container-highest text-on-surface-variant/70 border-outline-variant/30'
                           }`}>
                             Exp: {new Date(prod.nearest_expiry_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
@@ -563,8 +563,8 @@ export default function ProductManagementTab({
                             <span
                               className={`text-[9px] mt-1 px-1.5 py-0.5 rounded leading-none font-bold border ${
                                 isUp
-                                  ? 'bg-red-950/40 text-red-400 border-red-500/20'
-                                  : 'bg-emerald-950/40 text-emerald-400 border-emerald-500/20'
+                                  ? 'bg-error-container text-on-error-container border-error/25'
+                                  : 'bg-success-container text-on-success-container border-success/25'
                               }`}
                               title={`Rp ${Number(lpc.old_sell_price).toLocaleString('id-ID')} → Rp ${Number(lpc.new_sell_price).toLocaleString('id-ID')} (${lpc.source})`}
                             >
@@ -575,7 +575,7 @@ export default function ProductManagementTab({
                         {prod.pricing_tiers && prod.pricing_tiers.length > 0 && (
                           <div className="flex flex-col items-end gap-0.5 mt-1 max-w-[150px]">
                             {prod.pricing_tiers.map((t) => (
-                              <span key={t.id} className="text-[9px] bg-emerald-950/40 text-emerald-400 border border-emerald-500/20 px-1 py-0.5 rounded leading-none shrink-0" title={`${t.name} (Min Qty: ${Number(t.min_qty)})`}>
+                              <span key={t.id} className="text-[9px] bg-success-container text-on-success-container border border-success/25 px-1 py-0.5 rounded leading-none shrink-0" title={`${t.name} (Min Qty: ${Number(t.min_qty)})`}>
                                 {t.name}: Rp {Number(t.tier_price).toLocaleString('id-ID')} (≥{Number(t.min_qty)})
                               </span>
                             ))}
@@ -616,7 +616,7 @@ export default function ProductManagementTab({
                       <div className="flex items-center justify-center gap-1">
                         <button
                           onClick={() => handleOpenTiersModal(prod)}
-                          className="p-1.5 hover:bg-emerald-950 hover:text-emerald-400 rounded text-on-surface-variant transition-colors cursor-pointer"
+                          className="p-1.5 hover:bg-success-container hover:text-on-success-container rounded text-on-surface-variant transition-colors cursor-pointer"
                           title="Kelola Harga Grosir"
                         >
                           <Tag size={14} />

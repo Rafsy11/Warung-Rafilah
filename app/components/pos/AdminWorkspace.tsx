@@ -1194,7 +1194,7 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
                     onClick={() => setAdjustType('restock')}
                     className={`border rounded-lg py-2 font-label-md text-label-md font-bold transition-all cursor-pointer ${
                       adjustType === 'restock'
-                        ? 'bg-emerald-950/40 border-emerald-500 text-emerald-400 shadow-sm'
+                        ? 'bg-success-container border-success text-on-success-container'
                         : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-high'
                     }`}
                   >
@@ -1227,7 +1227,7 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
                     onClick={() => setAdjustType('expired')}
                     className={`border rounded-lg py-2 font-label-md text-label-md font-bold transition-all cursor-pointer ${
                       adjustType === 'expired'
-                        ? 'bg-amber-950/40 border-amber-500 text-amber-400 shadow-sm'
+                        ? 'bg-warning-container border-warning text-on-warning-container'
                         : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-high'
                     }`}
                   >
@@ -1238,7 +1238,7 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
                     onClick={() => setAdjustType('stolen')}
                     className={`border rounded-lg py-2 font-label-md text-label-md font-bold transition-all cursor-pointer ${
                       adjustType === 'stolen'
-                        ? 'bg-fuchsia-950/40 border-fuchsia-500 text-fuchsia-400 shadow-sm'
+                        ? 'bg-error-container border-error text-on-error-container'
                         : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-high'
                     }`}
                   >
@@ -1460,7 +1460,7 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
                               setPayDebtError('');
                               setShowPayDebtForm(true);
                             }}
-                            className="bg-emerald-950/40 hover:bg-emerald-900/40 text-emerald-400 font-label-md text-label-md font-bold rounded-lg py-2 transition-all border border-emerald-500/20 cursor-pointer text-center w-full"
+                            className="bg-primary hover:bg-primary-hover text-on-primary text-xs font-bold rounded-lg py-2 transition-colors cursor-pointer text-center w-full"
                           >
                             BAYAR HUTANG (BON)
                           </button>
@@ -1559,7 +1559,7 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
                               <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
                                 l.entry_type === 'debt_added' 
                                   ? 'bg-error-container/20 text-error' 
-                                  : 'bg-emerald-950/40 text-emerald-400'
+                                  : 'bg-success-container text-on-success-container'
                               }`}>
                                 {l.entry_type === 'debt_added' ? 'Hutang Baru' : 'Bayar Hutang'}
                               </span>
@@ -1821,8 +1821,8 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
                   total_loss: 0
                 };
                 const label = type === 'damaged' ? 'Barang Rusak' : type === 'expired' ? 'Kedaluwarsa' : 'Hilang / Dicuri';
-                const colorClass = type === 'damaged' ? 'text-error' : type === 'expired' ? 'text-amber-400' : 'text-fuchsia-400';
-                const bgClass = type === 'damaged' ? 'bg-error-container/10 border-error/20' : type === 'expired' ? 'bg-amber-950/20 border-amber-500/20' : 'bg-fuchsia-950/20 border-fuchsia-500/20';
+                const colorClass = type === 'damaged' ? 'text-error' : type === 'expired' ? 'text-warning' : 'text-error';
+                const bgClass = type === 'damaged' ? 'bg-error-container border-error/25' : type === 'expired' ? 'bg-warning-container border-warning/25' : 'bg-error-container border-error/25';
                 
                 return (
                   <div key={type} className={`border rounded-xl p-3 flex flex-col gap-1 shadow-inner ${bgClass}`}>
@@ -1874,13 +1874,13 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
                             m.movement_type === 'sale'
                               ? 'bg-primary-container/20 text-primary border border-primary/25'
                               : m.movement_type === 'restock'
-                              ? 'bg-emerald-950/40 text-emerald-400 border border-emerald-500/20'
+                              ? 'bg-success-container text-on-success-container border border-success/25'
                               : m.movement_type === 'damaged'
                               ? 'bg-error-container/20 text-error border border-error/20'
                               : m.movement_type === 'expired'
-                              ? 'bg-amber-950/40 text-amber-400 border border-amber-500/20'
+                              ? 'bg-warning-container text-on-warning-container border border-warning/25'
                               : m.movement_type === 'stolen'
-                              ? 'bg-fuchsia-950/40 text-fuchsia-400 border border-fuchsia-500/20'
+                              ? 'bg-error-container text-on-error-container border border-error/25'
                               : 'bg-surface-container-highest text-on-surface-variant border border-outline-variant'
                           }`}>
                             {m.movement_type === 'sale' ? 'Sale' : 
@@ -2075,8 +2075,8 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
                           <td className="p-3">
                             <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
                               e.entry_type === 'deposit_in' || e.entry_type === 'commission_earned'
-                                ? 'bg-emerald-950/40 text-emerald-400 border border-emerald-500/20'
-                                : 'bg-amber-950/40 text-amber-400 border border-amber-500/20'
+                                ? 'bg-success-container text-on-success-container border border-success/25'
+                                : 'bg-warning-container text-on-warning-container border border-warning/25'
                             }`}>
                               {e.entry_type === 'deposit_in'
                                 ? 'Deposit In'
@@ -2153,7 +2153,7 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
                         type="button"
                         onClick={() => handleSettleConsignment(s.supplier_name)}
                         disabled={saving || Number(s.total_unpaid_owed) <= 0}
-                        className="bg-emerald-950/50 hover:bg-emerald-950 text-emerald-400 border border-emerald-500/20 disabled:opacity-40 font-label-md text-label-md font-bold py-2 px-3 rounded-lg text-center transition-colors cursor-pointer w-full"
+                        className="bg-primary hover:bg-primary-hover text-on-primary disabled:opacity-40 text-xs font-bold py-2 px-3 rounded-lg text-center transition-colors cursor-pointer w-full"
                       >
                         LUNASI SETORAN
                       </button>
@@ -2224,8 +2224,8 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
                           <td className="p-3 text-center">
                             <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
                               log.status === 'paid'
-                                ? 'bg-emerald-950/40 text-emerald-400 border border-emerald-500/20'
-                                : 'bg-red-950/40 text-red-400 border border-red-500/20'
+                                ? 'bg-success-container text-on-success-container border border-success/25'
+                                : 'bg-error-container text-on-error-container border border-error/25'
                             }`}>
                               {log.status === 'paid' ? 'Lunas' : 'Belum Setor'}
                             </span>
