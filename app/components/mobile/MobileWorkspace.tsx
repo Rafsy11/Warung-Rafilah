@@ -34,7 +34,7 @@ export default function MobileWorkspace() {
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [scanner, setScanner] = useState(false);
   const [barcode, setBarcode] = useState('');
-  const [dark, setDark] = useState(false);
+  const [dark, setDark] = useState(true);
   const [logoutBusy, setLogoutBusy] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const request = useRef<AbortController | null>(null);
@@ -77,13 +77,30 @@ export default function MobileWorkspace() {
   }, [handleError]);
 
   useEffect(() => {
-    const initialTab = new URLSearchParams(window.location.search).get('tab');
-    if (tabs.some(t => t.id === initialTab)) setTab(initialTab as Tab);
-    setDark(document.documentElement.classList.contains('dark'));
-    void refresh();
+    const timer = setTimeout(() => {
+      const initialTab = new URLSearchParams(window.location.search).get('tab');
+      if (tabs.some(t => t.id === initialTab)) setTab(initialTab as Tab);
+      setDark(document.documentElement.classList.contains('dark'));
+      void refresh();
+    }, 0);
     const online = () => void refresh();
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'theme') {
+        const nextDark = e.newValue !== 'light';
+        document.documentElement.classList.toggle('dark', nextDark);
+        document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', nextDark ? 'dark' : 'light');
+        setDark(nextDark);
+      }
+    };
     window.addEventListener('online', online);
-    return () => { request.current?.abort(); request.current = null; window.removeEventListener('online', online); };
+    window.addEventListener('storage', onStorage);
+    return () => {
+      clearTimeout(timer);
+      request.current?.abort();
+      request.current = null;
+      window.removeEventListener('online', online);
+      window.removeEventListener('storage', onStorage);
+    };
   }, [refresh]);
 
   function changeTab(next: Tab) {
@@ -114,7 +131,7 @@ export default function MobileWorkspace() {
           <span className="mobile-brand-sub">Warung Rafilah</span>
         </Link>
         <div className="mobile-header-actions">
-          <button aria-label={dark ? 'Gunakan tema terang' : 'Gunakan tema gelap'} onClick={() => { document.documentElement.classList.toggle('dark', !dark); try { localStorage.setItem('theme', dark ? 'light' : 'dark'); } catch {} setDark(!dark); }}>{dark ? <Sun size={20} /> : <Moon size={20} />}</button>
+          <button aria-label={dark ? 'Gunakan tema terang' : 'Gunakan tema gelap'} onClick={() => { const next = !dark; document.documentElement.classList.toggle('dark', next); document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', next ? 'dark' : 'light'); try { localStorage.setItem('theme', next ? 'dark' : 'light'); } catch {} setDark(next); }}>{dark ? <Sun size={20} /> : <Moon size={20} />}</button>
           <button aria-label="Perbarui data" disabled={loading} onClick={() => void refresh()}><RefreshCw size={20} className={loading ? 'animate-spin' : ''} /></button>
         </div>
       </header>

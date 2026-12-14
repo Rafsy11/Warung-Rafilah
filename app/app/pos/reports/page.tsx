@@ -377,7 +377,7 @@ export default function ReportsPage() {
     <div className="bg-background text-on-background min-h-[100dvh] w-full flex flex-col font-body-md select-none">
 
       {/* Header */}
-      <header className="bg-surface-container flex items-center gap-4 px-6 h-14 border-b border-outline-variant shrink-0 z-50 shadow-sm">
+      <header className="bg-surface-container flex flex-wrap items-center gap-2.5 sm:gap-4 px-3 sm:px-6 py-2.5 min-h-14 border-b border-outline-variant shrink-0 z-50">
         <button
           onClick={() => router.push('/')}
           className="p-2 hover:bg-surface-container-highest rounded-lg text-on-surface-variant hover:text-primary transition-colors cursor-pointer"
@@ -391,7 +391,7 @@ export default function ReportsPage() {
           <BarChart3 size={18} className="text-primary" />
           <h1 className="font-heading text-base sm:text-lg font-bold text-on-surface">Laporan Detail · Warung Rafilah</h1>
         </div>
-        <div className="ml-auto flex items-center gap-3">
+        <div className="ml-auto flex flex-wrap items-center gap-2 sm:gap-3">
           <input
             type="date"
             value={date}
@@ -418,10 +418,10 @@ export default function ReportsPage() {
       </header>
 
       {/* Tab Switcher */}
-      <div className="bg-surface-container-lowest border-b border-outline-variant/50 px-6 py-2 shrink-0 flex gap-2">
+      <div className="bg-surface-container-lowest border-b border-outline-variant px-3 sm:px-6 py-2 shrink-0 flex gap-2 overflow-x-auto no-scrollbar">
         <button
           onClick={() => setActiveTab('financial')}
-          className={`font-label-md text-label-md px-4 py-2 rounded-lg transition-all cursor-pointer ${
+          className={`font-label-md text-label-md px-3.5 py-2 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
             activeTab === 'financial'
               ? 'bg-primary text-on-primary font-semibold'
               : 'text-on-surface-variant hover:bg-surface-container-high/50'
@@ -431,7 +431,7 @@ export default function ReportsPage() {
         </button>
         <button
           onClick={() => setActiveTab('profit')}
-          className={`font-label-md text-label-md px-4 py-2 rounded-lg transition-all cursor-pointer ${
+          className={`font-label-md text-label-md px-3.5 py-2 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
             activeTab === 'profit'
               ? 'bg-primary text-on-primary font-semibold'
               : 'text-on-surface-variant hover:bg-surface-container-high/50'
@@ -441,7 +441,7 @@ export default function ReportsPage() {
         </button>
         <button
           onClick={() => setActiveTab('closings')}
-          className={`font-label-md text-label-md px-4 py-2 rounded-lg transition-all cursor-pointer ${
+          className={`font-label-md text-label-md px-3.5 py-2 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
             activeTab === 'closings'
               ? 'bg-primary text-on-primary font-semibold'
               : 'text-on-surface-variant hover:bg-surface-container-high/50'
@@ -451,7 +451,7 @@ export default function ReportsPage() {
         </button>
         <button
           onClick={() => setActiveTab('net-profit')}
-          className={`font-label-md text-label-md px-4 py-2 rounded-lg transition-all cursor-pointer ${
+          className={`font-label-md text-label-md px-3.5 py-2 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
             activeTab === 'net-profit'
               ? 'bg-primary text-on-primary font-semibold'
               : 'text-on-surface-variant hover:bg-surface-container-high/50'
@@ -461,7 +461,7 @@ export default function ReportsPage() {
         </button>
       </div>
 
-      <main className="flex-1 p-6 overflow-y-auto flex flex-col gap-6 max-w-5xl mx-auto w-full">
+      <main className="flex-1 p-3.5 sm:p-6 overflow-y-auto flex flex-col gap-5 sm:gap-6 max-w-5xl mx-auto w-full">
         {activeTab === 'financial' && (
           <>
             {/* ── WARUNG SECTION ────────────────────────────────────────────── */}
@@ -481,9 +481,8 @@ export default function ReportsPage() {
                   <span className="font-body-md text-body-md">Tidak ada transaksi warung pada tanggal ini.</span>
                 </div>
               ) : (
-                <div className="grid grid-cols-3 gap-3">
-                  <div className="col-span-3 flex flex-col gap-3">
-                    <div className="grid grid-cols-3 gap-3">
+                <div className="flex flex-col gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <StatCard
                         label="Total Transaksi"
                         value={String(warung.transaction_count)}
@@ -508,7 +507,7 @@ export default function ReportsPage() {
                         accent="tertiary"
                       />
                     </div>
-                    <div className="grid grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <StatCard
                         label="Pendapatan Tunai (Cash)"
                         value={formatRp(warung.cash_revenue || 0)}
@@ -528,7 +527,6 @@ export default function ReportsPage() {
                         accent="primary"
                       />
                     </div>
-                  </div>
                 </div>
               )}
 
@@ -617,7 +615,7 @@ export default function ReportsPage() {
                 </div>
               ) : (
                 <>
-                  <div className="grid grid-cols-4 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <StatCard
                       label="Total Transaksi"
                       value={String(agent.transaction_count)}
@@ -732,7 +730,7 @@ export default function ReportsPage() {
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto border border-outline-variant/30 rounded-lg bg-surface-dim">
+            <div tabIndex={0} role="region" aria-label="Tabel rincian laporan" className="flex-1 responsive-table-region border border-outline-variant rounded-lg bg-surface-dim">
               {loadingPerformance ? (
                 <div className="flex items-center justify-center h-48 text-on-surface-variant">
                   <Loader2 size={24} className="animate-spin mr-2" /> Memuat analisis produk...
@@ -792,7 +790,7 @@ export default function ReportsPage() {
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto border border-outline-variant/30 rounded-lg bg-surface-dim">
+            <div tabIndex={0} role="region" aria-label="Tabel rincian laporan" className="flex-1 responsive-table-region border border-outline-variant rounded-lg bg-surface-dim">
               {loadingClosings ? (
                 <div className="flex items-center justify-center h-48 text-on-surface-variant">
                   <Loader2 size={24} className="animate-spin mr-2" /> Memuat histori tutup kas...
@@ -854,7 +852,7 @@ export default function ReportsPage() {
             ) : (
               <>
                 {/* Summary Cards */}
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <StatCard
                     label="Gross Revenue (Omzet Ritel)"
                     value={formatRp(netProfit.gross_revenue)}

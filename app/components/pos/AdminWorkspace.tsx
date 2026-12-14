@@ -953,10 +953,10 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
   };
 
   return (
-    <section id="admin-workspace-section" aria-label="Operasional & Manajemen Toko Admin" className="flex-1 flex flex-col sm:flex-row gap-3.5 overflow-y-auto sm:overflow-hidden h-full w-full">
+    <section id="admin-workspace-section" aria-label="Operasional & Manajemen Toko Admin" className="flex-1 flex flex-col lg:flex-row gap-3.5 overflow-y-auto lg:overflow-hidden h-full w-full min-w-0">
       {/* Side Navbar / Tab Switcher */}
-      <nav id="admin-sidebar-nav" aria-label="Navigasi Menu Admin" className="w-full sm:w-52 md:w-56 lg:w-60 bg-surface-container border border-outline-variant/30 rounded-xl p-1.5 sm:p-2 gap-1 flex flex-row sm:flex-col shrink-0 overflow-x-auto sm:overflow-y-auto no-scrollbar sm:h-full">
-        <span className="hidden sm:block font-medium text-xs text-on-surface-variant px-3 pt-2.5 pb-1 select-none shrink-0">Operasional Toko</span>
+      <nav id="admin-sidebar-nav" aria-label="Navigasi Menu Admin" className="w-full lg:w-56 xl:w-60 bg-surface-container-lowest border border-outline-variant rounded-xl p-1.5 lg:p-2 gap-1 flex flex-row lg:flex-col shrink-0 overflow-x-auto lg:overflow-y-auto no-scrollbar lg:h-full">
+        <span className="hidden lg:block font-medium text-xs text-on-surface-variant px-3 pt-2.5 pb-1 select-none shrink-0">Operasional Toko</span>
 
         
         <button
@@ -1008,7 +1008,7 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
           Daftar Kulakan
         </button>
 
-        <span className="hidden md:block font-medium text-xs text-on-surface-variant px-3 pt-3.5 pb-1 select-none shrink-0">Kas & Keuangan</span>
+        <span className="hidden lg:block font-medium text-xs text-on-surface-variant px-3 pt-3.5 pb-1 select-none shrink-0">Kas & Keuangan</span>
 
         <button
           aria-current={activeTab === 'accounting' ? 'page' : undefined}
@@ -1059,7 +1059,7 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
           Kelola Pelanggan
         </button>
 
-        <span className="hidden md:block font-medium text-xs text-on-surface-variant px-3 pt-3.5 pb-1 select-none shrink-0">Inventori & Logistik</span>
+        <span className="hidden lg:block font-medium text-xs text-on-surface-variant px-3 pt-3.5 pb-1 select-none shrink-0">Inventori & Logistik</span>
 
         <button
           aria-current={activeTab === 'adjust' ? 'page' : undefined}
@@ -1101,7 +1101,7 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
 
 
       {/* Tab Contents */}
-      <main id="admin-main-content-area" className="flex-1 flex gap-3.5 overflow-hidden h-full">
+      <main id="admin-main-content-area" className="flex-1 min-w-0 flex flex-col lg:flex-row gap-3.5 overflow-y-auto lg:overflow-hidden h-full">
         {activeTab === 'products' && (
           <ProductManagementTab
             products={products}
@@ -1319,10 +1319,10 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
 
         {/* Tab Kelola Pelanggan */}
         {activeTab === 'customers' && (
-          <div className="flex-1 flex gap-3.5 overflow-hidden h-full">
+          <div className="flex-1 min-w-0 flex flex-col lg:flex-row gap-3.5 overflow-y-auto lg:overflow-hidden h-full">
             {/* LEFT: Customer List & Create Form */}
-            <div className="flex-1 flex flex-col bg-surface-container rounded-xl border border-outline-variant p-4 overflow-hidden">
-              <div className="flex justify-between items-center mb-4 shrink-0">
+            <div className="flex-1 min-w-0 flex flex-col bg-surface-container-lowest rounded-xl border border-outline-variant p-3.5 sm:p-4 overflow-hidden">
+              <div className="flex flex-wrap justify-between items-center gap-2 mb-4 shrink-0">
                 <div className="flex items-center gap-2">
                   <Users size={20} className="text-secondary" />
                   <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">
@@ -1351,7 +1351,7 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
               </div>
 
               {/* Customer Table */}
-              <div className="flex-1 overflow-y-auto border border-outline-variant/30 rounded-lg bg-surface-dim">
+              <div tabIndex={0} role="region" aria-label="Tabel daftar pelanggan dan bon" className="flex-1 responsive-table-region border border-outline-variant rounded-lg bg-surface-dim">
                 {loadingCustomers ? (
                   <div className="flex items-center justify-center h-48 text-on-surface-variant">
                     <Loader2 size={24} className="animate-spin mr-2" /> Memuat data pelanggan...
@@ -1916,9 +1916,9 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
         )}
 
         {activeTab === 'float' && (
-          <div className="flex-1 flex gap-3.5 overflow-hidden h-full">
+          <div className="flex-1 min-w-0 flex flex-col lg:flex-row gap-3.5 overflow-y-auto lg:overflow-hidden h-full">
             {/* LEFT: Float adjustment form */}
-            <div className="w-96 shrink-0 flex flex-col bg-surface-container rounded-xl border border-outline-variant p-4 overflow-y-auto">
+            <div className="w-full lg:w-96 shrink-0 flex flex-col bg-surface-container-lowest rounded-xl border border-outline-variant p-4 overflow-y-auto">
               <div className="flex items-center gap-2 mb-4 shrink-0">
                 <Wallet size={20} className="text-secondary" />
                 <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">
@@ -2045,7 +2045,7 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto border border-outline-variant/30 rounded-lg bg-surface-dim">
+              <div tabIndex={0} role="region" aria-label="Tabel daftar pelanggan dan bon" className="flex-1 responsive-table-region border border-outline-variant rounded-lg bg-surface-dim">
                 {loadingLedger ? (
                   <div className="flex items-center justify-center h-48 text-on-surface-variant">
                     <Loader2 size={24} className="animate-spin mr-2" /> Memuat riwayat mutasi...
@@ -2111,9 +2111,9 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
         )}
 
         {activeTab === 'consignment' && (
-          <div className="flex-1 flex gap-3.5 overflow-hidden h-full w-full">
+          <div className="flex-1 min-w-0 flex flex-col lg:flex-row gap-3.5 overflow-y-auto lg:overflow-hidden h-full w-full">
             {/* LEFT: Summary of debts by supplier */}
-            <div className="w-[380px] bg-surface-container rounded-xl border border-outline-variant p-4 flex flex-col shrink-0 overflow-y-auto">
+            <div className="w-full lg:w-[360px] bg-surface-container-lowest rounded-xl border border-outline-variant p-4 flex flex-col shrink-0 overflow-y-auto">
               <div className="flex items-center gap-2 mb-4 border-b border-outline-variant/30 pb-3 shrink-0">
                 <Truck size={18} className="text-secondary" />
                 <h3 className="font-headline-sm text-headline-sm font-bold text-on-surface">
@@ -2181,7 +2181,7 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto border border-outline-variant/30 rounded-lg bg-surface-dim">
+              <div tabIndex={0} role="region" aria-label="Tabel daftar pelanggan dan bon" className="flex-1 responsive-table-region border border-outline-variant rounded-lg bg-surface-dim">
                 {loadingConsignment ? (
                   <div className="flex items-center justify-center h-48 text-on-surface-variant">
                     <Loader2 size={24} className="animate-spin mr-2" /> Memuat mutasi konsinyasi...
@@ -2241,7 +2241,7 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
         )}
 
         {activeTab === 'procurement' && (
-          <div className="flex-1 flex gap-3.5 overflow-hidden h-full w-full">
+          <div className="flex-1 min-w-0 flex flex-col lg:flex-row gap-3.5 overflow-y-auto lg:overflow-hidden h-full w-full">
             {/* Main table showing procurement items */}
             <div className="flex-1 flex flex-col bg-surface-container rounded-xl border border-outline-variant p-5 overflow-hidden">
               <div className="flex justify-between items-center mb-4 shrink-0">
@@ -2282,7 +2282,7 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
                 </span>
               </div>
 
-              <div className="flex-1 overflow-y-auto border border-outline-variant/30 rounded-lg bg-surface-dim">
+              <div tabIndex={0} role="region" aria-label="Tabel daftar pelanggan dan bon" className="flex-1 responsive-table-region border border-outline-variant rounded-lg bg-surface-dim">
                 {loadingProcurement ? (
                   <div className="flex items-center justify-center py-16 text-on-surface-variant">
                     <Loader2 size={24} className="animate-spin mr-2" /> Menghitung kebutuhan belanja...
@@ -2340,10 +2340,10 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
 
         {/* ── Tab Manajemen Diskon ───────────────────────────────────────────── */}
         {activeTab === 'discounts' && (
-          <div className="flex-1 flex gap-3.5 overflow-hidden h-full">
+          <div className="flex-1 min-w-0 flex flex-col lg:flex-row gap-3.5 overflow-y-auto lg:overflow-hidden h-full">
             {/* LEFT: Discount List */}
-            <div className="flex-1 flex flex-col bg-surface-container rounded-xl border border-outline-variant p-5 overflow-hidden">
-              <div className="flex justify-between items-center mb-4 shrink-0">
+            <div className="flex-1 min-w-0 flex flex-col bg-surface-container-lowest rounded-xl border border-outline-variant p-4 sm:p-5 overflow-hidden">
+              <div className="flex flex-wrap justify-between items-center gap-2 mb-4 shrink-0">
                 <div className="flex items-center gap-2">
                   <Percent size={20} className="text-secondary" />
                   <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">Manajemen Diskon</h2>
@@ -2372,7 +2372,7 @@ export default function AdminWorkspace({ onToast, scannedBarcode }: AdminWorkspa
                 <p className="mt-1"><span className="font-bold text-secondary">Diskon Per-Produk</span> — hanya berlaku untuk produk tertentu. Kasir bisa memilih diskon saat proses checkout.</p>
               </div>
 
-              <div className="flex-1 overflow-y-auto border border-outline-variant/30 rounded-lg bg-surface-dim">
+              <div tabIndex={0} role="region" aria-label="Tabel daftar pelanggan dan bon" className="flex-1 responsive-table-region border border-outline-variant rounded-lg bg-surface-dim">
                 {loadingDiscounts ? (
                   <div className="flex items-center justify-center py-16 text-on-surface-variant">
                     <Loader2 size={24} className="animate-spin mr-2" /> Memuat diskon...

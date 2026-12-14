@@ -338,9 +338,9 @@ export default function ProductConversionTab({
   };
 
   return (
-    <section id="product-conversion-tab-container" className="flex-1 flex gap-3.5 overflow-hidden h-full w-full">
+    <section id="product-conversion-tab-container" className="flex-1 min-w-0 flex flex-col xl:flex-row gap-3.5 overflow-y-auto xl:overflow-hidden h-full w-full">
       {/* LEFT: Manual Conversion */}
-      <div className="w-[450px] bg-surface-container rounded-xl border border-outline-variant p-5 flex flex-col shrink-0 overflow-y-auto">
+      <div className="w-full xl:w-[400px] bg-surface-container-lowest rounded-xl border border-outline-variant p-4 sm:p-5 flex flex-col shrink-0 overflow-y-auto">
         <div className="flex items-center gap-2 mb-4 shrink-0 border-b border-outline-variant/30 pb-3">
           <RefreshCw size={18} className="text-secondary" />
           <h3 className="font-headline-sm text-headline-sm text-on-surface font-bold">
@@ -462,7 +462,7 @@ export default function ProductConversionTab({
           </div>
 
           {/* Conversion Values */}
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div className="flex flex-col gap-1.5">
               <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider font-semibold">Jumlah Bungkus *</label>
               <input
@@ -546,7 +546,7 @@ export default function ProductConversionTab({
         <form onSubmit={handleSubmitConversionMap} className="bg-surface-dim border border-outline-variant/50 rounded-xl p-4 mb-4 flex flex-col gap-3 shrink-0">
           <span className="font-bold text-xs text-secondary uppercase tracking-wider">Hubungkan Produk & Auto-Split</span>
           
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {/* Source Product */}
             <div className="flex flex-col gap-1.5 relative text-left">
               <label className="text-[10px] text-on-surface-variant uppercase tracking-wider font-semibold">Produk Kemasan Besar *</label>
@@ -628,8 +628,8 @@ export default function ProductConversionTab({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3 items-end">
-            <div className="flex flex-col gap-1.5 col-span-2 text-left">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+            <div className="flex flex-col gap-1.5 sm:col-span-2 text-left">
               <label className="text-[10px] text-on-surface-variant uppercase tracking-wider font-semibold">Rasio Konversi (1 Bungkus = N Batang) *</label>
               <input
                 type="number"
@@ -658,7 +658,7 @@ export default function ProductConversionTab({
         </form>
 
         {/* Maps List Table */}
-        <div className="flex-1 overflow-y-auto border border-outline-variant/30 rounded-lg bg-surface-dim">
+        <div tabIndex={0} role="region" aria-label="Daftar pemetaan konversi produk" className="flex-1 responsive-table-region border border-outline-variant rounded-lg bg-surface-dim">
           {loadingConversionMaps ? (
             <div className="flex items-center justify-center py-12 text-on-surface-variant text-xs">
               <Loader2 size={16} className="animate-spin mr-1.5" /> Loading...

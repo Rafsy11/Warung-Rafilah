@@ -380,7 +380,7 @@ export default function PaymentPanel({
           </div>
 
           {/* Quick discount preset buttons */}
-          <div className="grid grid-cols-5 gap-1">
+          <div className="grid grid-cols-3 sm:grid-cols-5 gap-1">
             <button
               type="button"
               onClick={() => handleApplyPresetNominal(2000)}
@@ -533,7 +533,7 @@ export default function PaymentPanel({
             </div>
 
             {/* Quick QRIS Presets */}
-            <div className="grid grid-cols-4 gap-1">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1">
               <button
                 type="button"
                 onClick={() => setQrisReceived(grandTotal)}
@@ -615,7 +615,7 @@ export default function PaymentPanel({
             </div>
 
             {/* Quick cash presets */}
-            <div className="grid grid-cols-3 gap-1">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1">
               {presets.map(amount => (
                 <button
                   key={amount}

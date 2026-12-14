@@ -365,7 +365,7 @@ export default function AgentWorkspace({ onToast }: AgentWorkspaceProps) {
   }, [canSubmit, selectedProd, phone, amount, adminFee, commission, onToast, fetchRecent]);
 
   return (
-    <section id="agent-workspace-section" aria-label="Layanan Digital Agen" className="flex-1 flex flex-col md:flex-row gap-3.5 overflow-y-auto md:overflow-hidden w-full h-full pb-16 sm:pb-0">
+    <section id="agent-workspace-section" aria-label="Layanan Digital Agen" className="flex-1 min-w-0 flex flex-col lg:flex-row gap-3.5 overflow-y-auto lg:overflow-hidden w-full h-full pb-16 sm:pb-0">
 
       {/* ── Closing Modal ─────────────────────────────────────────────────── */}
 
@@ -402,7 +402,7 @@ export default function AgentWorkspace({ onToast }: AgentWorkspaceProps) {
                 </div>
                 <div className="border-t border-outline-variant/40 pt-2 flex justify-between font-label-md text-label-md">
                   <span className="text-on-surface-variant">Total Komisi Kamu</span>
-                  <output className="text-emerald-400 font-bold">+ Rp {Number(dailySummary.total_commission).toLocaleString('id-ID')}</output>
+                  <output className="text-success font-bold">+ Rp {Number(dailySummary.total_commission).toLocaleString('id-ID')}</output>
                 </div>
               </article>
             ) : null}
@@ -484,7 +484,7 @@ export default function AgentWorkspace({ onToast }: AgentWorkspaceProps) {
                   — Pilih produk
                 </span>
               </header>
-              <section id="agent-products-grid" aria-label="Daftar Produk Digital" className="grid grid-cols-3 gap-2">
+              <section id="agent-products-grid" aria-label="Daftar Produk Digital" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
                 {selectedCat.products.map(prod => (
                   <ProductTile
                     key={prod.id}
@@ -597,7 +597,7 @@ export default function AgentWorkspace({ onToast }: AgentWorkspaceProps) {
       </main>
 
       {/* ── RIGHT: Recent transactions Sidebar ─────────────────────────────── */}
-      <aside id="agent-right-sidebar" className="w-full md:w-72 shrink-0 flex flex-col gap-3.5">
+      <aside id="agent-right-sidebar" className="w-full lg:w-72 xl:w-80 shrink-0 flex flex-col gap-3.5">
 
 
         {/* Tutup Kas button */}

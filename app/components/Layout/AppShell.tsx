@@ -43,7 +43,7 @@ export default function AppShell({
   onCancel,
 }: AppShellProps) {
   const [time, setTime] = useState<string>('');
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const [theme, setTheme] = useState<'light' | 'dark'>('dark');
   const [showUserDropdown, setShowUserDropdown] = useState(false);
   const [isOnline, setIsOnline] = useState<boolean>(true);
   const [showNetworkModal, setShowNetworkModal] = useState<boolean>(false);
@@ -86,11 +86,25 @@ export default function AppShell({
   useEffect(() => {
     const isCurrentlyDark = document.documentElement.classList.contains('dark');
     const savedTheme = localStorage.getItem('theme') as 'light' | 'dark' | null;
-    const resolvedTheme = savedTheme ?? (isCurrentlyDark ? 'dark' : 'light');
-    setTimeout(() => {
+    const resolvedTheme = savedTheme ?? (isCurrentlyDark ? 'dark' : 'dark');
+    const timer = setTimeout(() => {
       setTheme(resolvedTheme);
       document.documentElement.classList.toggle('dark', resolvedTheme === 'dark');
+      document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', resolvedTheme);
     }, 0);
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === 'theme') {
+        const next: 'light' | 'dark' = e.newValue === 'light' ? 'light' : 'dark';
+        setTheme(next);
+        document.documentElement.classList.toggle('dark', next === 'dark');
+        document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', next);
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('storage', handleStorage);
+    };
   }, []);
 
   const toggleTheme = useCallback(() => {
@@ -100,6 +114,7 @@ export default function AppShell({
       localStorage.setItem('theme', nextTheme);
     } catch { /* ignore storage restrictions */ }
     document.documentElement.classList.toggle('dark', nextTheme === 'dark');
+    document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', nextTheme);
   }, [theme]);
 
   useEffect(() => {
@@ -180,7 +195,7 @@ export default function AppShell({
               onClick={() => onModeChange('agent')}
               className={`px-3 py-1.5 rounded-lg flex items-center gap-2 text-xs font-semibold transition-colors cursor-pointer ${
                 mode === 'agent'
-                  ? 'bg-[#044A4D] text-white ring-1 ring-signal-teal/60'
+                  ? 'bg-[#044A4D] dark:bg-[#15171C] text-white ring-1 ring-signal-teal'
                   : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high'
               }`}
             >
