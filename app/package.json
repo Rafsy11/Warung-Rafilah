@@ -9,7 +9,7 @@
     "lint": "eslint",
     "test": "tsx --test tests/*.test.ts",
     "typecheck": "tsc --noEmit --incremental false",
-    "migrate": "node scripts/migrate.mjs"
+    "migrate": "node --env-file-if-exists=.env scripts/migrate.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

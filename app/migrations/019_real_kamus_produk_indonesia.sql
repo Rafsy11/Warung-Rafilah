@@ -2,6 +2,18 @@
 -- Removes all 49,980 fake sequential barcodes (8990000000XXX pattern)
 -- Inserts real product barcodes from Indonesian FMCG brands
 
+-- Step 0: Ensure table & indexes exist on legacy volumes initialized before 002_local_master_products.sql
+CREATE TABLE IF NOT EXISTS warung.local_master_products (
+    barcode         VARCHAR(64) PRIMARY KEY,
+    nama_barang     VARCHAR(150) NOT NULL,
+    kategori        VARCHAR(50) NOT NULL DEFAULT 'Umum',
+    brand           VARCHAR(50) DEFAULT 'Generik',
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_local_master_nama ON warung.local_master_products (nama_barang);
+CREATE INDEX IF NOT EXISTS idx_local_master_kategori ON warung.local_master_products (kategori);
+
 -- Step 1: Remove synthetic dummy data (sequential fake barcodes)
 DELETE FROM warung.local_master_products
 WHERE barcode ~ '^899000000[0-9]{4}$';
