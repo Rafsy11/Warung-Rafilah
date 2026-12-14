@@ -18,13 +18,18 @@
 .camera-status strong { overflow-wrap: anywhere; }
 
 #pos-header { gap: 14px; box-shadow: none; }
+#pos-header button:focus-visible,
+#pos-header a:focus-visible { outline: 2px solid var(--signal-teal); outline-offset: 2px; }
 #pos-mode-navigation { gap: 4px; }
-#pos-mode-navigation button { min-height: 36px; font-size: 13px; }
-#header-utility-buttons button { min-height: 36px; min-width: 36px; }
-#system-online-badge { font-size: 11px; }
-#system-online-badge:hover { transform: none; }
-#btn-close-shift { min-height: 36px; white-space: nowrap; }
-#btn-user-dropdown-toggle { border-radius: 9999px; min-height: 36px; }
+#pos-mode-navigation button { min-height: max(36px, var(--target-size)); font-size: 13px; }
+#btn-toggle-ai,
+#btn-utility-menu,
+#btn-close-shift { min-height: max(36px, var(--target-size)); white-space: nowrap; }
+#btn-user-dropdown-toggle { border-radius: 9999px; min-height: max(36px, var(--target-size)); }
+#utility-menu-popover [role="menuitem"],
+#user-dropdown-menu [role="menuitem"] { min-height: max(38px, var(--target-size)); }
+#utility-menu-popover [role="menuitem"]:focus-visible,
+#user-dropdown-menu [role="menuitem"]:focus-visible { outline: 2px solid var(--signal-teal); outline-offset: -2px; }
 #pos-footer { border-top: 1px solid var(--outline-variant); background: var(--surface-container); }
 
 /* Keep installed mobile browsers clear of the system gesture area. */
@@ -78,10 +83,8 @@
   #pos-header-clock { display: none; }
   #pos-header { gap: 10px; padding-inline: 12px; }
   #brand-identity { gap: 8px; }
-  #system-online-badge { display: none; }
   #pos-header > div:first-child { gap: 10px; }
-  #header-utility-buttons { gap: 2px; }
-  #header-utility-buttons button { min-width: 32px; }
+  #header-tools-actions { gap: 8px; }
 }
 @media (min-width: 640px) and (max-height: 800px) {
   #payment-panel-sidebar { padding: 12px 14px; }
@@ -94,7 +97,6 @@
   #btn-user-dropdown-toggle { padding: 5px; }
   #btn-user-dropdown-toggle > span { display: none; }
   #header-tools-actions { gap: 6px; }
-  #btn-close-shift { padding-inline: 8px; font-size: 11px; }
   #cart-table-footer { padding: 10px; }
   #cart-table-footer > p { display: none; }
   #input-barcode-scan { font-size: 16px; }

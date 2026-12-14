@@ -1,13 +1,14 @@
 "use client";
 
 import type { CashSession } from '@/types/api';
-import React, { useState } from 'react';
-import { Store, Wallet, Shield, MessageSquareText, Menu, X, Printer, Calculator, Keyboard, House, Sun, Moon, LogOut, RefreshCw } from 'lucide-react';
+import type { PosMode } from '@/lib/pos/mode';
+import React, { useEffect, useState } from 'react';
+import { Store, Shield, MessageSquareText, Menu, X, Printer, Calculator, Keyboard, House, Sun, Moon, LogOut, RefreshCw, BarChart3 } from 'lucide-react';
 import Link from 'next/link';
 
 interface BottomNavProps {
-  mode: 'warung' | 'agent' | 'admin';
-  onModeChange: (mode: 'warung' | 'agent' | 'admin') => void;
+  mode: PosMode;
+  onModeChange: (mode: PosMode) => void;
   userRole?: string;
   onReprint?: () => void;
   onToggleAi?: () => void;
@@ -36,6 +37,19 @@ export default function BottomNav({
 }: BottomNavProps) {
   const [showMenu, setShowMenu] = useState(false);
 
+  useEffect(() => {
+    if (!showMenu) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowMenu(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [showMenu]);
+
   return (
     <>
       {/* Mobile Bottom Slide-up Menu Drawer */}
@@ -45,13 +59,16 @@ export default function BottomNav({
           onClick={() => setShowMenu(false)}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="bottom-nav-menu-title"
             className="fixed bottom-16 inset-x-0 bg-surface-container-lowest border-t border-outline-variant rounded-t-2xl p-4 z-[100] animate-in slide-in-from-bottom duration-150"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex justify-between items-center pb-3 border-b border-outline-variant mb-3">
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-primary" />
-                <h3 className="font-heading font-bold text-sm text-on-surface">Menu Operasional</h3>
+                <h3 id="bottom-nav-menu-title" className="font-heading font-bold text-sm text-on-surface">Menu Operasional</h3>
               </div>
               <button
                 onClick={() => setShowMenu(false)}
@@ -74,6 +91,7 @@ export default function BottomNav({
               )}
 
               <button
+                type="button"
                 onClick={() => { onReprint?.(); setShowMenu(false); }}
                 disabled={!onReprint}
                 className="flex flex-col items-center justify-center p-3 rounded-xl bg-surface-dim border border-outline-variant text-on-surface hover:bg-surface-container-high disabled:opacity-40 transition-colors cursor-pointer"
@@ -81,6 +99,17 @@ export default function BottomNav({
                 <Printer size={20} className="mb-1 text-primary" />
                 <span className="text-[11px] font-semibold">Cetak Struk</span>
               </button>
+
+              {userRole === 'owner' && (
+                <Link
+                  href="/pos/reports"
+                  onClick={() => setShowMenu(false)}
+                  className="flex flex-col items-center justify-center p-3 rounded-xl bg-surface-dim border border-outline-variant text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer"
+                >
+                  <BarChart3 size={20} className="mb-1 text-signal-teal" />
+                  <span className="text-[11px] font-semibold text-center leading-tight">Laporan Harian</span>
+                </Link>
+              )}
 
               {onToggleCalculator && (
                 <button
@@ -158,9 +187,11 @@ export default function BottomNav({
 
         {/* Mode Kasir / Warung */}
         <button
+          type="button"
           onClick={() => onModeChange('warung')}
+          aria-current={mode === 'warung' ? 'page' : undefined}
           aria-pressed={mode === 'warung'}
-          className={`flex flex-col items-center justify-center flex-1 py-1.5 rounded-lg transition-colors cursor-pointer ${
+          className={`flex flex-col items-center justify-center flex-1 min-h-11 py-1.5 rounded-lg transition-colors cursor-pointer ${
             mode === 'warung'
               ? 'text-on-primary-container font-bold bg-primary-container'
               : 'text-on-surface-variant hover:text-on-surface'
@@ -170,26 +201,14 @@ export default function BottomNav({
           <span className="text-[10px] mt-0.5">Kasir</span>
         </button>
 
-        {/* Mode Agent */}
-        <button
-          onClick={() => onModeChange('agent')}
-          aria-pressed={mode === 'agent'}
-          className={`flex flex-col items-center justify-center flex-1 py-1.5 rounded-lg transition-colors cursor-pointer ${
-            mode === 'agent'
-              ? 'text-white font-bold bg-[#044A4D]'
-              : 'text-on-surface-variant hover:text-on-surface'
-          }`}
-        >
-          <Wallet size={20} />
-          <span className="text-[10px] mt-0.5">Agent</span>
-        </button>
-
         {/* Mode Admin (Owner Only) */}
         {userRole === 'owner' && (
           <button
+            type="button"
             onClick={() => onModeChange('admin')}
+            aria-current={mode === 'admin' ? 'page' : undefined}
             aria-pressed={mode === 'admin'}
-            className={`flex flex-col items-center justify-center flex-1 py-1.5 rounded-lg transition-colors cursor-pointer ${
+            className={`flex flex-col items-center justify-center flex-1 min-h-11 py-1.5 rounded-lg transition-colors cursor-pointer ${
               mode === 'admin'
                 ? 'text-on-primary-container font-bold bg-primary-container'
                 : 'text-on-surface-variant hover:text-on-surface'
@@ -202,8 +221,11 @@ export default function BottomNav({
 
         {/* More Operations Menu */}
         <button
+          type="button"
+          aria-expanded={showMenu}
+          aria-label="Menu operasional"
           onClick={() => setShowMenu(prev => !prev)}
-          className={`flex flex-col items-center justify-center flex-1 py-1.5 rounded-lg transition-colors cursor-pointer ${
+          className={`flex flex-col items-center justify-center flex-1 min-h-11 py-1.5 rounded-lg transition-colors cursor-pointer ${
             showMenu ? 'text-on-primary-container bg-primary-container font-bold' : 'text-on-surface-variant hover:text-on-surface'
           }`}
         >

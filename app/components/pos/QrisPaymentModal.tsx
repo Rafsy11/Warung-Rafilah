@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useCallback } from 'react';
-import { Loader2, XCircle, CheckCircle, Smartphone, Banknote } from 'lucide-react';
+import { Loader2, XCircle, CheckCircle, Smartphone, Banknote, AlertCircle } from 'lucide-react';
 
 type QrisPaymentModalProps = {
   sale: {
@@ -27,10 +27,12 @@ export default function QrisPaymentModal({
 }: QrisPaymentModalProps) {
   const [cancelling, setCancelling] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
   const handleConfirmManual = useCallback(async () => {
     if (confirming || cancelling) return;
     setConfirming(true);
+    setErrorMsg('');
     try {
       const res = await fetch('/api/sales/confirm-manual', {
         method: 'POST',
@@ -41,12 +43,12 @@ export default function QrisPaymentModal({
         showToast('Pembayaran berhasil dikonfirmasi secara manual!', 'success');
         onSuccess();
       } else {
-        const data = await res.json();
-        showToast(data.details || data.error || 'Gagal mengonfirmasi pembayaran.', 'error');
+        const data = await res.json().catch(() => ({}));
+        setErrorMsg(data.details || data.error || 'Gagal mengonfirmasi pembayaran.');
         setConfirming(false);
       }
     } catch {
-      showToast('Koneksi terputus. Gagal mengonfirmasi pembayaran.', 'error');
+      setErrorMsg('Koneksi terputus. Gagal mengonfirmasi pembayaran.');
       setConfirming(false);
     }
   }, [confirming, cancelling, sale.id, onSuccess, showToast]);
@@ -54,6 +56,7 @@ export default function QrisPaymentModal({
   const handleCancel = useCallback(async () => {
     if (cancelling || confirming) return;
     setCancelling(true);
+    setErrorMsg('');
     try {
       const res = await fetch('/api/sales/cancel', {
         method: 'POST',
@@ -64,12 +67,12 @@ export default function QrisPaymentModal({
         showToast('Transaksi dibatalkan. Stok barang telah dikembalikan.', 'success');
         onCancel();
       } else {
-        const data = await res.json();
-        showToast(data.details || 'Gagal membatalkan transaksi.', 'error');
+        const data = await res.json().catch(() => ({}));
+        setErrorMsg(data.details || data.error || 'Gagal membatalkan transaksi.');
         setCancelling(false);
       }
     } catch {
-      showToast('Koneksi terputus. Gagal membatalkan transaksi.', 'error');
+      setErrorMsg('Koneksi terputus. Gagal membatalkan transaksi.');
       setCancelling(false);
     }
   }, [cancelling, confirming, sale.id, onCancel, showToast]);
@@ -169,6 +172,17 @@ export default function QrisPaymentModal({
           </div>
           <p className="text-body-sm text-on-surface-variant">Transaksi tetap tertunda sampai pembayaran dikonfirmasi atau dibatalkan. Periksa mutasi sebelum membatalkan.</p>
         </section>
+
+        {errorMsg && (
+          <div
+            id="qris-error-banner"
+            role="alert"
+            className="w-full flex items-start gap-2 rounded-xl border border-error/30 bg-error-container px-3.5 py-2.5 text-xs font-semibold text-on-error-container"
+          >
+            <AlertCircle size={16} className="shrink-0 mt-0.5" aria-hidden="true" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
 
         {/* Modal Action Buttons Footer */}
         <footer id="qris-modal-footer" className="w-full flex flex-col gap-2">

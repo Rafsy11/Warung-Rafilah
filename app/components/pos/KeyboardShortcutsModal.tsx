@@ -1,6 +1,6 @@
 "use client";
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import { X, Keyboard, Monitor, ShoppingBag, CreditCard, Wrench } from 'lucide-react';
 
 interface KeyboardShortcutsModalProps {
@@ -9,6 +9,19 @@ interface KeyboardShortcutsModalProps {
 }
 
 export default function KeyboardShortcutsModal({ isOpen, onClose }: KeyboardShortcutsModalProps) {
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKey, true);
+    return () => window.removeEventListener('keydown', handleKey, true);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const shortcutGroups = [
@@ -17,7 +30,6 @@ export default function KeyboardShortcutsModal({ isOpen, onClose }: KeyboardShor
       icon: <Monitor className="w-5 h-5 text-primary" />,
       items: [
         { key: 'F1', desc: 'Pindah ke Mode WARUNG (POS Penjualan)' },
-        { key: 'F2', desc: 'Pindah ke Mode AGENT (Layanan Digital)' },
         { key: 'F3', desc: 'Pindah ke Mode ADMIN (Manajemen Data) *Owner Only*' },
       ]
     },
@@ -83,8 +95,9 @@ export default function KeyboardShortcutsModal({ isOpen, onClose }: KeyboardShor
               <p className="text-xs text-on-surface-variant/80 font-medium">Gunakan tombol shortcut untuk mempercepat pengoperasian mesin POS</p>
             </div>
           </div>
-          <button 
+          <button
             id="btn-close-shortcuts-modal"
+            type="button"
             onClick={onClose}
             className="p-2 hover:bg-surface-container-highest rounded-full text-on-surface-variant hover:text-on-surface transition-all duration-150 active:scale-90 cursor-pointer"
             aria-label="Tutup Panduan Shortcut [Esc]"
@@ -126,6 +139,7 @@ export default function KeyboardShortcutsModal({ isOpen, onClose }: KeyboardShor
           <span>* Shortcut dinonaktifkan sementara ketika Anda sedang mengetik di form input / teks.</span>
             <button
             id="btn-understand-shortcuts"
+            type="button"
             onClick={onClose}
             className="px-5 py-2 bg-primary text-on-primary hover:bg-primary-hover font-semibold rounded-lg transition-colors cursor-pointer"
           >

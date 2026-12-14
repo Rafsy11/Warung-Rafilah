@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from 'react';
-import { Wallet, AlertCircle, Loader2, LogOut } from 'lucide-react';
+import { Wallet, AlertCircle, CheckCircle2, Loader2, LogOut } from 'lucide-react';
 
 interface CashSession {
   id: string;
@@ -9,6 +9,12 @@ interface CashSession {
   opened_at: string;
   starting_cash: string;
   status: 'open' | 'closed';
+}
+
+interface ClosedSessionSummary {
+  expectedCash: number;
+  actualCash: number;
+  cashDifference: number;
 }
 
 interface CashSessionModalProps {
@@ -22,6 +28,7 @@ export default function CashSessionModal({ mode, onSuccess, onClose }: CashSessi
   const [notes, setNotes] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [closedSummary, setClosedSummary] = useState<ClosedSessionSummary | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -56,14 +63,12 @@ export default function CashSessionModal({ mode, onSuccess, onClose }: CashSessi
         if (mode === 'open') {
           onSuccess(data.session);
         } else {
-          // Tutup shift selesai, pass null agar halaman POS tahu session_id kosong
-          onSuccess(null);
-          alert(
-            `Shift berhasil ditutup!\n\n` +
-            `Expected Cash: Rp ${Number(data.session.expected_cash).toLocaleString('id-ID')}\n` +
-            `Actual Cash: Rp ${Number(data.session.actual_cash).toLocaleString('id-ID')}\n` +
-            `Selisih: Rp ${Number(data.session.cash_difference).toLocaleString('id-ID')}`
-          );
+          // Tampilkan ringkasan rekonsiliasi kas secara inline sebelum menutup dialog & membuka shift baru
+          setClosedSummary({
+            expectedCash: Number(data.session?.expected_cash ?? 0),
+            actualCash: Number(data.session?.actual_cash ?? val),
+            cashDifference: Number(data.session?.cash_difference ?? 0),
+          });
         }
       } else {
         setError(data.error || 'Terjadi kesalahan sistem.');
@@ -79,14 +84,71 @@ export default function CashSessionModal({ mode, onSuccess, onClose }: CashSessi
     <dialog id="cash-session-dialog" open aria-modal="true" aria-labelledby="cash-session-title" className="fixed inset-0 bg-black/75 backdrop-blur-md z-[9999] flex items-center justify-center p-4 w-full h-full border-none">
       <section id="cash-session-card" className="bg-surface-container rounded-2xl border border-outline-variant p-6 w-full max-w-md shadow-2xl animate-in zoom-in-95 duration-200">
         <header id="cash-session-header" className="flex items-center gap-2.5 mb-4 border-b border-outline-variant/30 pb-3">
-          <div className="p-2 bg-secondary-container text-on-secondary-container rounded-lg">
-            <Wallet size={20} />
+          <div className={`p-2 rounded-lg ${closedSummary ? 'bg-success-container text-on-success-container' : 'bg-secondary-container text-on-secondary-container'}`}>
+            {closedSummary ? <CheckCircle2 size={20} /> : <Wallet size={20} />}
           </div>
           <h3 id="cash-session-title" className="font-headline-sm text-headline-sm text-on-surface font-bold">
-            {mode === 'open' ? 'Buka Sesi Kasir' : 'Tutup Sesi (Rekonsiliasi Kas)'}
+            {closedSummary
+              ? 'Rekonsiliasi Penutupan Shift'
+              : mode === 'open'
+                ? 'Buka Sesi Kasir'
+                : 'Tutup Sesi (Rekonsiliasi Kas)'}
           </h3>
         </header>
 
+        {closedSummary ? (
+          <div id="cash-session-close-summary" className="flex flex-col gap-4">
+            <div
+              role="status"
+              className="flex items-center gap-2.5 rounded-xl border border-success/30 bg-success-container px-3.5 py-2.5 text-xs font-semibold text-on-success-container"
+            >
+              <CheckCircle2 size={16} className="shrink-0" aria-hidden="true" />
+              <span>Shift kasir berhasil ditutup dan tercatat.</span>
+            </div>
+
+            <dl className="flex flex-col gap-2.5 rounded-xl border border-outline-variant bg-surface-dim p-4">
+              <div className="flex items-center justify-between gap-4 text-sm">
+                <dt className="text-on-surface-variant font-medium">Expected Cash</dt>
+                <dd className="font-mono font-bold tabular-nums text-on-surface">
+                  Rp {closedSummary.expectedCash.toLocaleString('id-ID')}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-4 text-sm">
+                <dt className="text-on-surface-variant font-medium">Actual Cash</dt>
+                <dd className="font-mono font-bold tabular-nums text-on-surface">
+                  Rp {closedSummary.actualCash.toLocaleString('id-ID')}
+                </dd>
+              </div>
+              <div className="border-t border-outline-variant pt-2.5 flex items-center justify-between gap-4 text-sm">
+                <dt className="text-on-surface font-semibold">Selisih</dt>
+                <dd
+                  className={`font-mono font-extrabold tabular-nums ${
+                    closedSummary.cashDifference === 0
+                      ? 'text-success'
+                      : closedSummary.cashDifference < 0
+                        ? 'text-error'
+                        : 'text-warning'
+                  }`}
+                >
+                  {closedSummary.cashDifference > 0 ? '+' : ''}
+                  Rp {closedSummary.cashDifference.toLocaleString('id-ID')}
+                </dd>
+              </div>
+            </dl>
+
+            <footer id="cash-session-summary-footer" className="flex justify-end border-t border-outline-variant/30 pt-4">
+              <button
+                id="btn-confirm-close-summary"
+                type="button"
+                autoFocus
+                onClick={() => onSuccess(null)}
+                className="w-full bg-primary hover:bg-primary-hover text-on-primary font-semibold text-sm rounded-lg px-5 py-2.5 transition-colors cursor-pointer"
+              >
+                Selesai &amp; Buka Shift Baru
+              </button>
+            </footer>
+          </div>
+        ) : (
         <form id="cash-session-form" onSubmit={handleSubmit} className="flex flex-col gap-4">
           {mode === 'open' ? (
             <div className="flex flex-col gap-1.5">
@@ -187,6 +249,7 @@ export default function CashSessionModal({ mode, onSuccess, onClose }: CashSessi
             </button>
           </footer>
         </form>
+        )}
       </section>
     </dialog>
   );

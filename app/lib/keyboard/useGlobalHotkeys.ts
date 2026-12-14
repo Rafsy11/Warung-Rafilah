@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 type HotkeysConfig = {
   onScan?:   (barcode: string) => void;
   onF1:      () => void;
-  onF2:      () => void;
+  onF2?:     () => void;
   onF3?:     () => void;
   onF4?:     () => void;
   onF6?:     () => void;
@@ -69,8 +69,10 @@ export function useGlobalHotkeys(config: HotkeysConfig) {
           config.onF1();
           return;
         case 'F2':
-          e.preventDefault();
-          config.onF2();
+          if (config.onF2) {
+            e.preventDefault();
+            config.onF2();
+          }
           return;
         case 'F3':
           if (config.onF3) {
@@ -123,12 +125,27 @@ export function useGlobalHotkeys(config: HotkeysConfig) {
             return;
           }
           break;
-        case 'Escape':
+        case 'Escape': {
+          const openHeaderMenu = document.querySelector(
+            '[data-header-menu-open="true"], :popover-open:not(.toast-region)'
+          );
+          if (openHeaderMenu) {
+            e.preventDefault();
+            window.dispatchEvent(new CustomEvent('pos-close-header-menus'));
+            return;
+          }
+          const openDialog = document.querySelector(
+            'dialog[open], [role="dialog"][aria-modal="true"]'
+          );
+          if (openDialog) {
+            return;
+          }
           if (config.onEscape) {
             e.preventDefault();
             config.onEscape();
           }
           return;
+        }
       }
 
       // Handle Alt + combinations

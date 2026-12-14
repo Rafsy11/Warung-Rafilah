@@ -8,11 +8,13 @@ import { Banknote, AlertTriangle, X } from 'lucide-react';
 
 import CartTable from '@/components/pos/CartTable';
 import PaymentPanel from '@/components/pos/PaymentPanel';
-import AgentWorkspace from '@/components/pos/AgentWorkspace';
 import AdminWorkspace from '@/components/pos/AdminWorkspace';
 import { useGlobalHotkeys } from '@/lib/keyboard/useGlobalHotkeys';
 import { printReceipt, type WarungReceiptData } from '@/lib/print/receipt';
 import type { CartItem } from '@/types/pos';
+import { type PosMode, isAgentModeRequested, sanitizePosMode } from '@/lib/pos/mode';
+import ModalDialog from '@/components/ui/ModalDialog';
+import { useToast } from '@/components/ui/ToastProvider';
 import QrisPaymentModal from '@/components/pos/QrisPaymentModal';
 import CashSessionModal from '@/components/pos/CashSessionModal';
 import AIAssistant from '@/components/pos/AIAssistant';
@@ -37,10 +39,11 @@ function getTierPrice(qty: number, basePrice: number, tiers?: { min_qty: number;
 }
 
 export default function PosDashboard() {
-  const [mode, setMode]     = useState<'warung' | 'agent' | 'admin'>('warung');
+  const [mode, setMode]     = useState<PosMode>('warung');
   const [cart, setCart]     = useState<CartItem[]>([]);
   const [discount, setDiscount] = useState<number>(0);
   const [activeDiscounts, setActiveDiscounts] = useState<Discount[]>([]);
+  const { showToast } = useToast();
 
   const fetchActiveDiscounts = useCallback(async () => {
     try {
@@ -67,7 +70,6 @@ export default function PosDashboard() {
     }
   }, [cart.length]);
 
-  const [toast, setToast]   = useState<{ msg: string; type: 'error' | 'success' } | null>(null);
   const [paying, setPaying] = useState(false);
   const [userRole, setUserRole] = useState<string>('');
   const [userId, setUserId] = useState('');
@@ -141,12 +143,13 @@ export default function PosDashboard() {
   }, []);
 
   // Mode change handler with localStorage persistence
-  const handleModeChange = useCallback((newMode: 'warung' | 'agent' | 'admin') => {
-    setMode(newMode);
+  const handleModeChange = useCallback((newMode: PosMode) => {
+    const safeMode = sanitizePosMode(newMode, userRole, false);
+    setMode(safeMode);
     try {
-      localStorage.setItem('pos_preferred_mode', newMode);
+      localStorage.setItem('pos_preferred_mode', safeMode);
     } catch { /* ignore */ }
-  }, []);
+  }, [userRole]);
 
   // Fetch current user details on load to get the role
   useEffect(() => {
@@ -156,14 +159,20 @@ export default function PosDashboard() {
         if (data.role) {
           setUserRole(data.role); setUserId(data.id);
           try {
-            const savedMode = localStorage.getItem('pos_preferred_mode') as 'warung' | 'agent' | 'admin' | null;
+            const savedMode = localStorage.getItem('pos_preferred_mode');
             const requestedMode = new URLSearchParams(window.location.search).get('mode');
-            if (requestedMode === 'warung' || requestedMode === 'agent' || (requestedMode === 'admin' && data.role === 'owner')) {
-              setMode(requestedMode);
-            } else if (savedMode && (data.role === 'owner' || savedMode !== 'admin')) {
-              setMode(savedMode);
-            } else if (data.role === 'owner' && !savedMode) {
-              setMode('admin');
+            if (requestedMode !== null) {
+              const nextMode = sanitizePosMode(requestedMode, data.role, false);
+              setMode(nextMode);
+              if (isAgentModeRequested(requestedMode)) {
+                localStorage.setItem('pos_preferred_mode', nextMode);
+              }
+            } else {
+              const nextMode = sanitizePosMode(savedMode, data.role, true);
+              setMode(nextMode);
+              if (isAgentModeRequested(savedMode)) {
+                localStorage.setItem('pos_preferred_mode', nextMode);
+              }
             }
           } catch { /* ignore */ }
         }
@@ -184,15 +193,8 @@ export default function PosDashboard() {
   }, [fetchRebalanceStatus]);
 
 
-  // ── Toast helper ─────────────────────────────────────────────────────────────
-  const showToast = useCallback((msg: string, type: 'error' | 'success' = 'error') => {
-    setToast({ msg, type });
-    setTimeout(() => setToast(null), 4000);
-  }, []);
-
   // ── Mode switch ──────────────────────────────────────────────────────────────
   const handleF1 = useCallback(() => { handleModeChange('warung'); }, [handleModeChange]);
-  const handleF2 = useCallback(() => { handleModeChange('agent'); }, [handleModeChange]);
   const handleF3 = useCallback(() => { 
     if (userRole === 'owner') { 
       handleModeChange('admin'); 
@@ -494,7 +496,7 @@ export default function PosDashboard() {
       checkoutBusy.current = false;
       setPaying(false);
     }
-  }, [cart, paying, showToast, discount, pendingQrisSale, userId]);
+  }, [cart, paying, showToast, discount, pendingQrisSale, userId, fetchRebalanceStatus]);
 
   const handleReprint = useCallback(() => {
     if (lastReceiptRef.current) {
@@ -535,8 +537,6 @@ export default function PosDashboard() {
     let element: HTMLInputElement | null = null;
     if (mode === 'warung') {
       element = document.getElementById('main-barcode-search-input') as HTMLInputElement;
-    } else if (mode === 'agent') {
-      element = document.getElementById('agent-customer-phone-input') as HTMLInputElement;
     } else if (mode === 'admin') {
       element = document.getElementById('admin-product-search-input') as HTMLInputElement;
     }
@@ -546,7 +546,18 @@ export default function PosDashboard() {
     }
   }, [mode]);
 
+  const handleCloseKasDetail = useCallback(() => {
+    setShowKasDetail(false);
+  }, []);
+
   const handleEscape = useCallback(() => {
+    if (
+      typeof document !== 'undefined' &&
+      document.querySelector('[data-header-menu-open="true"], :popover-open:not(.toast-region)')
+    ) {
+      window.dispatchEvent(new CustomEvent('pos-close-header-menus'));
+      return;
+    }
     if (isCalculatorOpen) {
       setIsCalculatorOpen(false);
       return;
@@ -555,22 +566,23 @@ export default function PosDashboard() {
       setIsShortcutsOpen(false);
       return;
     }
-    if (showKasDetail) {
-      setShowKasDetail(false);
-      return;
-    }
     if (isAiOpen) {
       setIsAiOpen(false);
       return;
     }
+    if (
+      typeof document !== 'undefined' &&
+      document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')
+    ) {
+      return;
+    }
     setCart([]);
-  }, [isCalculatorOpen, isShortcutsOpen, showKasDetail, isAiOpen]);
+  }, [isCalculatorOpen, isShortcutsOpen, isAiOpen]);
 
   useGlobalHotkeys({
     onF1:     handleF1,
-    onF2:     handleF2,
     onF3:     handleF3,
-    onF4:     () => setShowKasDetail(prev => !prev),
+    onF4:     () => setShowKasDetail(prev => (rebalanceStatus ? !prev : false)),
     onAltC:   () => setIsCalculatorOpen(prev => !prev),
     onF6:     () => { if (userRole === 'owner') setIsAiOpen(prev => !prev); },
     onF7:     handleF7,
@@ -596,7 +608,7 @@ export default function PosDashboard() {
   return (
     <AppShell
       mode={mode}
-      onModeChange={m => m === 'warung' ? handleF1() : m === 'agent' ? handleF2() : handleF3()}
+      onModeChange={handleModeChange}
       userRole={userRole}
       onReprint={handleReprint}
       activeSession={activeSession}
@@ -609,18 +621,6 @@ export default function PosDashboard() {
       onToggleCalculator={() => setIsCalculatorOpen(prev => !prev)}
       onCancel={() => setCart([])}
     >
-      {/* Toast overlay */}
-      {toast && (
-        <div
-          className={`fixed top-4 left-1/2 -translate-x-1/2 z-[9999] px-6 py-3 rounded-lg shadow-xl font-label-md text-label-md transition-all max-w-lg text-center
-            ${toast.type === 'error'
-              ? 'bg-error text-on-error'
-              : 'bg-secondary-container text-on-secondary-container'}`}
-        >
-          {toast.msg}
-        </div>
-      )}
-
       {/* Warning Alert Banner */}
       <div className="flex-1 flex flex-col gap-4 overflow-hidden h-full">
         {rebalanceStatus && rebalanceStatus.status !== 'healthy' && rebalanceStatus.alerts.length > 0 && !rebalanceAlertDismissed && (
@@ -633,14 +633,26 @@ export default function PosDashboard() {
         )}
 
         {/* Kas Detail Modal */}
-        {showKasDetail && rebalanceStatus && (
-          <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={() => setShowKasDetail(false)}>
-            <div className="bg-surface-container-lowest border border-outline-variant rounded-2xl p-6 w-full max-w-md" onClick={e => e.stopPropagation()}>
-              <div className="flex items-center justify-between mb-5">
-                <h2 className="font-heading text-lg font-bold text-on-surface">Detail Status Kas</h2>
-                <button onClick={() => setShowKasDetail(false)} className="text-on-surface-variant hover:text-on-surface text-xl leading-none cursor-pointer">✕</button>
-              </div>
-              <div className="flex flex-col gap-3 mb-5">
+        <ModalDialog
+          id="kas-detail-dialog"
+          open={Boolean(showKasDetail && rebalanceStatus)}
+          onClose={handleCloseKasDetail}
+          title="Detail Status Kas"
+          icon={<Banknote size={18} aria-hidden="true" />}
+          maxWidth="28rem"
+          footer={
+            <button
+              type="button"
+              onClick={handleCloseKasDetail}
+              className="w-full py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-on-primary font-semibold text-sm cursor-pointer transition-colors"
+            >
+              Tutup
+            </button>
+          }
+        >
+          {rebalanceStatus && (
+            <>
+              <div className="flex flex-col gap-3 mb-4 last:mb-0">
                 <div className="flex justify-between items-center p-3 bg-surface-container-high rounded-xl">
                   <span className="text-sm text-on-surface-variant font-medium">Kas Fisik di Laci</span>
                   <span className="font-mono font-bold text-on-surface">Rp {(rebalanceStatus.current_cash ?? 0).toLocaleString('id-ID')}</span>
@@ -655,27 +667,21 @@ export default function PosDashboard() {
                 </div>
               </div>
               {rebalanceStatus.alerts.length > 0 && (
-                <div className={`rounded-xl p-3 mb-4 ${
+                <div className={`rounded-xl p-3 mb-4 last:mb-0 ${
                   rebalanceStatus.status === 'critical' ? 'bg-error-container text-on-error-container border border-error/25' : 'bg-warning-container text-on-warning-container border border-warning/25'
                 }`}>
                   {rebalanceStatus.alerts.map((a, i) => <p key={i} className="text-xs font-semibold leading-snug mb-1 last:mb-0">{a}</p>)}
                 </div>
               )}
               {rebalanceStatus.recommendations.length > 0 && (
-                <div className="bg-surface-container-highest rounded-xl p-3 mb-4">
+                <div className="bg-surface-container-highest rounded-xl p-3">
                   <p className="text-xs font-bold text-on-surface-variant uppercase tracking-wider mb-1">Rekomendasi</p>
                   {rebalanceStatus.recommendations.map((r, i) => <p key={i} className="text-xs text-on-surface leading-snug">• {r}</p>)}
                 </div>
               )}
-              <button
-                onClick={() => setShowKasDetail(false)}
-                className="w-full py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-on-primary font-semibold text-sm cursor-pointer transition-colors"
-              >
-                Tutup
-              </button>
-            </div>
-          </div>
-        )}
+            </>
+          )}
+        </ModalDialog>
 
         <div className="flex-1 flex flex-col sm:flex-row gap-3.5 overflow-hidden relative">
           {mode === 'warung' ? (
@@ -747,8 +753,6 @@ export default function PosDashboard() {
           )}
         </>
 
-      ) : mode === 'agent' ? (
-        <AgentWorkspace onToast={showToast} />
       ) : (
         <AdminWorkspace onToast={showToast} scannedBarcode={scannedBarcode} />
       )}

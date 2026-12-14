@@ -3,6 +3,7 @@ import { Plus_Jakarta_Sans, Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import "./pos-workspace.css";
 import { PwaRegistration } from '@/components/pwa/PwaRegistration';
+import { ToastProvider } from '@/components/ui/ToastProvider';
 
 const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -86,7 +87,9 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-full flex flex-col">
-        <PwaRegistration>{children}</PwaRegistration>
+        <PwaRegistration>
+          <ToastProvider>{children}</ToastProvider>
+        </PwaRegistration>
       </body>
     </html>
   );

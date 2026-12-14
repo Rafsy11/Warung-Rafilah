@@ -378,6 +378,145 @@ dialog.app-modal-dialog[open]:where(:not([data-closing]))::backdrop {
   }
 }
 
+/* ── Modern Web Guidance: Accessible Top-Layer Toast Region (popover="manual") ── */
+.toast-region {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--on-surface);
+  position: fixed;
+  inset-block-start: max(0.75rem, env(safe-area-inset-top, 0px));
+  inset-inline-end: max(0.75rem, env(safe-area-inset-right, 0px));
+  inset-block-end: auto;
+  inset-inline-start: auto;
+  inline-size: min(calc(100dvw - 1.5rem), 26rem);
+  max-inline-size: calc(100dvw - 1.5rem);
+  max-block-size: calc(100dvh - 1.5rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: none;
+  display: none;
+  flex-direction: column;
+  gap: 0.625rem;
+  opacity: 0;
+  transform: translateY(-0.5rem);
+  transition: opacity 0.2s ease-out, transform 0.2s ease-out, display 0.2s ease-out, overlay 0.2s ease-out;
+  transition-behavior: allow-discrete;
+}
+
+.toast-region:not([popover]) {
+  z-index: 9999;
+}
+
+.toast-region[popover]:is(:popover-open, .\:popover-open),
+.toast-region:not([popover])[data-open="true"] {
+  display: flex;
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@starting-style {
+  .toast-region[popover]:is(:popover-open, .\:popover-open),
+  .toast-region:not([popover])[data-open="true"] {
+    opacity: 0;
+    transform: translateY(-0.5rem);
+  }
+}
+
+.toast-card {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--outline-variant);
+  border-inline-start: 3px solid var(--signal-teal);
+  border-radius: 10px;
+  background: var(--surface-container-lowest);
+  color: var(--on-surface);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.toast-card[data-toast-type="success"] {
+  border-inline-start-color: var(--success);
+}
+
+.toast-card[data-toast-type="warning"] {
+  border-inline-start-color: var(--warning);
+}
+
+.toast-card[data-toast-type="error"] {
+  border-inline-start-color: var(--error);
+}
+
+.toast-card[data-toast-type="info"] {
+  border-inline-start-color: var(--signal-teal);
+}
+
+.toast-icon-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-block-start: 0.125rem;
+}
+
+.toast-icon--success {
+  color: var(--success);
+}
+
+.toast-icon--warning {
+  color: var(--warning);
+}
+
+.toast-icon--error {
+  color: var(--error);
+}
+
+.toast-icon--info {
+  color: var(--signal-teal);
+}
+
+.toast-message {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  margin: 0;
+  color: var(--on-surface);
+  overflow-wrap: anywhere;
+}
+
+.toast-close-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: var(--target-size);
+  min-inline-size: var(--target-size);
+  padding: 0.25rem;
+  border-radius: 8px;
+  color: var(--on-surface-variant);
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.toast-close-btn:hover {
+  background: var(--surface-container-high);
+  color: var(--on-surface);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast-region,
+  .toast-card {
+    transform: none !important;
+    transition-property: opacity, display, overlay;
+    transition-duration: 0.08s;
+  }
+}
+
 /* ── Modern Web Guidance: Accessible Container-Query Scrollable Table Region ── */
 .responsive-table-region {
   overflow: auto;

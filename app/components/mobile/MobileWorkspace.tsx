@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
-import { House, PackageSearch, ReceiptText, BookOpen, ScanBarcode, ArrowRight, RefreshCw, Sun, Moon, LogOut, Store, Wallet, Download, ChevronLeft } from 'lucide-react';
+import { House, PackageSearch, ReceiptText, BookOpen, ScanBarcode, ArrowRight, RefreshCw, Sun, Moon, LogOut, Store, Download, ChevronLeft } from 'lucide-react';
 import { InstallAppButton } from '@/components/pwa/PwaRegistration';
 import { clearMobileSnapshot, saveMobileSnapshot } from '@/lib/mobile-snapshot';
 import { jakartaDate, mobileGet, MobileApiError, rupiah, type MobileProduct, type MobileSummary } from '@/lib/mobile-api';
@@ -147,7 +147,6 @@ export default function MobileWorkspace() {
             </div>
             <div className="mobile-link-list">
               <button onClick={() => changeTab('products')}><PackageSearch size={20} /><span>Harga & stok barang</span><ArrowRight size={18} /></button>
-              <Link href="/?mode=agent"><Wallet size={20} /><span>Layanan agen</span><ArrowRight size={18} /></Link>
               {user?.role === 'owner' && <button onClick={() => changeTab('debts')}><BookOpen size={20} /><span>Bon pelanggan</span><ArrowRight size={18} /></button>}
             </div>
           </section>
