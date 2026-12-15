@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 
-POS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-POS_ROOT="$(cd "$POS_ROOT/.." && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+POS_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 source "$POS_ROOT/scripts/docker-context.sh"
 bash "$POS_ROOT/scripts/ensure-local-tls.sh" || exit 1
 set -uo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-APP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+APP_DIR="$POS_ROOT"
 LOG_DIR="$APP_DIR/logs"
 LOG_FILE="$LOG_DIR/pos-start.log"
 
@@ -131,8 +130,8 @@ fi
 COMPOSE_FILES=(-f docker-compose.yml)
 CASH_DRAWER_PATH="$(get_env_value CASH_DRAWER_DEVICE)"
 CASH_DRAWER_PATH="${CASH_DRAWER_PATH:-/dev/usb/lp0}"
-if [ -f "$APP_DIR/docker-compose.linux.yml" ] && [ -e "$CASH_DRAWER_PATH" ]; then
-  COMPOSE_FILES+=(-f docker-compose.linux.yml)
+if [ -f "$APP_DIR/infra/docker/docker-compose.linux.yml" ] && [ -e "$CASH_DRAWER_PATH" ]; then
+  COMPOSE_FILES+=(-f infra/docker/docker-compose.linux.yml)
 fi
 
 (

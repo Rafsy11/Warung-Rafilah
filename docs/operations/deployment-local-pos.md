@@ -398,7 +398,7 @@ networks:
 
 ### 8. **Startup Script**
 
-**PowerShell** (`start-pos.ps1`):
+**PowerShell** (`scripts/windows/start-pos.ps1`):
 ```powershell
 # POS Startup Script
 param(

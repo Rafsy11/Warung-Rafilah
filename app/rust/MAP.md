@@ -27,7 +27,7 @@ None. All Round 1 design-tree questions (`Q1`–`Q6`) were approved by the user 
 
 ## Out of Scope (`keep` — Stays in Frontend JS/TSX per `ADR-001`)
 - `app/layout.tsx`, `app/page.tsx`, `app/login/`, `app/mobile/`, `app/pos/reports/`
-- `components/Layout/`, `components/mobile/`, `components/pos/`, `components/pwa/`
+- `components/layout/`, `components/mobile/`, `components/pos/`, `components/pwa/`
 - `public/` (PWA manifest, service worker, icons, offline page)
 - Browser-only `lib/` modules: `lib/useDeferredEffect.ts`, `lib/camera-errors.ts`, `lib/mobile-api.ts`, `lib/mobile-snapshot.ts`, `lib/keyboard/useGlobalHotkeys.ts`, `lib/print/bluetooth.ts`, `lib/print/receipt.ts` (client `fetch('/api/print')` wrapper), `lib/cache/product-cache.ts` (client `fetch('/api/products?limit=1000')` cache)
 

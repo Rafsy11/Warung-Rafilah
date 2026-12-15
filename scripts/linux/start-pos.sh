@@ -1,19 +1,19 @@
 #!/bin/bash
 
-POS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+POS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$POS_ROOT/scripts/docker-context.sh"
 bash "$POS_ROOT/scripts/ensure-local-tls.sh" || exit 1
 # ============================================================
-#  start-pos.sh — Script utama menjalankan POS Warung Rafilah
+#  scripts/linux/start-pos.sh — Script utama menjalankan POS Warung Rafilah
 #  Dijalankan di: Linux Mint (PC Kasir)
 # ============================================================
 
 set -euo pipefail
 
-cd "$(dirname "$0")"
+cd "$POS_ROOT"
 
 COMPOSE_FILES="-f docker-compose.yml"
-[ -f "docker-compose.linux.yml" ] && COMPOSE_FILES="$COMPOSE_FILES -f docker-compose.linux.yml"
+[ -f "infra/docker/docker-compose.linux.yml" ] && COMPOSE_FILES="$COMPOSE_FILES -f infra/docker/docker-compose.linux.yml"
 
 BANNER="
 ╔══════════════════════════════════════════╗
@@ -25,7 +25,7 @@ echo "$BANNER"
 # ── 1. Tolak sudo ────────────────────────────────────────────
 if [ "$EUID" -eq 0 ]; then
     echo "❌  ERROR: Jangan jalankan script ini dengan 'sudo'!"
-    echo "    Jalankan: ./start-pos.sh"
+    echo "    Jalankan: bash scripts/linux/start-pos.sh"
     exit 1
 fi
 
@@ -48,8 +48,8 @@ echo "🔍 Mengecek file konfigurasi .env..."
 if [ ! -f ".env" ]; then
     echo ""
     echo "❌  File .env tidak ditemukan!"
-    echo "    Copy dari .env.bak dan isi konfigurasi yang diperlukan:"
-    echo "    cp .env.bak .env"
+    echo "    Copy dari .env.example dan isi konfigurasi yang diperlukan:"
+    echo "    cp .env.example .env"
     echo ""
     exit 1
 fi
@@ -79,7 +79,7 @@ fi
 echo "   ✅ Semua variabel wajib tersedia"
 
 # ── 5. Cek CUPS socket (opsional, untuk printer) ─────────────
-if [ -f "docker-compose.linux.yml" ]; then
+if [ -f "infra/docker/docker-compose.linux.yml" ]; then
     if [ ! -S "/var/run/cups/cups.sock" ]; then
         echo ""
         echo "⚠️  CUPS socket tidak ditemukan (/var/run/cups/cups.sock)."
@@ -190,7 +190,7 @@ echo "║  🔄  n8n Workflow  : http://localhost:5678           ║"
 echo "║  💬  WAHA API      : http://localhost:3001           ║"
 echo "╠══════════════════════════════════════════════════════╣"
 echo "║  📋  Lihat log : docker compose logs -f              ║"
-echo "║  🛑  Matikan   : ./matikan-pos.sh                    ║"
+echo "║  🛑  Matikan   : bash scripts/linux/stop-pos.sh      ║"
 echo "╚══════════════════════════════════════════════════════╝"
 echo ""
 read -p "Tekan [Enter] untuk menutup jendela ini..."

@@ -16,8 +16,12 @@ const fs = require('fs');
 const path = require('path');
 
 // Database configuration
+if (!process.env.DATABASE_URL) {
+  console.error('ERROR: Environment variable DATABASE_URL wajib diatur sebelum menjalankan seed.');
+  process.exit(1);
+}
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL || 'postgres://postgres:postgres_password_99@127.0.0.1:5432/warung_db',
+  connectionString: process.env.DATABASE_URL,
 });
 
 // Sample Open-Source Indonesian FMCG Master Barcode Dataset (Demonstration Dataset)

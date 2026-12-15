@@ -153,8 +153,8 @@ services:
     ports:
       - "3443:3443"
     volumes:
-      - ./ssl/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./ssl:/etc/nginx/ssl:ro
+      - ./infra/ssl/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./infra/ssl:/etc/nginx/ssl:ro
     logging:
       driver: "json-file"
       options:

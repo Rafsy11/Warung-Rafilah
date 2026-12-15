@@ -3,7 +3,7 @@
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import type { CashSession, Discount } from '@/types/api';
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import AppShell from '@/components/Layout/AppShell';
+import AppShell from '@/components/layout/AppShell';
 import { Banknote, AlertTriangle, X } from 'lucide-react';
 
 import CartTable from '@/components/pos/CartTable';

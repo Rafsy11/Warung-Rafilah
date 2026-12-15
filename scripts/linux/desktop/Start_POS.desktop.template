@@ -2,7 +2,7 @@
 Type=Application
 Name=Start POS
 Comment=Start the local POS application
-Exec="/path/to/your/folder/gui/start-pos-gui.sh"
+Exec="/path/to/your/folder/scripts/linux/desktop/start-pos-gui.sh"
 Icon=utilities-terminal
 Terminal=false
 Categories=Utility;

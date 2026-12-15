@@ -2,7 +2,7 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-APP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+APP_DIR="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 source "$APP_DIR/scripts/docker-context.sh"
 LOG_DIR="$APP_DIR/logs"
 LOG_FILE="$LOG_DIR/pos-stop.log"
@@ -72,8 +72,8 @@ if ! docker info >/dev/null 2>&1; then
 fi
 
 COMPOSE_FILES=(-f docker-compose.yml)
-if [ -f "$APP_DIR/docker-compose.linux.yml" ]; then
-  COMPOSE_FILES+=(-f docker-compose.linux.yml)
+if [ -f "$APP_DIR/infra/docker/docker-compose.linux.yml" ]; then
+  COMPOSE_FILES+=(-f infra/docker/docker-compose.linux.yml)
 fi
 
 {

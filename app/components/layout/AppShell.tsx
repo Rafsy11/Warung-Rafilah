@@ -17,7 +17,7 @@ import {
   ReceiptText,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import BottomNav from '@/components/Layout/BottomNav';
+import BottomNav from '@/components/layout/BottomNav';
 import FahinexLogo from '@/components/brand/FahinexLogo';
 import Link from 'next/link';
 import { clearMobileSnapshot } from '@/lib/mobile-snapshot';

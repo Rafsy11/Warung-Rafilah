@@ -11,7 +11,7 @@ source "$ROOT/scripts/docker-context.sh"
   echo 'Backup mirror harus berada pada filesystem terpisah dari proyek.' >&2; exit 1;
 }
 COMPOSE=(docker compose -f docker-compose.yml)
-if [[ -e "${CASH_DRAWER_DEVICE:-/dev/usb/lp0}" ]]; then COMPOSE+=(-f docker-compose.linux.yml); fi
+if [[ -e "${CASH_DRAWER_DEVICE:-/dev/usb/lp0}" ]]; then COMPOSE+=(-f infra/docker/docker-compose.linux.yml); fi
 docker inspect pos_postgres >/dev/null
 OPEN_SHIFTS="$(docker exec -i pos_postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -v ON_ERROR_STOP=1' <<'SQL'
 SELECT count(*) FROM warung.cashier_sessions WHERE status='open';

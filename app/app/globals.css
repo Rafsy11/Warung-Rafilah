@@ -693,46 +693,181 @@ input:is(:autofill, :-webkit-autofill):focus-visible {
   opacity: 0.5;
 }
 
-/* ── Modern Web Guidance: Full-Bleed Adaptive Login Avatar Panel (Zero Layout Shift) ── */
-.login-avatar-pane {
-  container: avatar-pane / size;
-  background-color: #E2F2F2;
-  border-inline-start: 1px solid #D4E2E2;
+/* ── Modern Web Guidance: 60/40 Asymmetric CSS Grid Login Shell & Adaptive Vector Panel ── */
+.login-split-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  block-size: 100dvh;
+  inline-size: 100%;
+  overflow: clip;
 }
 
-.dark .login-avatar-pane {
-  background-color: #0A1214;
-  border-inline-start-color: rgba(255, 255, 255, 0.06);
+.login-form-column {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  block-size: 100dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.login-form-stage {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding-inline: clamp(1.5rem, 3vw, 3rem);
+  padding-block: 2.5rem;
+}
+
+.login-form-inner {
+  inline-size: 100%;
+  max-inline-size: 460px;
+}
+
+.login-heading-fluid {
+  font-size: clamp(1.75rem, 1.35rem + 1vw, 2.25rem);
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+}
+
+.login-form-stack {
+  margin-block-start: 2.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.login-avatar-pane {
+  display: none;
+  --login-art-bg: #D2E9E9;
+  --login-art-border: #BEDBDB;
+  --login-art-line: #689194;
+  --login-art-bezel: #87A5AB;
+  --login-art-bezel-shade: #648289;
+  --login-art-screen: #16232D;
+  --login-art-ui-bar: #283C4A;
+  --login-art-ui-tile: #213340;
+  --login-art-hair: #0F1922;
+  --login-art-shirt: #008080;
+  --login-art-apron: #005C5D;
+  --login-art-skin: #FFFFFF;
+  --login-art-skin-shadow: #C7D4DC;
+  --login-art-counter: #16232D;
+  --login-art-counter-highlight: #2C414E;
+  --login-art-badge-bg: #FFFFFF;
+  --login-art-badge-ring: #A9C8CA;
+  --login-art-badge-bar-primary: #1A2B36;
+  --login-art-badge-bar-muted: #92B0B3;
+
+  background-color: var(--login-art-bg);
+  border-inline-start: 1px solid var(--login-art-border);
+}
+
+:where(.dark) .login-avatar-pane {
+  --login-art-bg: #0A1214;
+  --login-art-border: rgba(255, 255, 255, 0.06);
+  --login-art-line: #2F474D;
+  --login-art-bezel: #354A52;
+  --login-art-bezel-shade: #22333A;
+  --login-art-screen: #0F1920;
+  --login-art-ui-bar: #1D2D36;
+  --login-art-ui-tile: #18262F;
+  --login-art-hair: #16232B;
+  --login-art-shirt: #008080;
+  --login-art-apron: #005758;
+  --login-art-skin: #F5F8F9;
+  --login-art-skin-shadow: #C6D2DA;
+  --login-art-counter: #1A2930;
+  --login-art-counter-highlight: #2B414A;
+  --login-art-badge-bg: #132026;
+  --login-art-badge-ring: #253A42;
+  --login-art-badge-bar-primary: #D9E8E9;
+  --login-art-badge-bar-muted: #506C72;
 }
 
 @supports (color: light-dark(white, black)) {
   .login-avatar-pane {
-    background-color: light-dark(#E2F2F2, #0A1214);
-    border-inline-start-color: light-dark(#D4E2E2, rgba(255, 255, 255, 0.06));
+    --login-art-bg: light-dark(#D2E9E9, #0A1214);
+    --login-art-border: light-dark(#BEDBDB, rgba(255, 255, 255, 0.06));
+    --login-art-line: light-dark(#689194, #2F474D);
+    --login-art-bezel: light-dark(#87A5AB, #354A52);
+    --login-art-bezel-shade: light-dark(#648289, #22333A);
+    --login-art-screen: light-dark(#16232D, #0F1920);
+    --login-art-ui-bar: light-dark(#283C4A, #1D2D36);
+    --login-art-ui-tile: light-dark(#213340, #18262F);
+    --login-art-hair: light-dark(#0F1922, #16232B);
+    --login-art-apron: light-dark(#005C5D, #005758);
+    --login-art-skin: light-dark(#FFFFFF, #F5F8F9);
+    --login-art-skin-shadow: light-dark(#C7D4DC, #C6D2DA);
+    --login-art-counter: light-dark(#16232D, #1A2930);
+    --login-art-counter-highlight: light-dark(#2C414E, #2B414A);
+    --login-art-badge-bg: light-dark(#FFFFFF, #132026);
+    --login-art-badge-ring: light-dark(#A9C8CA, #253A42);
+    --login-art-badge-bar-primary: light-dark(#1A2B36, #D9E8E9);
+    --login-art-badge-bar-muted: light-dark(#92B0B3, #506C72);
   }
 }
 
-.login-avatar-layer {
+@media (min-width: 1024px) {
+  .login-split-shell {
+    grid-template-columns: minmax(0, 60fr) minmax(0, 40fr);
+  }
+
+  .login-form-stage {
+    justify-content: safe center;
+    padding-block-start: 1rem;
+    padding-block-end: clamp(3rem, 14dvh, 8.5rem);
+  }
+
+  .login-avatar-pane {
+    display: grid;
+    place-items: center;
+    min-inline-size: 0;
+    block-size: 100dvh;
+    padding: clamp(1.5rem, 3vw, 2.75rem);
+    overflow: clip;
+  }
+}
+
+.login-avatar-svg {
   display: block;
   inline-size: 100%;
-  block-size: 100%;
-  min-inline-size: 0;
-  min-block-size: 0;
-  object-fit: cover;
-  object-position: 50% 64%;
-}
-
-@container avatar-pane (aspect-ratio < 3/4) or (aspect-ratio > 5/4) {
-  .login-avatar-layer {
-    object-fit: contain;
-    object-position: center;
-  }
+  max-inline-size: 440px;
+  block-size: auto;
+  max-block-size: 72dvh;
+  aspect-ratio: 952 / 840;
 }
 
 .login-avatar-pane,
-.login-avatar-layer {
+.login-avatar-svg * {
   @media (prefers-reduced-motion: no-preference) {
-    transition: background-color 180ms ease, border-color 180ms ease, opacity 180ms ease;
+    transition: background-color 180ms ease, border-color 180ms ease, fill 180ms ease, stroke 180ms ease;
+  }
+}
+
+@media (forced-colors: active) {
+  .login-avatar-pane {
+    --login-art-bg: Canvas;
+    --login-art-border: CanvasText;
+    --login-art-line: GrayText;
+    --login-art-bezel: CanvasText;
+    --login-art-bezel-shade: GrayText;
+    --login-art-screen: Canvas;
+    --login-art-ui-bar: GrayText;
+    --login-art-ui-tile: GrayText;
+    --login-art-hair: CanvasText;
+    --login-art-shirt: Highlight;
+    --login-art-apron: CanvasText;
+    --login-art-skin: Canvas;
+    --login-art-skin-shadow: GrayText;
+    --login-art-counter: CanvasText;
+    --login-art-counter-highlight: Canvas;
+    --login-art-badge-bg: Canvas;
+    --login-art-badge-ring: CanvasText;
+    --login-art-badge-bar-primary: CanvasText;
+    --login-art-badge-bar-muted: GrayText;
   }
 }
 

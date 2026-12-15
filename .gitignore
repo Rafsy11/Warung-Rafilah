@@ -1,4 +1,5 @@
-# ── Windows-only scripts (tidak dibutuhkan di PC Kasir Linux) ──
+# ── Windows-only local launcher scripts ──
+scripts/windows/
 *.bat
 start-pos.ps1
 
@@ -34,6 +35,7 @@ backups/
 # Log files
 logs/
 *.log
+infra/ssl/*.pem
 ssl/*.pem
 app/lint-results.json
 app/test-results/

@@ -9,6 +9,7 @@ import type { PublicStoreBranding } from '@/lib/store-settings-types';
 import FahinexLogo from '@/components/brand/FahinexLogo';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import LoginHelpDialog from '@/components/auth/LoginHelpDialog';
+import LoginAvatarIllustration from '@/components/auth/LoginAvatarIllustration';
 
 const MIN_USERNAME_LENGTH = 3;
 const MAX_USERNAME_LENGTH = 50;
@@ -264,9 +265,9 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
     .join(' ') || undefined;
 
   return (
-    <div className="h-dvh w-full flex flex-col lg:flex-row bg-white dark:bg-[#070709] text-on-background overflow-hidden">
-      {/* Left 50% — Pure Clean Form Column */}
-      <main className="w-full lg:w-1/2 h-dvh overflow-y-auto overscroll-contain flex flex-col">
+    <div className="login-split-shell bg-white dark:bg-[#070709] text-on-background">
+      {/* Left 60% on desktop — Dominant Clean Login Form */}
+      <main className="login-form-column">
         {/* Minimal Corner Brand + Theme Icon */}
         <header className="px-6 pt-6 sm:px-10 sm:pt-8 shrink-0 flex items-center justify-between">
           <FahinexLogo variant="horizontal" tone="auto" size="sm" />
@@ -283,25 +284,25 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
           </button>
         </header>
 
-        {/* Centered Narrow Form (Top-first on mobile so keyboard never obscures CTA) */}
-        <div className="flex-1 flex flex-col items-center justify-start lg:justify-center px-6 pt-12 pb-10 sm:px-10">
-          <div className={`w-full max-w-[360px] ${shake ? 'login-shake' : ''}`}>
+        {/* Centered Generous Form (Top-first on mobile so keyboard never obscures CTA) */}
+        <div className="login-form-stage">
+          <div className={`login-form-inner ${shake ? 'login-shake' : ''}`}>
             <h1
               id="login-heading"
-              className="font-heading text-[28px] sm:text-[30px] font-bold tracking-[-0.025em] text-on-surface leading-tight"
+              className="login-heading-fluid font-heading font-bold text-on-surface"
             >
               Selamat datang kembali
             </h1>
-            <p className="text-sm text-on-surface-variant mt-2">
+            <p className="text-sm sm:text-base text-on-surface-variant mt-2.5">
               {initialBranding.store_name} · Masuk ke akun Anda
             </p>
 
-            <form onSubmit={handleSubmit} noValidate className="mt-8 flex flex-col gap-4">
+            <form onSubmit={handleSubmit} noValidate className="login-form-stack">
               {/* Username */}
-              <div className="flex flex-col gap-1.5">
+              <div className="flex flex-col gap-2">
                 <label
                   htmlFor="username"
-                  className="text-xs font-medium text-on-surface"
+                  className="text-sm font-medium text-on-surface"
                 >
                   Username
                 </label>
@@ -329,7 +330,7 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
                   onBlur={handleUsernameBlur}
                   placeholder="Masukkan username"
                   disabled={loading || lockoutSeconds > 0}
-                  className="login-field-input w-full h-11 rounded-lg border border-outline-variant bg-transparent dark:bg-[#0D0E12] px-3.5 text-sm text-on-surface focus:border-signal-teal outline-none transition-colors disabled:opacity-50"
+                  className="login-field-input w-full h-12 rounded-lg border border-outline-variant bg-transparent dark:bg-[#0D0E12] px-4 text-sm sm:text-base text-on-surface focus:border-signal-teal outline-none transition-colors disabled:opacity-50"
                 />
                 {usernameError && (
                   <p id="username-error" className="flex items-start gap-1.5 text-xs text-error">
@@ -340,16 +341,16 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
               </div>
 
               {/* Password / PIN */}
-              <div className="flex flex-col gap-1.5">
+              <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-2">
                   <label
                     htmlFor="password"
-                    className="text-xs font-medium text-on-surface"
+                    className="text-sm font-medium text-on-surface"
                   >
                     Password / PIN
                   </label>
                   {capsLockOn && (
-                    <span id="caps-lock-hint" className="font-mono text-[11px] text-warning">
+                    <span id="caps-lock-hint" className="font-mono text-xs text-warning">
                       CAPS LOCK
                     </span>
                   )}
@@ -381,7 +382,7 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
                     onBlur={handlePasswordBlur}
                     placeholder="Masukkan password atau PIN"
                     disabled={loading || lockoutSeconds > 0}
-                    className="login-field-input w-full h-11 rounded-lg border border-outline-variant bg-transparent dark:bg-[#0D0E12] px-3.5 pr-11 text-sm text-on-surface focus:border-signal-teal outline-none transition-colors disabled:opacity-50"
+                    className="login-field-input w-full h-12 rounded-lg border border-outline-variant bg-transparent dark:bg-[#0D0E12] px-4 pr-12 text-sm sm:text-base text-on-surface focus:border-signal-teal outline-none transition-colors disabled:opacity-50"
                   />
                   <button
                     id="btn-toggle-password"
@@ -389,9 +390,9 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
                     onClick={() => setShowPwd(v => !v)}
                     aria-pressed={showPwd}
                     aria-label={showPwd ? 'Sembunyikan password' : 'Tampilkan password'}
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-8 h-8 text-on-surface-variant hover:text-on-surface rounded-md transition-colors cursor-pointer"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-9 h-9 text-on-surface-variant hover:text-on-surface rounded-md transition-colors cursor-pointer"
                   >
-                    {showPwd ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+                    {showPwd ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
                   </button>
                 </div>
 
@@ -407,7 +408,7 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
               <div className="flex items-center justify-between gap-3 -my-1">
                 <label
                   htmlFor="remember-me"
-                  className="inline-flex items-center gap-2.5 min-h-[44px] cursor-pointer select-none text-xs font-medium text-on-surface-variant hover:text-on-surface transition-colors"
+                  className="inline-flex items-center gap-2.5 min-h-[44px] cursor-pointer select-none text-sm font-medium text-on-surface-variant hover:text-on-surface transition-colors"
                 >
                   <input
                     id="remember-me"
@@ -425,7 +426,7 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
                   id="btn-login-help"
                   type="button"
                   onClick={() => setHelpOpen(true)}
-                  className="text-xs font-medium text-primary dark:text-signal-teal hover:underline underline-offset-4 cursor-pointer min-h-[44px] inline-flex items-center"
+                  className="text-sm font-medium text-primary dark:text-signal-teal hover:underline underline-offset-4 cursor-pointer min-h-[44px] inline-flex items-center"
                 >
                   Lupa PIN?
                 </button>
@@ -474,7 +475,7 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
                 type="submit"
                 disabled={loading || lockoutSeconds > 0}
                 aria-busy={loading}
-                className="mt-1 w-full h-11 bg-primary hover:bg-primary-hover text-on-primary font-semibold text-sm rounded-lg px-4 flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                className="mt-1 w-full h-12 bg-primary hover:bg-primary-hover text-on-primary font-semibold text-sm sm:text-base rounded-lg px-4 flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {lockoutSeconds > 0 ? (
                   <span className="font-mono tabular-nums">Tunggu {lockoutSeconds} detik</span>
@@ -492,30 +493,12 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
         </div>
       </main>
 
-      {/* Right 50% — Full-Bleed Adaptive Editorial Avatar Panel (Zero Layout Shift) */}
+      {/* Right 40% on desktop — Balanced Adaptive Editorial Vector Illustration (Zero Layout Shift) */}
       <aside
         aria-hidden="true"
-        className="login-avatar-pane hidden lg:block lg:w-1/2 lg:h-dvh overflow-clip select-none"
+        className="login-avatar-pane select-none"
       >
-        <div className="grid grid-cols-1 grid-rows-1 w-full h-full">
-          <img
-            src="/images/login-avatar.jpg"
-            alt=""
-            width={1024}
-            height={1024}
-            fetchPriority="high"
-            className="login-avatar-layer col-start-1 row-start-1 opacity-0 dark:opacity-100"
-          />
-          <img
-            src="/images/login-avatar-light.png"
-            alt=""
-            width={1024}
-            height={1024}
-            fetchPriority="low"
-            decoding="async"
-            className="login-avatar-layer col-start-1 row-start-1 opacity-100 dark:opacity-0"
-          />
-        </div>
+        <LoginAvatarIllustration className="login-avatar-svg" />
       </aside>
 
       {/* Single Polite Live Region for Post-Blur Field Validation */}

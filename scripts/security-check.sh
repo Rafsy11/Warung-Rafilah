@@ -3,6 +3,9 @@
 # Security Check Script for Warung POS
 # Run this before deployment
 
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT" || exit 1
+
 echo "🔐 Security Check Started..."
 echo ""
 
@@ -49,8 +52,8 @@ fi
 # 2. Check if .env.example exists
 echo ""
 echo "2. Checking .env.example..."
-if [ -f "app/.env.example" ]; then
-  check_result 0 ".env.example exists"
+if [ -f ".env.example" ] && [ -f "app/.env.example" ]; then
+  check_result 0 ".env.example exists (root and app)"
 else
   check_result 1 ".env.example missing"
 fi
@@ -130,19 +133,19 @@ else
   check_result 1 "Secure cookie flag may not be set properly"
 fi
 
-# 8. Check middleware exists
+# 8. Check proxy / middleware exists
 echo ""
-echo "8. Checking middleware..."
-if [ -f "app/middleware.ts" ]; then
-  check_result 0 "middleware.ts exists"
+echo "8. Checking request proxy..."
+if [ -f "app/proxy.ts" ]; then
+  check_result 0 "proxy.ts exists"
   
-  if grep -q "verifyToken" app/middleware.ts; then
-    check_result 0 "Token verification in middleware"
+  if grep -q "verifyToken" app/proxy.ts; then
+    check_result 0 "Token verification in proxy.ts"
   else
-    check_result 1 "Token verification not found in middleware"
+    check_result 1 "Token verification not found in proxy.ts"
   fi
 else
-  check_result 1 "middleware.ts missing"
+  check_result 1 "proxy.ts missing"
 fi
 
 # 9. Check Dockerfile security

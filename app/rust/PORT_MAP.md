@@ -92,7 +92,7 @@ In the order `analyze` suggests.
 | [`app/api/print/`](../app/api/print/) | caution | 173 | 1 | 64 |
 | [`app/api/sales/`](../app/api/sales/) | caution | 373 | 2 | 54 |
 | [`public/`](../public/) | ready | 66 | 0 | 73 |
-| [`components/Layout/`](../components/Layout/) | keep | 588 | 2 | 60 |
+| [`components/layout/`](../components/layout/) | keep | 588 | 2 | 60 |
 | [`lib/print/`](../lib/print/) | caution | 194 | 4 | 50 |
 | [`components/mobile/`](../components/mobile/) | keep | 213 | 3 | 54 |
 | [`app/`](../app/) | keep | 813 | 2 | 42 |
@@ -106,7 +106,7 @@ In the order `analyze` suggests.
 - `lib/keyboard/`: keep, UI code: keep in the original language
 - `app/mobile/`: keep, UI code: keep in the original language
 - `components/pwa/`: keep, UI code: keep in the original language
-- `components/Layout/`: keep, UI code: keep in the original language
+- `components/layout/`: keep, UI code: keep in the original language
 - `components/mobile/`: keep, UI code: keep in the original language
 - `app/`: keep, UI code: keep in the original language
 - `app/pos/reports/`: keep, UI code: keep in the original language

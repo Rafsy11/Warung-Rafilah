@@ -37,7 +37,7 @@ Jika tabel lama berubah, restore gagal, migrasi gagal, atau server belum siap, p
 
 - Login ulang; sesi sebelum update tidak lagi diterima. Periksa transaksi lama, saldo bon, stok, serta laporan sebelum mulai berjualan.
 - Lakukan transaksi kecil yang benar-benar terjadi dan periksa struk, DP/bon, pembayaran QRIS manual, dan penutupan shift. Pembayaran QRIS harus diverifikasi pada akun penerima sebelum dikonfirmasi di POS.
-- Sertifikat HTTPS lokal dibuat ulang di `ssl/local-*.pem`; browser lokal mungkin meminta kepercayaan ulang. Private key tidak lagi disimpan di Git. Penghapusan file dari versi terbaru tidak menghapusnya dari riwayat Git.
+- Sertifikat HTTPS lokal dibuat ulang di `infra/ssl/local-*.pem`; browser lokal mungkin meminta kepercayaan ulang. Private key tidak lagi disimpan di Git. Penghapusan file dari versi terbaru tidak menghapusnya dari riwayat Git.
 - Simpan backup eksternal dan image lama sampai pemeriksaan operasional selesai. Backup rutin tetap diperlukan setelah upgrade; jangan menganggap backup sebelum update melindungi transaksi berikutnya.
 - Akses melalui Cloudflare memerlukan internet; transaksi melalui alamat lokal tetap memerlukan server dan database lokal yang hidup. Keranjang tersimpan bukan bukti bahwa pembayaran sudah masuk database.
 
@@ -75,7 +75,7 @@ source scripts/docker-context.sh
 docker compose -f docker-compose.yml -f /lokasi/rollback.yml up -d --no-build --no-deps pos_nextjs n8n
 ```
 
-Tambahkan `-f docker-compose.linux.yml` sebelum override jika memakai perangkat laci kasir. Migrasi 022 bersifat menambah struktur, tetapi penggunaan aplikasi lama tidak mengembalikan perbaikan keamanan/integritas di aplikasi baru. Jangan menghapus kolom/tabel baru sebagai langkah rollback. Bila kegagalan terkait data atau migrasi lama, periksa penyebab sebelum mengaktifkan kembali layanan.
+Tambahkan `-f infra/docker/docker-compose.linux.yml` sebelum override jika memakai perangkat laci kasir. Migrasi 022 bersifat menambah struktur, tetapi penggunaan aplikasi lama tidak mengembalikan perbaikan keamanan/integritas di aplikasi baru. Jangan menghapus kolom/tabel baru sebagai langkah rollback. Bila kegagalan terkait data atau migrasi lama, periksa penyebab sebelum mengaktifkan kembali layanan.
 
 ## Batas verifikasi
 

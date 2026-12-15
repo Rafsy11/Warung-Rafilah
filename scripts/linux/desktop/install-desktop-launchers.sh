@@ -2,7 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-APP_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+APP_DIR="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 DESKTOP_DIR="${XDG_DESKTOP_DIR:-$HOME/Desktop}"
 
 if [ ! -d "$DESKTOP_DIR" ]; then
