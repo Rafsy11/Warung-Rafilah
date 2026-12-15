@@ -3,12 +3,14 @@ import { z } from 'zod';
 // Auth validation schemas
 export const loginSchema = z.object({
   username: z.string()
+    .trim()
     .min(3, 'Username minimal 3 karakter')
     .max(50, 'Username maksimal 50 karakter')
-    .regex(/^[a-zA-Z0-9_-]+$/, 'Username hanya boleh huruf, angka, underscore dan dash'),
+    .regex(/^[a-zA-Z0-9._-]+$/, 'Username hanya boleh huruf, angka, titik, underscore, atau strip'),
   pin: z.string()
     .min(4, 'Password/PIN minimal 4 karakter')
-    .max(64, 'Password/PIN maksimal 64 karakter')
+    .max(64, 'Password/PIN maksimal 64 karakter'),
+  rememberMe: z.boolean().optional().default(false),
 });
 
 // Product validation schemas

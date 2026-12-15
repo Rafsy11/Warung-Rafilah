@@ -1,15 +1,28 @@
 import { Pool } from 'pg';
 import { requireProductionEnv } from '@/lib/runtime-env';
 
-const globalForPg = global as unknown as { pgPool?: Pool };
+const globalForPg = global as unknown as { pgPool?: Pool; pgPoolKey?: string };
+
+const pgHost = process.env.PGHOST || 'localhost';
+const pgPort = parseInt(process.env.PGPORT || '5432', 10);
+const pgUser = process.env.POSTGRES_USER || 'pos_admin';
+const pgDatabase = process.env.POSTGRES_DB || 'pos_production';
+const poolKey = `${pgHost}:${pgPort}:${pgUser}:${pgDatabase}`;
+
+if (globalForPg.pgPool && globalForPg.pgPoolKey !== poolKey) {
+  const stalePool = globalForPg.pgPool;
+  globalForPg.pgPool = undefined;
+  void stalePool.end().catch(() => {});
+}
+
 const pool = globalForPg.pgPool ?? new Pool({
-  host: process.env.PGHOST || 'localhost',
-  port: parseInt(process.env.PGPORT || '5432', 10),
-  user: process.env.POSTGRES_USER || 'pos_admin',
+  host: pgHost,
+  port: pgPort,
+  user: pgUser,
   password: process.env.NODE_ENV === 'production'
     ? requireProductionEnv('POSTGRES_PASSWORD')
     : (process.env.POSTGRES_PASSWORD || 'pos_password_123'),
-  database: process.env.POSTGRES_DB || 'pos_production',
+  database: pgDatabase,
   options: '-c timezone=Asia/Jakarta',
   min: 2,                       // Retain up to two idle connections once opened
   max: 8,                      // Maximum pool size for POS local server
@@ -19,4 +32,5 @@ const pool = globalForPg.pgPool ?? new Pool({
 });
 
 globalForPg.pgPool = pool;
+globalForPg.pgPoolKey = poolKey;
 export const db = pool;

@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --test tests/*.test.ts",
+    "test": "tsx --test --test-concurrency=2 tests/*.test.ts",
     "typecheck": "tsc --noEmit --incremental false",
     "migrate": "node --env-file-if-exists=.env scripts/migrate.mjs"
   },

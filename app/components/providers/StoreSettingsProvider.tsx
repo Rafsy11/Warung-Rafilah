@@ -13,7 +13,7 @@ const STORAGE_SYNC_KEY = 'fahinex-store-settings-updated';
 interface StoreSettingsContextValue {
   settings: StoreSettings;
   loading: boolean;
-  refreshSettings: () => Promise<void>;
+  refreshSettings: (forceAuthenticated?: boolean) => Promise<void>;
   updateSettings: (patch: StoreSettingsPatch) => Promise<{ ok: boolean; error?: string; settings?: StoreSettings }>;
 }
 
@@ -42,8 +42,22 @@ export function StoreSettingsProvider({ children }: { children: React.ReactNode 
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_STORE_SETTINGS);
   const [loading, setLoading] = useState(true);
 
-  const refreshSettings = useCallback(async () => {
+  const refreshSettings = useCallback(async (forceAuthenticated = false) => {
     try {
+      const isPublicLoginRoute =
+        !forceAuthenticated &&
+        typeof window !== 'undefined' &&
+        window.location.pathname === '/login';
+
+      if (isPublicLoginRoute) {
+        const pubRes = await fetch('/api/store-settings/public', { cache: 'no-store' });
+        if (pubRes.ok) {
+          const pubData = (await pubRes.json()) as Partial<StoreSettings>;
+          setSettings(prev => normalizeStoreSettings({ ...prev, ...pubData }));
+        }
+        return;
+      }
+
       const res = await fetch('/api/store-settings', { cache: 'no-store' });
       if (res.ok) {
         const data = (await res.json()) as Partial<StoreSettings>;

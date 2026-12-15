@@ -7,6 +7,8 @@ import { validateRequest, loginSchema } from '@/lib/validation';
 import { getJwtSecret } from '@/lib/runtime-env';
 
 const JWT_SECRET = getJwtSecret();
+const SESSION_DURATION_DEFAULT_SEC = 60 * 60 * 24;
+const SESSION_DURATION_REMEMBER_SEC = 60 * 60 * 24 * 30;
 
 export async function POST(req: Request) {
   const ip = getClientIp(req);
@@ -31,7 +33,11 @@ export async function POST(req: Request) {
       );
     }
 
-    const { username, pin } = validation.data;
+    const { username, pin, rememberMe } = validation.data;
+    const normalizedUsername = username.trim().toLowerCase();
+    const sessionDurationSec = rememberMe
+      ? SESSION_DURATION_REMEMBER_SEC
+      : SESSION_DURATION_DEFAULT_SEC;
 
     // 1. IP-wide rate limit (15 attempts per 5 mins) to protect against credential stuffing
     const ipRateLimitKey = `login:ip:${ip}`;
@@ -60,7 +66,7 @@ export async function POST(req: Request) {
     }
 
     // 2. Account-specific rate limit (5 attempts per 5 mins)
-    const rateLimitKey = `login:account:${username}`;
+    const rateLimitKey = `login:account:${normalizedUsername}`;
     if (rateLimiter.isRateLimited(rateLimitKey, RATE_LIMITS.LOGIN.limit, RATE_LIMITS.LOGIN.windowMs)) {
       const retryAfter = rateLimiter.getTimeUntilReset(rateLimitKey, RATE_LIMITS.LOGIN.windowMs);
       await logAudit({
@@ -86,7 +92,10 @@ export async function POST(req: Request) {
     }
 
     // Always perform exactly one expensive comparison, including unknown accounts.
-    const lookup = await pool.query('SELECT id, username, full_name, role, pin_hash, is_active FROM core.users WHERE username=$1', [username]);
+    const lookup = await pool.query(
+      'SELECT id, username, full_name, role, pin_hash, is_active FROM core.users WHERE LOWER(username) = $1 LIMIT 1',
+      [normalizedUsername]
+    );
     const candidate = lookup.rows[0];
     const dummyHash = '$2a$12$e8Y5lqfQvM1wS5YgC6eIquP9lC6dC0x7.hEaL1lG6qJ2bC8kL4e2G';
     const verified = await pool.query('SELECT crypt($1,$2) = $2 AS valid', [pin,candidate?.pin_hash || dummyHash]);
@@ -129,7 +138,7 @@ export async function POST(req: Request) {
       full_name: user.full_name,
       role:      user.role,
       jti:       crypto.randomUUID(),
-      exp:       Math.floor(Date.now() / 1000) + 60 * 60 * 24,
+      exp:       Math.floor(Date.now() / 1000) + sessionDurationSec,
     };
     const payload   = Buffer.from(JSON.stringify(payloadObj)).toString('base64url');
     const signature = crypto
@@ -167,7 +176,7 @@ export async function POST(req: Request) {
       secure:   isHttps || process.env.NODE_ENV === 'production',
       sameSite: 'lax',
       path:     '/',
-      maxAge:   60 * 60 * 24,
+      maxAge:   sessionDurationSec,
     });
 
 

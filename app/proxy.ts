@@ -82,7 +82,10 @@ export async function proxy(req: NextRequest) {
           WHERE s.token_hash=$1 AND s.user_id=$2 AND s.expires_at>now() AND u.is_active=true`,
           [createHash('sha256').update(token).digest('hex'),decoded.sub]);
         if (!session.rows.length || session.rows[0].role !== decoded.role) decoded = null;
-      } catch { return NextResponse.json({ error: 'Database belum siap. Coba kembali.' }, { status: 503 }); }
+      } catch (err) {
+        console.error('Session DB check failed:', err instanceof Error ? err.message : err);
+        return NextResponse.json({ error: 'Database belum siap. Coba kembali.' }, { status: 503 });
+      }
     }
   }
 
