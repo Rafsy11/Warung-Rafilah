@@ -9,6 +9,8 @@ import {
 } from 'lucide-react';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import { slugifyStoreName } from '@/lib/store-settings-types';
+import { jakartaDate } from '@/lib/mobile-api';
+import { SkeletonCardGrid } from '@/components/ui/Skeleton';
 
 interface FinancialData {
   startDate: string;
@@ -50,7 +52,7 @@ interface FinancialData {
 export default function FinancialAccountingTab() {
   const { settings: storeSettings } = useStoreSettings();
   const ppobEnabled = storeSettings.ppob_enabled;
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = jakartaDate();
   const [dateRangeType, setDateRangeType] = useState<'today' | '7days' | 'month' | 'custom'>('today');
   const [startDate, setStartDate] = useState(todayStr);
   const [endDate, setEndDate] = useState(todayStr);
@@ -79,14 +81,14 @@ export default function FinancialAccountingTab() {
   const handleRangeChange = (type: 'today' | '7days' | 'month') => {
     setDateRangeType(type);
     const now = new Date();
-    const end = now.toISOString().slice(0, 10);
+    const end = jakartaDate(now);
     let start = end;
 
     if (type === '7days') {
       const sevenDaysAgo = new Date(now.getTime() - 6 * 24 * 60 * 60 * 1000);
-      start = sevenDaysAgo.toISOString().slice(0, 10);
+      start = jakartaDate(sevenDaysAgo);
     } else if (type === 'month') {
-      start = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+      start = `${end.slice(0, 7)}-01`;
     }
 
     setStartDate(start);
@@ -208,21 +210,23 @@ export default function FinancialAccountingTab() {
           </button>
 
           <button
+            type="button"
             onClick={exportToCsv}
-            className="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl flex items-center gap-1.5 shadow-sm transition-all cursor-pointer active:scale-95"
+            className="px-3.5 py-2 bg-primary hover:bg-primary-hover text-on-primary font-semibold text-xs rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer"
             title="Export ke Excel (CSV)"
           >
-            <Download size={15} />
-            <span>Export CSV</span>
+            <Download size={15} aria-hidden="true" />
+            <span>Ekspor CSV</span>
           </button>
         </div>
       </div>
 
       {loading && !data ? (
-        <div className="flex flex-col items-center justify-center h-64 text-on-surface-variant gap-2">
-          <RefreshCw size={28} className="animate-spin text-primary" />
-          <span className="text-xs font-semibold">Menghitung buku kas & laporan keuangan...</span>
-        </div>
+        <SkeletonCardGrid
+          count={ppobEnabled ? 4 : 3}
+          columnsClassName={`grid-cols-1 sm:grid-cols-2 ${ppobEnabled ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}
+          label="Menghitung buku kas dan laporan keuangan..."
+        />
       ) : data ? (
         <>
           {/* Top KPI Metrics */}

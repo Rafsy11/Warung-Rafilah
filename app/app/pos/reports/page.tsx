@@ -3,15 +3,18 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   BarChart3, TrendingUp, Wallet, ShoppingCart, ArrowLeft,
-  RefreshCw, ChevronDown, ChevronUp, Loader2, AlertCircle,
+  RefreshCw, ChevronDown, ChevronUp, AlertCircle,
   Smartphone, FileText, QrCode, ArrowDownCircle, ArrowRightLeft,
   DollarSign, PackageSearch, Download, History, Award, Banknote,
-  AlertTriangle, Skull, Bug, ShieldAlert, TrendingDown, Package
+  AlertTriangle, PackageX, ShieldAlert, TrendingDown, Package,
+  Sun, Moon, Printer
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import FahinexLogo from '@/components/brand/FahinexLogo';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import { slugifyStoreName } from '@/lib/store-settings-types';
+import { jakartaDate } from '@/lib/mobile-api';
+import { SkeletonCardGrid, SkeletonTableRows } from '@/components/ui/Skeleton';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -119,10 +122,68 @@ function formatRp(val: string | number): string {
 }
 
 function todayISO(): string {
-  return new Date().toISOString().slice(0, 10);
+  return jakartaDate();
 }
 
 // ─── Sub-components ──────────────────────────────────────────────────────────
+
+function PaymentMixBar({
+  cash,
+  qris,
+  transfer,
+}: {
+  cash: number;
+  qris: number;
+  transfer: number;
+}) {
+  const total = Math.max(0, cash) + Math.max(0, qris) + Math.max(0, transfer);
+  if (total <= 0) return null;
+
+  const segments = [
+    { key: 'cash', label: 'Tunai', amount: Math.max(0, cash), colorClass: 'bg-primary' },
+    { key: 'qris', label: 'QRIS', amount: Math.max(0, qris), colorClass: 'bg-signal-teal' },
+    { key: 'transfer', label: 'Transfer', amount: Math.max(0, transfer), colorClass: 'bg-warning' },
+  ].filter(s => s.amount > 0);
+
+  return (
+    <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-4 flex flex-col gap-3 print-surface">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-on-surface">Komposisi Metode Pembayaran</span>
+        <span className="font-mono text-xs text-on-surface-variant">{formatRp(total)}</span>
+      </div>
+      <div
+        role="img"
+        aria-label={`Komposisi pembayaran: ${segments.map(s => `${s.label} ${((s.amount / total) * 100).toFixed(1)}%`).join(', ')}`}
+        className="w-full h-2.5 rounded-full bg-surface-container-high overflow-hidden flex gap-0.5"
+      >
+        {segments.map(seg => {
+          const pct = (seg.amount / total) * 100;
+          return (
+            <div
+              key={seg.key}
+              className={`h-full ${seg.colorClass} transition-all`}
+              style={{ width: `${Math.max(pct, 2)}%` }}
+              title={`${seg.label}: ${formatRp(seg.amount)} (${pct.toFixed(1)}%)`}
+            />
+          );
+        })}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs">
+        {segments.map(seg => {
+          const pct = ((seg.amount / total) * 100).toFixed(1);
+          return (
+            <div key={seg.key} className="inline-flex items-center gap-2">
+              <span className={`w-2.5 h-2.5 rounded-sm ${seg.colorClass}`} aria-hidden="true" />
+              <span className="text-on-surface-variant font-medium">{seg.label}</span>
+              <span className="font-mono font-semibold text-on-surface">{pct}%</span>
+              <span className="font-mono text-on-surface-variant">({formatRp(seg.amount)})</span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 function StatCard({
   label, value, sub, icon: Icon, accent = 'secondary',
@@ -146,14 +207,14 @@ function StatCard({
     tertiary:    'bg-tertiary-container text-on-tertiary-container',
   };
   return (
-    <div className={`rounded-xl border p-4 flex gap-3 items-start ${colors[accent]}`}>
+    <div className={`rounded-xl border p-4 flex gap-3 items-start print-surface ${colors[accent]}`}>
       <div className={`p-2 rounded-lg shrink-0 ${iconColors[accent]}`}>
-        <Icon size={18} />
+        <Icon size={18} aria-hidden="true" />
       </div>
       <div className="min-w-0 flex-1">
-        <div className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider truncate">{label}</div>
-        <div className="font-headline-sm text-headline-sm text-on-surface font-bold leading-tight mt-0.5">{value}</div>
-        {sub && <div className="font-label-sm text-label-sm text-on-surface-variant mt-0.5">{sub}</div>}
+        <div className="text-xs font-medium text-on-surface-variant truncate">{label}</div>
+        <div className="font-mono text-lg sm:text-xl text-on-surface font-bold leading-tight mt-1">{value}</div>
+        {sub && <div className="text-xs text-on-surface-variant mt-1">{sub}</div>}
       </div>
     </div>
   );
@@ -189,6 +250,30 @@ export default function ReportsPage() {
   
   const [showTxs, setShowTxs]               = useState(false);
   const [userRole, setUserRole]             = useState('');
+  const [dark, setDark]                     = useState(true);
+
+  useEffect(() => {
+    const syncTheme = () => setDark(document.documentElement.classList.contains('dark'));
+    syncTheme();
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'theme') {
+        const nextDark = e.newValue !== 'light';
+        document.documentElement.classList.toggle('dark', nextDark);
+        document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', nextDark ? 'dark' : 'light');
+        setDark(nextDark);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  const toggleTheme = () => {
+    const nextDark = !dark;
+    document.documentElement.classList.toggle('dark', nextDark);
+    document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', nextDark ? 'dark' : 'light');
+    try { localStorage.setItem('theme', nextDark ? 'dark' : 'light'); } catch { /* noop */ }
+    setDark(nextDark);
+  };
 
   // Auth guard
   useEffect(() => {
@@ -384,90 +469,111 @@ export default function ReportsPage() {
     <div className="bg-background text-on-background min-h-[100dvh] w-full flex flex-col font-body-md select-none">
 
       {/* Header */}
-      <header className="bg-surface-container flex flex-wrap items-center gap-2.5 sm:gap-4 px-3 sm:px-6 py-2.5 min-h-14 border-b border-outline-variant shrink-0 z-50">
+      <header className="bg-surface-container flex flex-wrap items-center gap-2.5 sm:gap-4 px-3 sm:px-6 py-2.5 min-h-14 border-b border-outline-variant shrink-0 z-50 print-hidden">
         <button
+          type="button"
           onClick={() => router.push('/')}
           className="p-2 hover:bg-surface-container-highest rounded-lg text-on-surface-variant hover:text-primary transition-colors cursor-pointer"
-          aria-label="Kembali"
+          aria-label="Kembali ke Kasir"
         >
           <ArrowLeft size={18} />
         </button>
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
           <FahinexLogo variant="mark" tone="auto" size="xs" />
           <div className="h-5 w-px bg-outline-variant" aria-hidden="true" />
-          <BarChart3 size={18} className="text-primary" />
-          <h1 className="font-heading text-base sm:text-lg font-bold text-on-surface">Laporan Detail · {storeSettings.store_name}</h1>
+          <BarChart3 size={18} className="text-primary shrink-0" aria-hidden="true" />
+          <h1 className="font-heading text-base sm:text-lg font-bold text-on-surface truncate">Laporan Detail · {storeSettings.store_name}</h1>
         </div>
-        <div className="ml-auto flex flex-wrap items-center gap-2 sm:gap-3">
+        <div className="ml-auto flex flex-wrap items-center gap-2">
           <input
             type="date"
+            aria-label="Pilih tanggal laporan"
             value={date}
             max={todayISO()}
             onChange={e => setDate(e.target.value)}
-            className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-1.5 text-on-surface font-label-md text-label-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors"
+            className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-1.5 text-on-surface font-mono text-xs font-medium focus:border-signal-teal outline-none transition-colors"
           />
           <button
+            type="button"
             onClick={() => reload(date)}
             disabled={isLoading}
-            className="p-2 hover:bg-surface-container-highest rounded-lg text-on-surface-variant hover:text-primary transition-colors disabled:opacity-40 cursor-pointer"
-            aria-label="Refresh"
+            className="p-2 hover:bg-surface-container-highest rounded-lg text-on-surface-variant hover:text-on-surface transition-colors disabled:opacity-40 cursor-pointer"
+            aria-label="Muat ulang data laporan"
+            title="Muat ulang"
           >
             <RefreshCw size={16} className={isLoading ? 'animate-spin' : ''} />
           </button>
           <button
+            type="button"
+            onClick={toggleTheme}
+            className="p-2 hover:bg-surface-container-highest rounded-lg text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer"
+            aria-label={dark ? 'Gunakan mode terang' : 'Gunakan mode gelap'}
+            title={dark ? 'Mode Terang' : 'Mode Gelap'}
+          >
+            {dark ? <Sun size={16} className="text-warning" /> : <Moon size={16} className="text-secondary" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="bg-surface-container-low hover:bg-surface-container-high text-on-surface border border-outline-variant text-xs font-semibold rounded-lg px-3 py-2 flex items-center gap-1.5 transition-colors cursor-pointer"
+            title="Cetak laporan"
+          >
+            <Printer size={14} aria-hidden="true" />
+            <span className="hidden sm:inline">Cetak</span>
+          </button>
+          <button
+            type="button"
             onClick={handleExportCSV}
             className="bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold rounded-lg px-3.5 py-2 flex items-center gap-1.5 transition-colors cursor-pointer"
           >
-            <Download size={14} />
-            Ekspor CSV
+            <Download size={14} aria-hidden="true" />
+            <span>Ekspor CSV</span>
           </button>
         </div>
       </header>
 
-      {/* Tab Switcher */}
-      <div className="bg-surface-container-lowest border-b border-outline-variant px-3 sm:px-6 py-2 shrink-0 flex gap-2 overflow-x-auto no-scrollbar">
-        <button
-          onClick={() => setActiveTab('financial')}
-          className={`font-label-md text-label-md px-3.5 py-2 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-            activeTab === 'financial'
-              ? 'bg-primary text-on-primary font-semibold'
-              : 'text-on-surface-variant hover:bg-surface-container-high/50'
-          }`}
-        >
-          Ringkasan Finansial
-        </button>
-        <button
-          onClick={() => setActiveTab('profit')}
-          className={`font-label-md text-label-md px-3.5 py-2 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-            activeTab === 'profit'
-              ? 'bg-primary text-on-primary font-semibold'
-              : 'text-on-surface-variant hover:bg-surface-container-high/50'
-          }`}
-        >
-          Laba Produk
-        </button>
-        {ppobEnabled && (
-          <button
-            onClick={() => setActiveTab('closings')}
-            className={`font-label-md text-label-md px-3.5 py-2 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-              activeTab === 'closings'
-                ? 'bg-primary text-on-primary font-semibold'
-                : 'text-on-surface-variant hover:bg-surface-container-high/50'
-            }`}
-          >
-            Histori Tutup Kas Agen
-          </button>
-        )}
-        <button
-          onClick={() => setActiveTab('net-profit')}
-          className={`font-label-md text-label-md px-3.5 py-2 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-            activeTab === 'net-profit'
-              ? 'bg-primary text-on-primary font-semibold'
-              : 'text-on-surface-variant hover:bg-surface-container-high/50'
-          }`}
-        >
-          Laba Rugi Bersih
-        </button>
+      {/* Print-only Report Masthead */}
+      <div className="hidden print:block px-6 pt-4 pb-2 border-b border-slate-300">
+        <h1 className="font-heading text-lg font-bold">Laporan Harian — {storeSettings.store_name}</h1>
+        <p className="text-xs font-mono">Tanggal: {date} (WIB)</p>
+      </div>
+
+      {/* Accessible Tab Switcher (Modern Web Guidance: role=tablist + non-color indicator + edge fade) */}
+      <div
+        role="tablist"
+        aria-label="Kategori Laporan"
+        className="bg-surface-container-lowest border-b border-outline-variant px-3 sm:px-6 pt-1.5 shrink-0 flex gap-1.5 overflow-x-auto no-scrollbar fahinex-tab-scroller fahinex-tab-scroller--always-fade print-hidden"
+      >
+        {(
+          [
+            { id: 'financial', label: 'Ringkasan Finansial' },
+            { id: 'profit', label: 'Laba Produk' },
+            ...(ppobEnabled ? [{ id: 'closings' as const, label: 'Histori Tutup Kas Agen' }] : []),
+            { id: 'net-profit', label: 'Laba Rugi Bersih' },
+          ] as Array<{ id: 'financial' | 'profit' | 'closings' | 'net-profit'; label: string }>
+        ).map(tab => {
+          const selected = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              id={`reports-tab-${tab.id}`}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={e => {
+                setActiveTab(tab.id);
+                e.currentTarget.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+              }}
+              className={`fahinex-tab-btn text-xs sm:text-[13px] px-3.5 py-2.5 rounded-t-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                selected
+                  ? 'text-on-surface font-semibold bg-surface-container-low/70'
+                  : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high/40 font-medium'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
       </div>
 
       <main className="flex-1 p-3.5 sm:p-6 overflow-y-auto flex flex-col gap-5 sm:gap-6 max-w-5xl mx-auto w-full">
@@ -476,18 +582,16 @@ export default function ReportsPage() {
             {/* ── WARUNG SECTION ────────────────────────────────────────────── */}
             <section className="flex flex-col gap-3">
               <div className="flex items-center gap-2">
-                <ShoppingCart size={16} className="text-secondary" />
-                <h2 className="font-label-lg text-label-lg font-bold text-on-surface uppercase tracking-wider">Penjualan Ritel</h2>
+                <ShoppingCart size={16} className="text-primary" aria-hidden="true" />
+                <h2 className="font-heading text-sm font-bold text-on-surface">Penjualan Ritel</h2>
               </div>
 
               {loadingWarung ? (
-                <div className="flex items-center gap-2 text-on-surface-variant py-4">
-                  <Loader2 size={18} className="animate-spin" /> Memuat data penjualan...
-                </div>
+                <SkeletonCardGrid count={6} label="Memuat ringkasan penjualan..." />
               ) : !warung || Number(warung.transaction_count) === 0 ? (
-                <div className="bg-surface-container rounded-xl border border-outline-variant p-6 flex items-center gap-3 text-on-surface-variant">
-                  <PackageSearch size={20} />
-                  <span className="font-body-md text-body-md">Tidak ada transaksi penjualan pada tanggal ini.</span>
+                <div className="bg-surface-container-lowest rounded-xl border border-outline-variant p-6 flex items-center gap-3 text-on-surface-variant">
+                  <PackageSearch size={20} aria-hidden="true" />
+                  <span className="text-sm">Tidak ada transaksi penjualan pada tanggal ini.</span>
                 </div>
               ) : (
                 <div className="flex flex-col gap-3">
@@ -499,13 +603,13 @@ export default function ReportsPage() {
                         accent="secondary"
                       />
                       <StatCard
-                        label="Gross Revenue"
+                        label="Omzet Kotor (Gross)"
                         value={formatRp(warung.gross_revenue)}
                         icon={TrendingUp}
                         accent="secondary"
                       />
                       <StatCard
-                        label="Gross Margin"
+                        label="Laba Kotor (Margin)"
                         value={formatRp(warung.gross_margin)}
                         sub={
                           Number(warung.gross_revenue) > 0
@@ -516,6 +620,11 @@ export default function ReportsPage() {
                         accent="tertiary"
                       />
                     </div>
+                    <PaymentMixBar
+                      cash={Number(warung.cash_revenue || 0)}
+                      qris={Number(warung.qris_revenue || 0)}
+                      transfer={Number(warung.transfer_revenue || 0)}
+                    />
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <StatCard
                         label="Pendapatan Tunai (Cash)"
@@ -541,25 +650,25 @@ export default function ReportsPage() {
 
               {/* Transaction list toggle */}
               {!loadingWarung && (warung?.transaction_count ?? 0) > 0 && (
-                <div className="bg-surface-container rounded-xl border border-outline-variant overflow-hidden shadow-inner">
+                <div className="bg-surface-container-lowest rounded-xl border border-outline-variant overflow-hidden print-surface">
                   <button
+                    type="button"
+                    aria-expanded={showTxs}
                     onClick={() => setShowTxs(v => !v)}
                     className="w-full flex items-center justify-between px-4 py-3 hover:bg-surface-container-high transition-colors cursor-pointer"
                   >
-                    <span className="font-label-md text-label-md text-on-surface font-semibold">Daftar Transaksi Kasir ({transactions.length})</span>
+                    <span className="text-xs sm:text-sm text-on-surface font-semibold">Daftar Transaksi Kasir ({transactions.length})</span>
                     {showTxs ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                   </button>
                   {showTxs && (
-                    <div className="border-t border-outline-variant/30 overflow-x-auto">
+                    <div className="border-t border-outline-variant/40 overflow-x-auto">
                       {loadingTxs ? (
-                        <div className="flex items-center justify-center p-6 text-on-surface-variant">
-                          <Loader2 size={18} className="animate-spin mr-2" /> Memuat...
-                        </div>
+                        <SkeletonTableRows rows={4} label="Memuat daftar transaksi..." />
                       ) : transactions.length === 0 ? (
-                        <div className="p-4 text-on-surface-variant font-body-md text-body-md text-center">Tidak ada data.</div>
+                        <div className="p-4 text-on-surface-variant text-sm text-center">Tidak ada data.</div>
                       ) : (
-                        <table className="w-full text-left border-collapse font-label-md text-label-md">
-                          <thead className="bg-surface-container-highest text-on-surface-variant font-label-sm text-label-sm uppercase tracking-wider">
+                        <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                          <thead className="bg-surface-container-low text-on-surface-variant text-xs font-semibold">
                             <tr>
                               <th className="p-3 pl-4">Kode Transaksi</th>
                               <th className="p-3 text-right">Total</th>
@@ -602,7 +711,7 @@ export default function ReportsPage() {
             <section className="flex flex-col gap-3">
               <div className="flex items-center gap-2">
                 <Wallet size={16} className="text-primary" />
-                <h2 className="font-label-lg text-label-lg font-bold text-on-surface uppercase tracking-wider">Agent</h2>
+                <h2 className="font-heading text-sm font-bold text-on-surface">Layanan Agen</h2>
                 {agent?.closing && (
                   <span className={`ml-2 px-2 py-0.5 rounded-full text-[10px] font-bold ${
                     agent.closing.status === 'closed'
@@ -615,9 +724,7 @@ export default function ReportsPage() {
               </div>
 
               {loadingAgent ? (
-                <div className="flex items-center gap-2 text-on-surface-variant py-4">
-                  <Loader2 size={18} className="animate-spin" /> Memuat data agen...
-                </div>
+                <SkeletonCardGrid count={4} columnsClassName="grid-cols-1 sm:grid-cols-2 lg:grid-cols-4" label="Memuat data agen..." />
               ) : !agent || agent.transaction_count === 0 ? (
                 <div className="bg-surface-container rounded-xl border border-outline-variant p-6 flex items-center gap-3 text-on-surface-variant">
                   <PackageSearch size={20} />
@@ -655,8 +762,8 @@ export default function ReportsPage() {
                   {/* Per-service breakdown */}
                   {agent.breakdown.length > 0 && (
                     <div className="bg-surface-container rounded-xl border border-outline-variant p-4">
-                      <div className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider mb-3 font-semibold">
-                        Breakdown per Layanan Agen
+                      <div className="text-xs text-on-surface-variant mb-3 font-semibold">
+                        Rincian per Layanan Agen
                       </div>
                       <div className="flex flex-col gap-2">
                         {agent.breakdown.map(b => {
@@ -702,7 +809,7 @@ export default function ReportsPage() {
               <section className="flex flex-col gap-3">
                 <div className="flex items-center gap-2">
                   <AlertTriangle size={16} className="text-error" />
-                  <h2 className="font-label-lg text-label-lg font-bold text-error uppercase tracking-wider">Peringatan Kedaluwarsa ({expiringProducts.length} Produk)</h2>
+                  <h2 className="font-heading text-sm font-bold text-error">Peringatan Kedaluwarsa ({expiringProducts.length} Produk)</h2>
                 </div>
                 <div className="bg-error-container/20 border border-error/20 rounded-xl p-4">
                   <div className="flex flex-col gap-2">
@@ -733,33 +840,31 @@ export default function ReportsPage() {
 
         {/* Tab Laba Produk */}
         {activeTab === 'profit' && (
-          <section className="flex flex-col gap-4 bg-surface-container rounded-xl border border-outline-variant p-4 overflow-hidden shadow-md">
-            <div className="flex justify-between items-center shrink-0 border-b border-outline-variant/30 pb-3">
+          <section className="flex flex-col gap-4 bg-surface-container-lowest rounded-xl border border-outline-variant p-4 overflow-hidden print-surface">
+            <div className="flex justify-between items-center shrink-0 border-b border-outline-variant/40 pb-3">
               <div className="flex items-center gap-2">
-                <DollarSign size={20} className="text-secondary" />
-                <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">Analisis Kinerja & Laba Produk</h2>
+                <DollarSign size={18} className="text-primary" aria-hidden="true" />
+                <h2 className="font-heading text-base text-on-surface font-bold">Analisis Kinerja &amp; Laba Produk</h2>
               </div>
             </div>
 
             <div tabIndex={0} role="region" aria-label="Tabel rincian laporan" className="flex-1 responsive-table-region border border-outline-variant rounded-lg bg-surface-dim">
               {loadingPerformance ? (
-                <div className="flex items-center justify-center h-48 text-on-surface-variant">
-                  <Loader2 size={24} className="animate-spin mr-2" /> Memuat analisis produk...
-                </div>
+                <SkeletonTableRows rows={6} label="Memuat analisis produk..." />
               ) : performance.length === 0 ? (
-                <div className="flex items-center justify-center h-48 text-on-surface-variant">
+                <div className="flex items-center justify-center h-48 text-on-surface-variant text-sm">
                   Tidak ada barang terjual pada tanggal ini.
                 </div>
               ) : (
-                <table className="w-full text-left border-collapse font-label-md text-label-md">
+                <table className="w-full text-left border-collapse text-xs sm:text-sm">
                   <thead>
-                    <tr className="bg-surface-container border-b border-outline-variant font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider sticky top-0 z-10">
+                    <tr className="bg-surface-container-low border-b border-outline-variant text-xs font-semibold text-on-surface-variant sticky top-0 z-10">
                       <th className="p-3 pl-4">Barcode</th>
                       <th className="p-3">Nama Produk</th>
                       <th className="p-3">Kategori</th>
                       <th className="p-3 text-center">Terjual</th>
                       <th className="p-3 text-right">Omzet Penjualan</th>
-                      <th className="p-3 text-right text-success">Total Profit (Margin)</th>
+                      <th className="p-3 text-right text-success">Total Profit</th>
                       <th className="p-3 text-center">Margin %</th>
                     </tr>
                   </thead>
@@ -767,19 +872,25 @@ export default function ReportsPage() {
                     {performance.map(p => {
                       const omzet = Number(p.total_revenue);
                       const untung = Number(p.total_margin);
-                      const marginPct = omzet > 0 ? ((untung / omzet) * 100).toFixed(1) : '0';
+                      const marginNum = omzet > 0 ? Math.max(0, Math.min(100, (untung / omzet) * 100)) : 0;
+                      const marginPct = omzet > 0 ? ((untung / omzet) * 100).toFixed(1) : '0.0';
                       return (
                         <tr key={p.barcode} className="hover:bg-surface-container-high/40 transition-colors">
-                          <td className="p-3 pl-4 font-mono text-[11px] opacity-75">{p.barcode}</td>
+                          <td className="p-3 pl-4 font-mono text-[11px] text-on-surface-variant">{p.barcode}</td>
                           <td className="p-3 font-semibold text-on-surface">{p.name}</td>
-                          <td className="p-3 capitalize text-on-surface-variant/80">{p.category}</td>
-                          <td className="p-3 text-center font-bold">{Number(p.total_qty)} {p.unit}</td>
+                          <td className="p-3 capitalize text-on-surface-variant">{p.category}</td>
+                          <td className="p-3 text-center font-mono font-bold">{Number(p.total_qty)} {p.unit}</td>
                           <td className="p-3 text-right font-semibold font-mono">{formatRp(p.total_revenue)}</td>
                           <td className="p-3 text-right font-bold text-success font-mono">{formatRp(p.total_margin)}</td>
-                          <td className="p-3 text-center">
-                            <span className="bg-success-container text-on-success-container border border-success/25 px-2 py-0.5 rounded text-[11px] font-bold font-mono">
-                              {marginPct}%
-                            </span>
+                          <td className="p-3">
+                            <div className="flex flex-col items-center gap-1 min-w-20">
+                              <span className="bg-success-container text-on-success-container border border-success/25 px-2 py-0.5 rounded text-[11px] font-bold font-mono">
+                                {marginPct}%
+                              </span>
+                              <div className="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden" aria-hidden="true">
+                                <div className="h-full bg-signal-teal rounded-full" style={{ width: `${Math.max(marginNum, 4)}%` }} />
+                              </div>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -793,27 +904,25 @@ export default function ReportsPage() {
 
         {/* Tab Histori Tutup Kas (Opt-in PPOB Only) */}
         {ppobEnabled && activeTab === 'closings' && (
-          <section className="flex flex-col gap-4 bg-surface-container rounded-xl border border-outline-variant p-4 overflow-hidden shadow-md">
-            <div className="flex justify-between items-center shrink-0 border-b border-outline-variant/30 pb-3">
+          <section className="flex flex-col gap-4 bg-surface-container-lowest rounded-xl border border-outline-variant p-4 overflow-hidden print-surface">
+            <div className="flex justify-between items-center shrink-0 border-b border-outline-variant/40 pb-3">
               <div className="flex items-center gap-2">
-                <History size={20} className="text-secondary" />
-                <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">Histori Tutup Kas Harian Agen</h2>
+                <History size={18} className="text-primary" aria-hidden="true" />
+                <h2 className="font-heading text-base text-on-surface font-bold">Histori Tutup Kas Harian Agen</h2>
               </div>
             </div>
 
             <div tabIndex={0} role="region" aria-label="Tabel rincian laporan" className="flex-1 responsive-table-region border border-outline-variant rounded-lg bg-surface-dim">
               {loadingClosings ? (
-                <div className="flex items-center justify-center h-48 text-on-surface-variant">
-                  <Loader2 size={24} className="animate-spin mr-2" /> Memuat histori tutup kas...
-                </div>
+                <SkeletonTableRows rows={5} label="Memuat histori tutup kas..." />
               ) : closings.length === 0 ? (
-                <div className="flex items-center justify-center h-48 text-on-surface-variant">
+                <div className="flex items-center justify-center h-48 text-on-surface-variant text-sm">
                   Belum ada catatan tutup kas agen.
                 </div>
               ) : (
-                <table className="w-full text-left border-collapse font-label-md text-label-md">
+                <table className="w-full text-left border-collapse text-xs sm:text-sm">
                   <thead>
-                    <tr className="bg-surface-container border-b border-outline-variant font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider sticky top-0 z-10">
+                    <tr className="bg-surface-container-low border-b border-outline-variant text-xs font-semibold text-on-surface-variant sticky top-0 z-10">
                       <th className="p-3 pl-4">Tanggal Closing</th>
                       <th className="p-3 text-right">Saldo Float Awal</th>
                       <th className="p-3 text-right">Saldo Float Akhir</th>
@@ -848,16 +957,14 @@ export default function ReportsPage() {
         {activeTab === 'net-profit' && (
           <section className="flex flex-col gap-4">
             <div className="flex items-center gap-2">
-              <TrendingDown size={16} className="text-secondary" />
-              <h2 className="font-label-lg text-label-lg font-bold text-on-surface uppercase tracking-wider">Laporan Laba Rugi Bersih — {date}</h2>
+              <TrendingDown size={16} className="text-primary" aria-hidden="true" />
+              <h2 className="font-heading text-sm font-bold text-on-surface">Laporan Laba Rugi Bersih — {date}</h2>
             </div>
 
             {loadingNetProfit ? (
-              <div className="flex items-center gap-2 text-on-surface-variant py-8">
-                <Loader2 size={18} className="animate-spin" /> Menghitung laba rugi bersih...
-              </div>
+              <SkeletonCardGrid count={2} columnsClassName="grid-cols-1 sm:grid-cols-2" label="Menghitung laba rugi bersih..." />
             ) : !netProfit ? (
-              <div className="bg-surface-container rounded-xl border border-outline-variant p-6 text-on-surface-variant text-center">
+              <div className="bg-surface-container-lowest rounded-xl border border-outline-variant p-6 text-on-surface-variant text-center text-sm">
                 Tidak ada data untuk tanggal ini.
               </div>
             ) : (
@@ -865,7 +972,7 @@ export default function ReportsPage() {
                 {/* Summary Cards */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <StatCard
-                    label="Gross Revenue (Omzet Ritel)"
+                    label="Omzet Ritel (Gross Revenue)"
                     value={formatRp(netProfit.gross_revenue)}
                     icon={TrendingUp}
                     accent="secondary"
@@ -880,12 +987,12 @@ export default function ReportsPage() {
                 </div>
 
                 {/* Breakdown */}
-                <div className="bg-surface-container rounded-xl border border-outline-variant p-5 flex flex-col gap-4">
-                  <h3 className="font-label-md text-label-md text-on-surface-variant uppercase tracking-wider font-semibold border-b border-outline-variant/30 pb-2">Rincian Perhitungan</h3>
+                <div className="bg-surface-container-lowest rounded-xl border border-outline-variant p-5 flex flex-col gap-4 print-surface">
+                  <h3 className="font-heading text-sm text-on-surface font-semibold border-b border-outline-variant/40 pb-2">Rincian Perhitungan</h3>
                   
-                  <div className="flex flex-col gap-2 font-label-md text-label-md">
+                  <div className="flex flex-col gap-2.5 text-sm">
                     <div className="flex justify-between items-center">
-                      <span className="text-on-surface-variant">Gross Margin Ritel (Jual − Modal)</span>
+                      <span className="text-on-surface-variant">Laba Kotor Ritel (Jual − Modal)</span>
                       <span className="font-bold text-success font-mono">+ {formatRp(netProfit.gross_margin)}</span>
                     </div>
                     {ppobEnabled && (
@@ -894,27 +1001,27 @@ export default function ReportsPage() {
                         <span className="font-bold text-success font-mono">+ {formatRp(netProfit.agent_commission)}</span>
                       </div>
                     )}
-                    <div className="h-px bg-outline-variant/30 my-1" />
+                    <div className="h-px bg-outline-variant/40 my-1" />
                     <div className="flex justify-between items-center">
                       <span className="text-on-surface-variant flex items-center gap-1.5">
-                        <Skull size={14} className="text-error" /> Kerugian Penyusutan (Rusak/Expired/Hilang)
+                        <PackageX size={15} className="text-error shrink-0" aria-hidden="true" /> Kerugian Penyusutan (Rusak/Expired/Hilang)
                       </span>
                       <span className="font-bold text-error font-mono">− {formatRp(netProfit.shrinkage_loss)}</span>
                     </div>
                     <div className="flex justify-between items-center">
                       <span className="text-on-surface-variant flex items-center gap-1.5">
-                        <Package size={14} className="text-warning" /> Biaya Setoran Konsinyasi
+                        <Package size={15} className="text-warning shrink-0" aria-hidden="true" /> Biaya Setoran Konsinyasi
                       </span>
                       <span className="font-bold text-warning font-mono">− {formatRp(netProfit.consignment_cost)}</span>
                     </div>
-                    <div className="h-px bg-outline-variant/30 my-1" />
-                    <div className={`flex justify-between items-center p-3 rounded-lg border ${
+                    <div className="h-px bg-outline-variant/40 my-1" />
+                    <div className={`flex justify-between items-center p-3.5 rounded-lg border ${
                       netProfit.net_profit >= 0 
-                        ? 'bg-success-container border-success/25 text-on-success-container' 
-                        : 'bg-error-container border-error/25 text-on-error-container'
+                        ? 'bg-success-container border-success/30 text-on-success-container' 
+                        : 'bg-error-container border-error/30 text-on-error-container'
                     }`}>
-                      <span className="font-bold text-on-surface text-base">LABA BERSIH (NET PROFIT)</span>
-                      <span className={`font-black text-lg font-mono ${netProfit.net_profit >= 0 ? 'text-success' : 'text-error'}`}>
+                      <span className="font-heading font-bold text-base">Laba Bersih (Net Profit)</span>
+                      <span className="font-black text-lg font-mono">
                         {netProfit.net_profit >= 0 ? '+' : ''}{formatRp(netProfit.net_profit)}
                       </span>
                     </div>
@@ -923,9 +1030,9 @@ export default function ReportsPage() {
 
                 {/* Shrinkage Details */}
                 {netProfit.shrinkage_details && netProfit.shrinkage_details.length > 0 && (
-                  <div className="bg-surface-container rounded-xl border border-outline-variant p-4">
-                    <div className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider mb-3 font-semibold flex items-center gap-1.5">
-                      <Bug size={14} /> Detail Kerugian Penyusutan Hari Ini
+                  <div className="bg-surface-container-lowest rounded-xl border border-outline-variant p-4 print-surface">
+                    <div className="text-xs text-on-surface font-semibold mb-3 flex items-center gap-1.5">
+                      <AlertTriangle size={14} className="text-warning" aria-hidden="true" /> Detail Kerugian Penyusutan Hari Ini
                     </div>
                     <div className="flex flex-col gap-1.5">
                       {netProfit.shrinkage_details.map((d, i) => (

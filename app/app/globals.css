@@ -977,4 +977,394 @@ progress.login-spinner:indeterminate {
     --progress-dash-animation: ;
     --arc-end: 158deg;
   }
+  .fahinex-skeleton {
+    animation: none;
+  }
+  dialog.app-sheet-dialog,
+  dialog.app-sheet-dialog::backdrop,
+  dialog.velo-assistant-dialog,
+  dialog.velo-assistant-dialog::backdrop {
+    transition-duration: 0.08s;
+  }
+}
+
+/* ── Fahinex v1.1: Accessible Shimmer Skeleton ── */
+@keyframes fahinex-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.fahinex-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--surface-container-low) 25%,
+    var(--surface-container-high) 50%,
+    var(--surface-container-low) 75%
+  );
+  background-size: 200% 100%;
+  animation: fahinex-shimmer 1.6s ease-in-out infinite;
+}
+
+/* ── Modern Web Guidance: Responsive Tab Scroller with Scroll-Edge Fade & WCAG 1.4.1 Indicator ── */
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+.fahinex-tab-scroller {
+  --fade-size: 2.25rem;
+  scroll-snap-type: inline proximity;
+  scroll-padding-inline: var(--fade-size);
+}
+
+@supports (animation-timeline: scroll()) {
+  @media (max-width: 1023px) {
+    .fahinex-tab-scroller--mobile-fade {
+      mask:
+        linear-gradient(black, black) no-clip subtract,
+        linear-gradient(to right, black, transparent) 0 0 / var(--fade-start) 100% no-repeat no-clip,
+        linear-gradient(to right, transparent, black) 100% 0 / var(--fade-end) 100% no-repeat no-clip;
+      animation: fahinex-reveal-fade-start linear both, fahinex-hide-fade-end linear both;
+      animation-timeline: scroll(self inline);
+      animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+    }
+  }
+
+  .fahinex-tab-scroller--always-fade {
+    mask:
+      linear-gradient(black, black) no-clip subtract,
+      linear-gradient(to right, black, transparent) 0 0 / var(--fade-start) 100% no-repeat no-clip,
+      linear-gradient(to right, transparent, black) 100% 0 / var(--fade-end) 100% no-repeat no-clip;
+    animation: fahinex-reveal-fade-start linear both, fahinex-hide-fade-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+  }
+}
+
+@keyframes fahinex-reveal-fade-start {
+  to {
+    --fade-start: var(--fade-size);
+  }
+}
+
+@keyframes fahinex-hide-fade-end {
+  from {
+    --fade-end: var(--fade-size);
+  }
+}
+
+.fahinex-tab-btn {
+  position: relative;
+  scroll-snap-align: start;
+}
+
+.fahinex-tab-btn[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0.5rem;
+  inset-block-end: 0;
+  border-block-end: 2.5px solid var(--signal-teal);
+  border-radius: 9999px;
+}
+
+@media (forced-colors: active) {
+  .fahinex-tab-btn[aria-selected="true"]::after {
+    border-block-end-color: Highlight;
+  }
+}
+
+/* ── Modern Web Guidance: Native Top-Layer Bottom Sheet <dialog> (Mobile Operational Menu) ── */
+dialog.app-sheet-dialog {
+  margin: 0;
+  margin-block-start: auto;
+  inset-inline: 0;
+  inset-block-end: 0;
+  inset-block-start: auto;
+  inline-size: 100%;
+  max-inline-size: 100%;
+  max-block-size: calc(88dvh - env(safe-area-inset-top, 0px));
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--outline-variant);
+  border-radius: 18px 18px 0 0;
+  background: var(--surface-container-lowest);
+  color: var(--on-surface);
+  overflow: hidden;
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.2s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.app-sheet-dialog {
+    transform: translateY(20px);
+  }
+}
+
+dialog.app-sheet-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.app-sheet-dialog[open]:where(:not([data-closing])) {
+  display: flex;
+  flex-direction: column;
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@starting-style {
+  dialog.app-sheet-dialog[open]:where(:not([data-closing])) {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+}
+
+dialog.app-sheet-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgba(0, 0, 0, 0);
+  transition-property: background-color, display, overlay;
+  transition-duration: 0.2s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+dialog.app-sheet-dialog[open]:where(:not([data-closing]))::backdrop {
+  background-color: rgba(0, 0, 0, 0.68);
+}
+
+@starting-style {
+  dialog.app-sheet-dialog[open]:where(:not([data-closing]))::backdrop {
+    background-color: rgba(0, 0, 0, 0);
+  }
+}
+
+/* ── Modern Web Guidance: Native Top-Layer Velo Assistant <dialog> ── */
+dialog.velo-assistant-dialog {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--outline-variant);
+  background: var(--surface-container-lowest);
+  color: var(--on-surface);
+  overflow: hidden;
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.18s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+  /* Mobile bottom-sheet geometry */
+  inset-inline: 0;
+  inset-block-end: 0;
+  inset-block-start: auto;
+  inline-size: 100%;
+  max-inline-size: 100%;
+  block-size: min(85dvh, 620px);
+  max-block-size: 88dvh;
+  border-radius: 18px 18px 0 0;
+}
+
+@media (min-width: 640px) {
+  dialog.velo-assistant-dialog {
+    position: fixed;
+    z-index: 60;
+    inset-block-start: 4.75rem;
+    inset-inline-end: 1rem;
+    inset-inline-start: auto;
+    inset-block-end: auto;
+    inline-size: min(24rem, calc(100dvw - 2rem));
+    max-inline-size: 24rem;
+    block-size: min(540px, calc(100dvh - 8rem));
+    max-block-size: calc(100dvh - 8rem);
+    border-radius: 16px;
+  }
+}
+
+dialog.velo-assistant-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.velo-assistant-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgba(0, 0, 0, 0.62);
+}
+
+dialog.velo-assistant-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@starting-style {
+  dialog.velo-assistant-dialog[open] {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+/* ── Modern Web Guidance: Viewport-Aware Popover Menu (Anchor Positioning + Safe Fallback) ── */
+.fahinex-popover-menu {
+  padding: 0.375rem 0;
+  border: 1px solid var(--outline-variant);
+  border-radius: 12px;
+  background: var(--surface-container-lowest);
+  color: var(--on-surface);
+  overflow: hidden;
+}
+
+.fahinex-popover-menu[popover]:not(:popover-open):not(.\:popover-open) {
+  display: none;
+}
+
+@supports (position-area: block-end) {
+  #btn-utility-menu {
+    anchor-name: --utility-menu-trigger;
+  }
+
+  #btn-user-dropdown-toggle {
+    anchor-name: --user-menu-trigger;
+  }
+
+  #utility-menu-popover[popover] {
+    position-anchor: --utility-menu-trigger;
+  }
+
+  #user-dropdown-menu[popover] {
+    position-anchor: --user-menu-trigger;
+  }
+
+  .fahinex-popover-menu[popover] {
+    inset: auto;
+    margin: 0;
+    margin-block-start: 0.5rem;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+@supports not (position-area: block-end) {
+  .fahinex-popover-menu[popover] {
+    position: fixed;
+    inset-block-start: 4.25rem;
+    inset-inline-end: 1rem;
+    inset-inline-start: auto;
+    inset-block-end: auto;
+    margin: 0;
+  }
+}
+
+/* ── Modern Web Guidance: Branded Customizable <select> (Progressive Enhancement) ── */
+.fahinex-select {
+  background-color: var(--surface-dim);
+  color: var(--on-surface);
+  border: 1px solid var(--outline-variant);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.fahinex-select:hover {
+  border-color: var(--outline);
+}
+
+.fahinex-select:focus-visible {
+  outline: 2px solid var(--signal-teal);
+  outline-offset: 1px;
+  border-color: var(--signal-teal);
+}
+
+@supports (appearance: base-select) {
+  .fahinex-select,
+  .fahinex-select::picker(select) {
+    appearance: base-select;
+  }
+
+  .fahinex-select {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .fahinex-select::picker-icon {
+    color: var(--on-surface-variant);
+    transition: rotate 150ms ease;
+  }
+
+  .fahinex-select:open::picker-icon {
+    rotate: 180deg;
+  }
+
+  .fahinex-select::picker(select) {
+    margin-block-start: 0.25rem;
+    padding: 0.25rem;
+    border: 1px solid var(--outline-variant);
+    border-radius: 10px;
+    background: var(--surface-container-lowest);
+    color: var(--on-surface);
+  }
+
+  .fahinex-select option {
+    padding: 0.45rem 0.65rem;
+    border-radius: 6px;
+    color: var(--on-surface);
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .fahinex-select option:hover,
+  .fahinex-select option:focus-visible {
+    background: var(--surface-container-high);
+  }
+
+  .fahinex-select option:checked {
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+    font-weight: 600;
+  }
+
+  .fahinex-select option::checkmark {
+    color: var(--signal-teal);
+  }
+}
+
+/* ── Clean Print Stylesheet for Reports & Accounting ── */
+@media print {
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .print-hidden {
+    display: none !important;
+  }
+
+  .print-surface {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border-color: #cbd5e1 !important;
+    box-shadow: none !important;
+  }
+
+  .responsive-table-region {
+    overflow: visible !important;
+    max-height: none !important;
+  }
 }
