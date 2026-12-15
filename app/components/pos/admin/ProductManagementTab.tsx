@@ -533,7 +533,7 @@ export default function ProductManagementTab({
               placeholder="Cari produk berdasarkan nama / barcode..."
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-10 pr-10 text-on-surface font-label-md text-label-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors placeholder:text-on-surface-variant/40"
+              className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-10 pr-10 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-colors placeholder:text-on-surface-variant/40"
             />
             <Search size={18} className="absolute left-3 top-2.5 text-on-surface-variant/60" />
             <button
@@ -858,7 +858,7 @@ export default function ProductManagementTab({
                   value={barcode}
                   onChange={e => setBarcode(e.target.value)}
                   placeholder="Contoh: 89912345"
-                  className="w-full bg-surface-dim border border-outline-variant rounded-lg pl-3 pr-11 py-2.5 text-on-surface text-sm focus:border-signal-teal focus:ring-1 focus:ring-signal-teal outline-none transition-colors font-mono"
+                  className="w-full bg-surface-dim border border-outline-variant rounded-lg pl-3 pr-11 py-2.5 text-on-surface text-sm focus:border-signal-teal outline-none transition-colors font-mono"
                   required
                   disabled={saving || editingProduct !== null}
                 />
@@ -943,7 +943,7 @@ export default function ProductManagementTab({
                 value={costPrice ? Number(costPrice.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
                 onChange={e => setCostPrice(e.target.value.replace(/[^0-9]/g, ''))}
                 placeholder="0"
-                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-signal-teal focus:ring-1 focus:ring-signal-teal outline-none transition-colors"
+                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-signal-teal outline-none transition-colors"
                 disabled={saving}
               />
             </div>
@@ -958,7 +958,7 @@ export default function ProductManagementTab({
                 value={sellPrice ? Number(sellPrice.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
                 onChange={e => setSellPrice(e.target.value.replace(/[^0-9]/g, ''))}
                 placeholder="0"
-                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-signal-teal focus:ring-1 focus:ring-signal-teal outline-none transition-colors"
+                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-signal-teal outline-none transition-colors"
                 required
                 disabled={saving}
               />
@@ -978,7 +978,7 @@ export default function ProductManagementTab({
                 value={stockQty ? Number(stockQty.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
                 onChange={e => setStockQty(e.target.value.replace(/[^0-9]/g, ''))}
                 placeholder="0"
-                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-signal-teal focus:ring-1 focus:ring-signal-teal outline-none transition-colors"
+                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-signal-teal outline-none transition-colors"
                 required
                 disabled={saving}
               />
@@ -994,7 +994,7 @@ export default function ProductManagementTab({
                 value={reorderThreshold ? Number(reorderThreshold.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
                 onChange={e => setReorderThreshold(e.target.value.replace(/[^0-9]/g, ''))}
                 placeholder="5"
-                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-signal-teal focus:ring-1 focus:ring-signal-teal outline-none transition-colors"
+                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-signal-teal outline-none transition-colors"
                 disabled={saving}
               />
             </div>
@@ -1010,7 +1010,7 @@ export default function ProductManagementTab({
               type="date"
               value={nearestExpiryDate}
               onChange={e => setNearestExpiryDate(e.target.value)}
-              className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-signal-teal focus:ring-1 focus:ring-signal-teal outline-none transition-colors"
+              className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-signal-teal outline-none transition-colors"
               disabled={saving}
             />
           </div>

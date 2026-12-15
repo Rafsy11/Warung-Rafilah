@@ -178,7 +178,7 @@ export default function FinancialAccountingTab() {
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 bg-surface-container-high px-2.5 py-1.5 rounded-xl border border-outline-variant/30 text-xs">
+          <div className="fahinex-input-group flex items-center gap-1.5 bg-surface-container-high px-2.5 py-1.5 rounded-xl border border-outline-variant/30 text-xs">
             <Calendar size={14} className="text-on-surface-variant" />
             <input
               type="date"

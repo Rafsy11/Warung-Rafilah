@@ -310,7 +310,7 @@ export default function CustomersTab({ onToast }: CustomersTabProps) {
             placeholder="Cari pelanggan berdasarkan nama..."
             value={searchCustomerQuery}
             onChange={e => setSearchCustomerQuery(e.target.value)}
-            className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-10 text-on-surface font-label-md text-label-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors placeholder:text-on-surface-variant/40"
+            className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-10 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-colors placeholder:text-on-surface-variant/40"
           />
           <Search size={18} className="absolute left-3 top-2.5 text-on-surface-variant/60" />
         </div>
@@ -475,7 +475,7 @@ export default function CustomersTab({ onToast }: CustomersTabProps) {
                       value={payDebtAmount}
                       onChange={e => setPayDebtAmount(e.target.value)}
                       max={Number(selectedCustomerDetail.current_debt)}
-                      className="w-full bg-surface-dim border border-outline-variant rounded-lg px-2.5 py-2 pl-8 text-sm focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors"
+                      className="w-full bg-surface-dim border border-outline-variant rounded-lg px-2.5 py-2 pl-8 text-sm focus:border-secondary outline-none transition-colors"
                       required
                       disabled={saving}
                     />
@@ -489,7 +489,7 @@ export default function CustomersTab({ onToast }: CustomersTabProps) {
                     placeholder="Misal: Bayar tunai di kasir"
                     value={payDebtNote}
                     onChange={e => setPayDebtNote(e.target.value)}
-                    className="w-full bg-surface-dim border border-outline-variant rounded-lg px-2.5 py-2 text-sm focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors"
+                    className="w-full bg-surface-dim border border-outline-variant rounded-lg px-2.5 py-2 text-sm focus:border-secondary outline-none transition-colors"
                     disabled={saving}
                   />
                 </div>
@@ -603,7 +603,7 @@ export default function CustomersTab({ onToast }: CustomersTabProps) {
               type="text"
               value={customerName}
               onChange={e => setCustomerName(e.target.value)}
-              className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-colors"
+              className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-primary outline-none transition-colors"
               required
               disabled={saving}
             />
@@ -618,7 +618,7 @@ export default function CustomersTab({ onToast }: CustomersTabProps) {
               placeholder="Misal: 08123456789"
               value={customerPhone}
               onChange={e => setCustomerPhone(e.target.value)}
-              className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-colors"
+              className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-primary outline-none transition-colors"
               disabled={saving}
             />
           </div>
@@ -629,7 +629,7 @@ export default function CustomersTab({ onToast }: CustomersTabProps) {
               id="admin-customer-address"
               value={customerAddress}
               onChange={e => setCustomerAddress(e.target.value)}
-              className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-colors h-20 resize-y"
+              className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-primary outline-none transition-colors h-20 resize-y"
               disabled={saving}
             />
           </div>
@@ -642,7 +642,7 @@ export default function CustomersTab({ onToast }: CustomersTabProps) {
               inputMode="numeric"
               value={customerCreditLimit}
               onChange={e => setCustomerCreditLimit(e.target.value)}
-              className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-colors"
+              className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-primary outline-none transition-colors"
               required
               disabled={saving}
             />

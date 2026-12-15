@@ -154,7 +154,7 @@ export function StockAdjustTab({ onToast, onStockAdjusted }: StockAdjustTabProps
                 placeholder="Ketik minimal 2 karakter untuk mencari produk..."
                 value={adjustSearch}
                 onChange={e => setAdjustSearch(e.target.value)}
-                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors"
+                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-colors"
               />
               {adjustSuggestions.length > 0 && (
                 <div className="absolute top-full left-0 right-0 z-50 bg-surface-container-lowest border border-outline-variant rounded-lg mt-1 py-1 max-h-48 overflow-y-auto">
@@ -249,7 +249,7 @@ export function StockAdjustTab({ onToast, onStockAdjusted }: StockAdjustTabProps
             placeholder={isShrinkageType ? 'Misal: 5' : adjustType === 'restock' ? 'Misal: 10' : 'Misal: -2 atau 5'}
             value={adjustQty}
             onChange={e => setAdjustQty(e.target.value)}
-            className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors"
+            className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-colors"
             required
             disabled={saving}
           />
@@ -268,7 +268,7 @@ export function StockAdjustTab({ onToast, onStockAdjusted }: StockAdjustTabProps
             placeholder="Keterangan tambahan (misal: Barang rusak, retur distributor, dll.)"
             value={adjustNote}
             onChange={e => setAdjustNote(e.target.value)}
-            className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-body-md text-body-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors h-16 resize-none"
+            className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-body-md text-body-md focus:border-secondary outline-none transition-colors h-16 resize-none"
             disabled={saving}
           />
         </div>

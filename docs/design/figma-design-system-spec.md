@@ -30,6 +30,7 @@ Setiap variabel wajib mengatur `variable.scopes` secara eksplisit (tidak pernah 
 | `brand/primary-hover` | `#0D9488` | `#044A4D` | `["FRAME_FILL", "SHAPE_FILL"]` |
 | `brand/on-primary` | `#FFFFFF` | `#FFFFFF` | `["TEXT_FILL"]` |
 | `brand/signal-teal` | `#14B8A6` | `#14B8A6` | `["STROKE_COLOR", "TEXT_FILL", "SHAPE_FILL"]` |
+| `focus/ring` | `#14B8A6` (`7.81:1`) | `#008080` (`4.81:1`) | `["STROKE_COLOR"]` |
 | `brand/primary-container` | `#0D2B2B` | `#E0F2F2` | `["FRAME_FILL", "SHAPE_FILL"]` |
 | `brand/on-primary-container` | `#5EEAD4` | `#044A4D` | `["TEXT_FILL"]` |
 
@@ -74,8 +75,8 @@ Setiap variabel wajib mengatur `variable.scopes` secara eksplisit (tidak pernah 
 Semua frame induk wajib menggunakan `figma.createAutoLayout()` dengan sizing `HUG` / `FILL` setelah `appendChild`:
 
 1. **`Brand/FahinexLogo`** (`Variant=Horizontal | Mark | PrintSafe`, `Theme=Dark | Light`)
-2. **`Control/Button`** (`Hierarchy=Primary | Secondary | Destructive | Ghost`, `Size=MD (40px) | LG (48px)`, `State=Default | Hover | Disabled | Loading`)
-3. **`Control/Input & Select`** (`Kind=Text | Numeric | Select`, `State=Default | Focus | Error | Autofill`)
+2. **`Control/Button`** (`Hierarchy=Primary | Secondary | Destructive | Ghost`, `Size=MD (40px) | LG (48px)`, `State=Default | Hover | Disabled | Loading | Focus` — `State=Focus` memakai outer ring offset `2px` terikat `focus/ring`)
+3. **`Control/Input & Select`** (`Kind=Text | Numeric | Select | CompositeGroup`, `State=Default | Focus | Error | Autofill` — **Single-Border Focus Contract**: `State=Focus` wajib memakai tepat 1 stroke `strokeAlign = 'INSIDE'`, `strokeWeight = 2` terikat `focus/ring` tanpa drop-shadow/outer-ring; `State=Error` memakai stroke `2px` terikat `status/error`)
 4. **`Feedback/Toast`** (`Tone=Info | Success | Warning | Error`)
 5. **`Feedback/Skeleton`** (`Kind=StatCard | TableRow | WorkspaceTab`)
 6. **`Navigation/TabItem`** (`Selected=False | True` — wajib menyertakan garis bawah `2.5px` `brand/signal-teal` untuk WCAG 1.4.1)

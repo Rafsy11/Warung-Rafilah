@@ -172,7 +172,7 @@ export default function QuickAddProductModal({ barcode, onSaved, onClose }: Quic
             value={name}
             onChange={e => setName(e.target.value)}
             placeholder="Contoh: Teh Pucuk 350ml"
-            className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-colors placeholder:text-on-surface-variant/40"
+            className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/40"
             disabled={saving}
             required
           />
@@ -231,7 +231,7 @@ export default function QuickAddProductModal({ barcode, onSaved, onClose }: Quic
               value={priceStr ? Number(priceStr.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
               onChange={e => setPriceStr(e.target.value.replace(/[^0-9]/g, ''))}
               placeholder="0"
-              className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 pl-10 text-on-surface font-mono text-sm font-bold focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-colors placeholder:text-on-surface-variant/40"
+              className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 pl-10 text-on-surface font-mono text-sm font-bold focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/40"
               disabled={saving}
               required
             />

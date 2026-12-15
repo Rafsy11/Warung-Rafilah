@@ -29,8 +29,9 @@
 .mobile-summary dd { margin: .35rem 0 0; color: var(--on-surface); font-family: var(--font-mono, ui-monospace, monospace); font-weight: 700; font-size: 1.05rem; }
 .mobile-caption { display: flex; align-items: center; gap: .25rem; margin: .85rem 0 0; line-height: 1.45; }
 .mobile-section-heading + .mobile-search, .mobile-search { display: flex; align-items: center; gap: .55rem; min-height: 2.9rem; padding: 0 .75rem; background: var(--surface-dim); border: 1px solid var(--outline-variant); border-radius: .5rem; color: var(--on-surface-variant); }
-.mobile-search:focus-within { border-color: var(--primary); background: var(--surface-container-lowest); }
+.mobile-search:focus-within { border-color: var(--focus-ring); outline: 2px solid var(--focus-ring); outline-offset: -2px; background: var(--surface-container-lowest); }
 .mobile-search input { min-width: 0; flex: 1; height: 2.7rem; color: var(--on-surface); background: transparent; outline: none; font-size: 1rem; }
+.mobile-search input:focus-visible { outline: none; border-color: transparent; box-shadow: none; }
 .mobile-search input::placeholder { color: var(--on-surface-variant); opacity: .85; }
 .mobile-product-list, .mobile-record-list { margin-top: .7rem; }
 .mobile-product-row, .mobile-record-row { display: flex; align-items: center; justify-content: space-between; gap: .8rem; padding: .8rem 0; border-bottom: 1px solid var(--outline-variant); }

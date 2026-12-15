@@ -97,6 +97,7 @@
   --on-secondary-fixed-variant: #006B6B;
 
   --signal-teal: #14B8A6;
+  --focus-ring: #008080;
   --petroleum: #044A4D;
   --tertiary: #0F766E;
   --on-tertiary: #FFFFFF;
@@ -207,6 +208,7 @@
   --on-tertiary-container: #99F6E4;
 
   --signal-teal: #14B8A6;
+  --focus-ring: #14B8A6;
   --petroleum: #044A4D;
 
   --success: #34D399;
@@ -579,9 +581,57 @@ input::-moz-focus-inner {
   @apply font-mono tabular-nums;
 }
 
-:focus-visible {
-  outline: 2px solid var(--signal-teal);
+/* ── Modern Web Guidance: Single-Border Focus System (WCAG 2.4.7 & 1.4.11 + Forced Colors) ── */
+/* Non-text interactive controls keep an offset 2px keyboard focus ring */
+:where(
+  a,
+  button,
+  summary,
+  [tabindex],
+  [role="button"],
+  [role="tab"],
+  [role="menuitem"],
+  input[type="checkbox"],
+  input[type="radio"],
+  input[type="range"]
+):focus-visible {
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
+}
+
+/* Text, numeric, date inputs, textareas, and selects use ONE crisp flush 2px perimeter */
+:where(
+  input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="reset"], [type="range"], [type="hidden"], [type="file"]),
+  textarea,
+  select
+):focus-visible {
+  border-color: var(--focus-ring);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+/* Invalid focused form controls keep ONE crisp 2px error perimeter */
+:where(
+  input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="reset"], [type="range"], [type="hidden"], [type="file"]),
+  textarea,
+  select
+):is(:user-invalid, [aria-invalid="true"]):focus-visible {
+  border-color: var(--error);
+  outline-color: var(--error);
+}
+
+/* Composite input wrappers (date range pill, inline qty stepper, search containers): single ring on outer group */
+.fahinex-input-group:focus-within {
+  border-color: var(--focus-ring);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.fahinex-input-group :where(input, textarea, select):focus-visible {
+  outline: none;
+  border-color: transparent;
+  box-shadow: none;
 }
 
 /* ── Modern Web Guidance: Visually Hidden Live Region Utility ── */
@@ -597,25 +647,26 @@ input::-moz-focus-inner {
   white-space: nowrap !important;
 }
 
-/* ── Modern Web Guidance: Autofill Styling (Dark Obsidian & Light Safe) ── */
+/* ── Modern Web Guidance: Autofill Styling (Dark Obsidian & Light Safe, Single Focus Perimeter) ── */
 input:is(:autofill, :-webkit-autofill) {
   box-shadow:
-    inset 0 0 0 2px var(--signal-teal),
+    inset 0 0 0 1px color-mix(in srgb, var(--focus-ring) 55%, transparent),
     inset 0 0 0 100vmax var(--surface-container-low);
   -webkit-text-fill-color: var(--on-surface);
-  caret-color: var(--signal-teal);
-  border-color: var(--signal-teal);
+  caret-color: var(--focus-ring);
+  border-color: var(--focus-ring);
 }
 
 input:is(:autofill, :-webkit-autofill):focus-visible {
-  outline: 2px solid var(--signal-teal);
-  outline-offset: 2px;
+  box-shadow: inset 0 0 0 100vmax var(--surface-container-low);
+  border-color: var(--focus-ring);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 
 /* ── Modern Web Guidance: Post-Interaction Field Validation ── */
 .login-field-input:is(:user-invalid, [aria-invalid="true"]) {
   border-color: var(--error);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--error) 45%, transparent);
 }
 
 /* ── Modern Web Guidance: Opt-In Compositor Shake Animation ── */
@@ -684,7 +735,7 @@ input:is(:autofill, :-webkit-autofill):focus-visible {
 }
 
 .login-checkbox:focus-visible {
-  outline: 2px solid var(--signal-teal);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -1279,12 +1330,6 @@ dialog.velo-assistant-dialog[open] {
 
 .fahinex-select:hover {
   border-color: var(--outline);
-}
-
-.fahinex-select:focus-visible {
-  outline: 2px solid var(--signal-teal);
-  outline-offset: 1px;
-  border-color: var(--signal-teal);
 }
 
 @supports (appearance: base-select) {

@@ -200,7 +200,7 @@ export default function CashSessionModal({ mode, onSuccess, onClose }: CashSessi
                   placeholder="Misal: 100.000"
                   value={amount ? Number(amount.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
                   onChange={e => setAmount(e.target.value.replace(/[^0-9]/g, ''))}
-                  className="w-full bg-surface-dim border border-outline-variant rounded-xl px-3.5 py-3 pl-10 text-on-surface text-sm font-mono focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all font-semibold"
+                  className="w-full bg-surface-dim border border-outline-variant rounded-xl px-3.5 py-3 pl-10 text-on-surface text-sm font-mono focus:border-primary outline-none transition-all font-semibold"
                   autoFocus
                   required
                   disabled={loading}
@@ -225,7 +225,7 @@ export default function CashSessionModal({ mode, onSuccess, onClose }: CashSessi
                     placeholder="Hitung semua uang tunai saat ini"
                     value={amount ? Number(amount.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
                     onChange={e => setAmount(e.target.value.replace(/[^0-9]/g, ''))}
-                    className="w-full bg-surface-dim border border-outline-variant rounded-xl px-3.5 py-3 pl-10 text-on-surface text-sm font-mono focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all font-semibold"
+                    className="w-full bg-surface-dim border border-outline-variant rounded-xl px-3.5 py-3 pl-10 text-on-surface text-sm font-mono focus:border-primary outline-none transition-all font-semibold"
                     autoFocus
                     required
                     disabled={loading}
@@ -245,7 +245,7 @@ export default function CashSessionModal({ mode, onSuccess, onClose }: CashSessi
                   placeholder="Opsional: Tulis alasan jika terjadi selisih kas..."
                   value={notes}
                   onChange={e => setNotes(e.target.value)}
-                  className="w-full bg-surface-dim border border-outline-variant rounded-xl px-3.5 py-2.5 text-on-surface text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all h-20 resize-y"
+                  className="w-full bg-surface-dim border border-outline-variant rounded-xl px-3.5 py-2.5 text-on-surface text-sm focus:border-primary outline-none transition-all h-20 resize-y"
                   disabled={loading}
                 />
               </div>

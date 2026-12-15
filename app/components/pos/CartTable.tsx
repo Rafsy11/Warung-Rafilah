@@ -224,7 +224,7 @@ export default function CartTable({
               onChange={e => setInputValue(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder="Scan barcode atau ketik nama barang..."
-              className="w-full bg-surface-container border border-outline-variant/60 rounded-xl pl-10 pr-10 py-2.5 text-on-surface font-label-md text-label-md focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all placeholder:text-on-surface-variant/40 shadow-inner font-mono font-semibold"
+              className="w-full bg-surface-container border border-outline-variant/60 rounded-xl pl-10 pr-10 py-2.5 text-on-surface font-label-md text-label-md focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/40 font-mono font-semibold"
               aria-label="Scan atau Cari Barcode Produk"
             />
             {inputValue && (
@@ -564,14 +564,15 @@ export default function CartTable({
                   <div className="col-span-3 min-w-0 font-medium text-on-surface flex flex-col">
                     <span className="truncate font-semibold">{item.name}</span>
                     {item.appliedTierName && (
-                      <span className="text-xs text-success font-bold tracking-wide">
-                        ★ {item.appliedTierName}
+                      <span className="inline-flex items-center gap-1 text-xs text-success font-semibold">
+                        <Tag size={11} aria-hidden="true" />
+                        <span>{item.appliedTierName}</span>
                       </span>
                     )}
                   </div>
                   <div className="col-span-2 flex items-center justify-center gap-1">
                     {onChangeQty && !item.isAgent ? (
-                      <div className="flex items-center bg-surface-container-low border border-outline-variant/60 rounded-lg p-0.5 shadow-sm">
+                      <div className="fahinex-input-group flex items-center bg-surface-container-low border border-outline-variant/60 rounded-lg p-0.5">
                         <button
                           id={`btn-decrease-qty-${item.id}`}
                           type="button"

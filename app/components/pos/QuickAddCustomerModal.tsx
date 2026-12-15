@@ -121,7 +121,7 @@ export default function QuickAddCustomerModal({ initialName, onSaved, onClose }:
             value={name}
             onChange={e => setName(e.target.value)}
             placeholder="Nama lengkap pelanggan"
-            className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-colors placeholder:text-on-surface-variant/40"
+            className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/40"
             disabled={saving}
             required
           />
@@ -139,7 +139,7 @@ export default function QuickAddCustomerModal({ initialName, onSaved, onClose }:
             value={phone}
             onChange={e => setPhone(e.target.value)}
             placeholder="0812xxxxxxxx"
-            className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface font-mono text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-colors placeholder:text-on-surface-variant/40"
+            className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface font-mono text-sm focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/40"
             disabled={saving}
           />
         </div>
@@ -159,7 +159,7 @@ export default function QuickAddCustomerModal({ initialName, onSaved, onClose }:
               value={creditLimitStr ? Number(creditLimitStr.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
               onChange={e => setCreditLimitStr(e.target.value.replace(/[^0-9]/g, ''))}
               placeholder="500.000"
-              className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 pl-10 text-on-surface font-mono text-sm font-bold focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-colors placeholder:text-on-surface-variant/40"
+              className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 pl-10 text-on-surface font-mono text-sm font-bold focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/40"
               disabled={saving}
             />
           </div>

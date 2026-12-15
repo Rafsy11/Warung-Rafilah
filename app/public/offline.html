@@ -17,6 +17,7 @@
         --muted: #A1A1AA;
         --border: #262932;
         --primary: #008080;
+        --focus-ring: #14B8A6;
         --anchor: #101114;
         font-family: 'Inter', system-ui, -apple-system, sans-serif;
         background: var(--bg);
@@ -31,6 +32,7 @@
           --muted: #475569;
           --border: #D4E2E2;
           --primary: #008080;
+          --focus-ring: #008080;
           --anchor: #044A4D;
         }
       }
@@ -49,7 +51,7 @@
       .metric strong { display: block; margin-top: 6px; font-size: 1.1rem; font-family: ui-monospace, monospace; }
       label { display: block; font-size: 0.82rem; font-weight: 600; margin-bottom: 6px; color: var(--fg); }
       input { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--fg); font-size: 16px; }
-      input:focus { outline: 2px solid var(--primary); outline-offset: 1px; border-color: var(--primary); }
+      input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-color: var(--focus-ring); }
       ul { list-style: none; padding: 0; margin: 12px 0; background: var(--card); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
       li { display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
       li:last-child { border-bottom: 0; }

@@ -275,7 +275,7 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
                 aria-invalid={formError ? 'true' : undefined}
                 aria-describedby="settings-store-name-hint"
                 placeholder="Contoh: Toko Berkah Jaya, Kopi Senja"
-                className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-2.5 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-colors"
+                className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-2.5 text-sm text-on-surface focus:border-primary outline-none transition-colors"
                 disabled={saving}
               />
               <span id="settings-store-name-hint" className="text-[11px] text-on-surface-variant">
@@ -295,7 +295,7 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
                 value={storeSubtitle}
                 onChange={e => { setStoreSubtitle(e.target.value); setSavedNotice(false); }}
                 placeholder="Contoh: Minimarket & Sembako, Kafe & Bakery"
-                className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-2.5 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-colors"
+                className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-2.5 text-sm text-on-surface focus:border-primary outline-none transition-colors"
                 disabled={saving}
               />
             </div>
@@ -313,7 +313,7 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
                 value={storeAddress}
                 onChange={e => { setStoreAddress(e.target.value); setSavedNotice(false); }}
                 placeholder="Jl. Merdeka No. 12, Kel. Sukamaju, Kec. Pusat"
-                className="bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-2.5 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-colors resize-y"
+                className="bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-2.5 text-sm text-on-surface focus:border-primary outline-none transition-colors resize-y"
                 disabled={saving}
               />
             </div>
@@ -332,7 +332,7 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
                 value={storePhone}
                 onChange={e => { setStorePhone(e.target.value); setSavedNotice(false); }}
                 placeholder="0812xxxxxxxx"
-                className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-2.5 text-sm font-mono text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-colors"
+                className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-2.5 text-sm font-mono text-on-surface focus:border-primary outline-none transition-colors"
                 disabled={saving}
               />
             </div>
@@ -360,7 +360,7 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
                 value={qrisNmid}
                 onChange={e => { setQrisNmid(e.target.value); setSavedNotice(false); }}
                 placeholder="ID1020xxxxxxxxxx"
-                className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-2.5 text-sm font-mono text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-colors"
+                className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-2.5 text-sm font-mono text-on-surface focus:border-primary outline-none transition-colors"
                 disabled={saving}
               />
             </div>
@@ -468,7 +468,7 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
                 value={receiptFooter}
                 onChange={e => { setReceiptFooter(e.target.value); setSavedNotice(false); }}
                 placeholder="Terima kasih telah berbelanja!"
-                className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-2.5 text-sm text-on-surface focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-colors"
+                className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-2.5 text-sm text-on-surface focus:border-primary outline-none transition-colors"
                 disabled={saving}
               />
             </div>

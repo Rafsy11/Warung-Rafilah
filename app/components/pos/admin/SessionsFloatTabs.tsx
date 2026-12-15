@@ -316,7 +316,7 @@ export function FloatTab({ onToast }: TabProps) {
                 step={1000}
                 value={adjustFloatAmount}
                 onChange={e => setAdjustFloatAmount(e.target.value)}
-                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 pl-10 text-on-surface font-label-md text-label-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 pl-10 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-colors [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
                 required
                 disabled={saving}
               />
@@ -331,7 +331,7 @@ export function FloatTab({ onToast }: TabProps) {
               placeholder="Contoh: Deposit bank tunai, Tarik kas darurat, Koreksi selisih ledger, dll."
               value={adjustFloatNote}
               onChange={e => setAdjustFloatNote(e.target.value)}
-              className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface font-body-md text-body-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors h-20 resize-none"
+              className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface font-body-md text-body-md focus:border-secondary outline-none transition-colors h-20 resize-none"
               disabled={saving}
             />
           </div>

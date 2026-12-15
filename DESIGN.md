@@ -60,8 +60,8 @@ Fahinex POS menggunakan pendekatan **Dominant Obsidian Black** (dark-first denga
 ## 2. Colors
 
 ### Brand & Accents
-- **Core Teal (`#008080`)**: Aksi primer, CTA pembayaran, indikator aktif, dan fokus input.
-- **Signal Teal (`#14B8A6`)**: Border fokus (`:focus-visible`), aksen aktif di permukaan gelap, dan status informasi.
+- **Core Teal (`#008080`)**: Aksi primer, CTA pembayaran, indikator aktif, dan focus ring Light Mode (`--focus-ring`, `4.81:1`).
+- **Signal Teal (`#14B8A6`)**: Focus ring Dark Mode (`--focus-ring`, `7.81:1`), aksen aktif di permukaan gelap, dan status informasi.
 - **Deep Anchor (`#044A4D`)**: Permukaan aksen primer terkendali dan container kontras.
 
 ### Dominant Obsidian Black Surfaces (Default Dark Mode)
@@ -90,6 +90,7 @@ Fahinex POS menggunakan pendekatan **Dominant Obsidian Black** (dark-first denga
 - **Resilience & Loading States (`loading.tsx`, `error.tsx`, `not-found.tsx`, `Skeleton.tsx`)**: Seluruh rute App Router memiliki fallback loading, error boundary, dan 404 bertema Fahinex Obsidian; panel data memakai `.fahinex-skeleton` shimmer (`prefers-reduced-motion` aware) menggantikan spinner kosong.
 - **Reports & Micro-Visualizations (`/pos/reports`, `FinancialAccountingTab.tsx`)**: Standar tanggal WIB (`Asia/Jakarta` via `jakartaDate()`), KPI `StatCard` memakai `JetBrains Mono tabular-nums` tanpa `uppercase tracking-wider`, dilengkapi **Payment Mix Stacked Bar**, **Margin Progress Bar**, toggle tema, `@media print`, serta tab `role="tablist"` dengan indikator `border-block-end` (WCAG 1.4.1) dan scroll-edge fade mask (`.fahinex-tab-scroller`).
 - **Navigation, Touch Ergonomics & IME Safety**: Header kasir ringkas (`<=6` kontrol owner / `<=4` kasir), opsi lanjutan (Diskon, Lebih Bayar QRIS) terlipat di `<details>`, tombol sentuh mobile minimal `40–44px` (`min-w-10 min-h-10` / `--target-size: 44px`), teks kontrol minimum `11–12px`, seluruh handler `Enter` kustom dilindungi guard IME (`isComposing || keyCode === 229`), dan semua tabel memakai `.responsive-table-region`.
+- **Form Focus System (`globals.css`, `.fahinex-input-group`, `.mobile-search`)**: Seluruh `<input>` teks/angka/tanggal, `<textarea>`, dan `<select>` menggunakan **tepat 1 garis fokus solid `2px` rata tepi** (`outline: 2px solid var(--focus-ring); outline-offset: -2px; border-color: var(--focus-ring); box-shadow: none`) — nol garis ganda, nol clipping di dalam `overflow: hidden`, error terfokus tetap 1 garis merah (`--error`), wrapper komposit menerapkan ring tunggal pada container induk (`:focus-within`), sedangkan tombol/link/checkbox tetap memakai `outline-offset: 2px` khusus navigasi keyboard (`:focus-visible`).
 - **Figma Specification (`/figma-use`)**: Blueprint variabel Light/Dark dengan explicit `scopes`, Text Styles, dan inventaris `COMPONENT_SET` tersedia di [docs/design/figma-design-system-spec.md](docs/design/figma-design-system-spec.md).
 - **Login Screen (`/login`, Asymmetric `60% / 40%` CSS Grid Split + Editorial Vector)**:
   - **Komposisi Form Dominan (`60%` desktop via `.login-split-shell` `grid-template-columns: minmax(0, 60fr) minmax(0, 40fr)`)**: Kiri mengambil tepat `60%` lebar layar dengan form tanpa kotak card (`.login-form-inner` `max-inline-size: 460px`, heading fluid `.login-heading-fluid` `clamp(1.75rem, 1.35rem + 1vw, 2.25rem)`, input & tombol utama Core Teal `#008080` `48px` / `h-12`) pada latar bersih (`#070709` dark / `#FFFFFF` light), logo Fahinex di kiri atas + toggle tema ikon-saja di kanan atas. Seluruh aturan split & skala ditempatkan sebagai CSS semantik di `globals.css` (tahan terhadap cache dev HMR).

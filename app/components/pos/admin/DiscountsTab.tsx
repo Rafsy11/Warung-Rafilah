@@ -389,7 +389,7 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
                 value={discountName}
                 onChange={e => setDiscountName(e.target.value)}
                 placeholder="Contoh: Diskon Pelanggan Setia"
-                className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors"
+                className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-colors"
               />
             </div>
 
@@ -452,7 +452,7 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
                       value={discountProductSearch}
                       onChange={e => setDiscountProductSearch(e.target.value)}
                       placeholder="Cari produk..."
-                      className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-9 text-on-surface font-label-md text-label-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors"
+                      className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-9 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-colors"
                     />
                     {discountProductSuggestions.length > 0 && (
                       <div className="absolute top-full left-0 right-0 z-50 bg-surface-container-lowest border border-outline-variant rounded-lg mt-1 max-h-48 overflow-y-auto">
@@ -523,7 +523,7 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
                   value={discountValue}
                   onChange={e => setDiscountValue(e.target.value)}
                   placeholder={discountValueType === 'percentage' ? '0.00' : '0'}
-                  className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-10 text-on-surface font-label-md text-label-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors"
+                  className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-10 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-colors"
                 />
               </div>
             </div>
@@ -540,7 +540,7 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
                     value={discountMinPurchase}
                     onChange={e => setDiscountMinPurchase(e.target.value)}
                     placeholder="0"
-                    className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-10 text-on-surface font-label-md text-label-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors"
+                    className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-10 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-colors"
                   />
                 </div>
                 <p className="text-xs text-on-surface-variant/70">Isi 0 agar berlaku tanpa minimal pembelian.</p>

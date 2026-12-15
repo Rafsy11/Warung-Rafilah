@@ -19,7 +19,7 @@
 
 #pos-header { gap: 14px; box-shadow: none; }
 #pos-header button:focus-visible,
-#pos-header a:focus-visible { outline: 2px solid var(--signal-teal); outline-offset: 2px; }
+#pos-header a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 #pos-mode-navigation { gap: 4px; }
 #pos-mode-navigation button { min-height: max(36px, var(--target-size)); font-size: 13px; }
 #btn-toggle-ai,
@@ -29,7 +29,7 @@
 #utility-menu-popover [role="menuitem"],
 #user-dropdown-menu [role="menuitem"] { min-height: max(38px, var(--target-size)); }
 #utility-menu-popover [role="menuitem"]:focus-visible,
-#user-dropdown-menu [role="menuitem"]:focus-visible { outline: 2px solid var(--signal-teal); outline-offset: -2px; }
+#user-dropdown-menu [role="menuitem"]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 #pos-footer { border-top: 1px solid var(--outline-variant); background: var(--surface-container); }
 
 /* Keep installed mobile browsers clear of the system gesture area. */
@@ -42,7 +42,7 @@
 #cart-item-list { background: var(--surface-container-lowest); }
 #cart-item-list > [id^="cart-item-"] { min-height: 64px; }
 #input-barcode-scan { min-height: 46px; border-radius: 8px; box-shadow: none; font-size: 15px; background: var(--surface-dim); }
-#input-barcode-scan:focus { border-color: var(--signal-teal); background: var(--surface-container-lowest); }
+#input-barcode-scan:focus { border-color: var(--focus-ring); background: var(--surface-container-lowest); }
 #input-barcode-scan::placeholder { color: var(--on-surface-variant); opacity: 0.85; }
 #cart-empty-state { gap: 18px; }
 #cart-table-footer button { border-radius: 8px; }
