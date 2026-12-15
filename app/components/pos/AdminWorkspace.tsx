@@ -23,17 +23,13 @@ import {
 import type { PricingTier } from '@/types/api';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import ModalDialog from '@/components/ui/ModalDialog';
+import { SkeletonWorkspaceTab } from '@/components/ui/Skeleton';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 
 const PRODUCTS_FETCH_LIMIT = 1000;
 
 function TabLoader({ label }: { label: string }) {
-  return (
-    <div className="flex-1 flex items-center justify-center h-48 text-on-surface-variant">
-      <Loader2 size={20} className="animate-spin mr-2" />
-      {label}
-    </div>
-  );
+  return <SkeletonWorkspaceTab label={label} />;
 }
 
 const ProductManagementTab = dynamic(() => import('./admin/ProductManagementTab'), {
@@ -323,10 +319,13 @@ export default function AdminWorkspace({
       id={item.buttonId}
       type="button"
       aria-current={activeTab === item.id ? 'page' : undefined}
-      onClick={() => setActiveTab(item.id)}
-      className={`font-label-md text-label-md px-3 md:px-3.5 py-2 rounded-lg flex items-center gap-2.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap lg:whitespace-normal lg:w-full text-left border ${
+      onClick={(e) => {
+        setActiveTab(item.id);
+        e.currentTarget.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+      }}
+      className={`fahinex-tab-btn text-xs sm:text-[13px] px-3 md:px-3.5 py-2 rounded-lg flex items-center gap-2.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap lg:whitespace-normal lg:w-full text-left border ${
         activeTab === item.id
-          ? 'bg-primary-container text-on-primary-container border-signal-teal/30 font-semibold'
+          ? 'bg-primary-container text-on-primary-container border-signal-teal/40 font-semibold'
           : 'border-transparent text-on-surface-variant hover:bg-surface-container-high/60 hover:text-on-surface'
       }`}
     >
@@ -341,23 +340,23 @@ export default function AdminWorkspace({
       aria-label="Operasional & Manajemen Toko Admin"
       className="flex-1 flex flex-col lg:flex-row gap-3.5 overflow-y-auto lg:overflow-hidden h-full w-full min-w-0"
     >
-      {/* Side Navbar — 3 Focused UMKM Domains */}
+      {/* Side Navbar — 3 Focused UMKM Domains (Mobile horizontal edge-fade scroller) */}
       <nav
         id="admin-sidebar-nav"
         aria-label="Navigasi Menu Admin"
-        className="w-full lg:w-56 xl:w-60 bg-surface-container-lowest border border-outline-variant rounded-xl p-1.5 lg:p-2 gap-1 flex flex-row lg:flex-col shrink-0 overflow-x-auto lg:overflow-y-auto no-scrollbar lg:h-full"
+        className="w-full lg:w-56 xl:w-60 bg-surface-container-lowest border border-outline-variant rounded-xl p-1.5 lg:p-2 gap-1 flex flex-row lg:flex-col shrink-0 overflow-x-auto lg:overflow-y-auto no-scrollbar lg:h-full fahinex-tab-scroller fahinex-tab-scroller--mobile-fade"
       >
-        <span className="hidden lg:block font-semibold text-[11px] uppercase tracking-wider text-on-surface-variant px-3 pt-2 pb-1 select-none shrink-0">
+        <span className="hidden lg:block font-semibold text-xs text-on-surface-variant px-3 pt-2 pb-1 select-none shrink-0">
           Katalog &amp; Stok
         </span>
         {catalogNav.map(renderNavButton)}
 
-        <span className="hidden lg:block font-semibold text-[11px] uppercase tracking-wider text-on-surface-variant px-3 pt-3.5 pb-1 select-none shrink-0">
+        <span className="hidden lg:block font-semibold text-xs text-on-surface-variant px-3 pt-3.5 pb-1 select-none shrink-0">
           Pelanggan &amp; Supplier
         </span>
         {partnerNav.map(renderNavButton)}
 
-        <span className="hidden lg:block font-semibold text-[11px] uppercase tracking-wider text-on-surface-variant px-3 pt-3.5 pb-1 select-none shrink-0">
+        <span className="hidden lg:block font-semibold text-xs text-on-surface-variant px-3 pt-3.5 pb-1 select-none shrink-0">
           Keuangan &amp; Toko
         </span>
         {financeStoreNav.map(renderNavButton)}

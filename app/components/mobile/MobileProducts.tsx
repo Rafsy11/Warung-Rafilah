@@ -15,7 +15,7 @@ export default function MobileProducts({ products, total, loading, userRole, sca
   const visible = useMemo(() => {
     const list = normalized ? products.filter(p => p.name.toLocaleLowerCase('id-ID').includes(normalized) || p.barcode.includes(normalized)) : products;
     if (!scannedBarcode) return list;
-    return [...list].sort((a, b) => Number(b.barcode === scannedBarcode) - Number(a.barcode === scannedBarcode));
+    return list.toSorted((a, b) => Number(b.barcode === scannedBarcode) - Number(a.barcode === scannedBarcode));
   }, [products, normalized, scannedBarcode]);
 
   return <section className="mobile-section mobile-products" aria-labelledby="mobile-products-title">

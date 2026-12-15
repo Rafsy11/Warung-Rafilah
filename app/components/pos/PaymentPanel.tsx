@@ -202,6 +202,7 @@ export default function PaymentPanel({
       if (activeElement && activeElement.tagName === 'INPUT') {
         const isReceivedInput = activeElement.getAttribute('data-received-input') === 'true';
         if (e.key === 'Enter' && isReceivedInput) {
+          if (e.isComposing || e.keyCode === 229) return;
           e.preventDefault();
           handlePay();
         }
@@ -209,6 +210,7 @@ export default function PaymentPanel({
       }
 
       if (e.key === 'Enter') {
+        if (e.isComposing || e.keyCode === 229) return;
         e.preventDefault();
         handlePay();
       }
@@ -296,7 +298,7 @@ export default function PaymentPanel({
   }, [method, canPay, handlePay, grandTotal, paying, onPay]);
 
   const panelContent = (
-    <aside id="payment-panel-sidebar" aria-label="Panel Pembayaran dan Kasir" className="w-full sm:w-72 md:w-80 lg:w-96 shrink-0 flex flex-col h-full overflow-y-auto sm:overflow-hidden border border-outline-variant/50 bg-surface-container-low p-2.5 sm:p-3 justify-between rounded-2xl shadow-md transition-all duration-200">
+    <aside id="payment-panel-sidebar" aria-label="Panel Pembayaran dan Kasir" className="w-full sm:w-72 md:w-80 lg:w-96 shrink-0 flex flex-col h-full overflow-y-auto sm:overflow-hidden border border-outline-variant bg-surface-container-low p-2.5 sm:p-3 justify-between rounded-2xl transition-colors duration-150">
       {isMobileDrawer && (
         <header className="sm:hidden flex items-center justify-between pb-3 border-b border-outline-variant/40 mb-2 shrink-0">
 
@@ -381,39 +383,39 @@ export default function PaymentPanel({
           </div>
 
           {/* Quick discount preset buttons */}
-          <div className="grid grid-cols-3 sm:grid-cols-5 gap-1">
+          <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
             <button
               type="button"
               onClick={() => handleApplyPresetNominal(2000)}
-              className="bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface rounded py-0.5 cursor-pointer text-[10px] font-medium text-center"
+              className="bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface rounded-lg py-1.5 cursor-pointer text-xs font-medium text-center"
             >
               2k
             </button>
             <button
               type="button"
               onClick={() => handleApplyPresetNominal(5000)}
-              className="bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface rounded py-0.5 cursor-pointer text-[10px] font-medium text-center"
+              className="bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface rounded-lg py-1.5 cursor-pointer text-xs font-medium text-center"
             >
               5k
             </button>
             <button
               type="button"
               onClick={() => handleApplyPresetNominal(10000)}
-              className="bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface rounded py-0.5 cursor-pointer text-[10px] font-medium text-center"
+              className="bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface rounded-lg py-1.5 cursor-pointer text-xs font-medium text-center"
             >
               10k
             </button>
             <button
               type="button"
               onClick={() => handleApplyPresetPercent(5)}
-              className="bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface rounded py-0.5 cursor-pointer text-[10px] font-medium text-center"
+              className="bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface rounded-lg py-1.5 cursor-pointer text-xs font-medium text-center"
             >
               5%
             </button>
             <button
               type="button"
               onClick={() => handleApplyPresetPercent(10)}
-              className="bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface rounded py-0.5 cursor-pointer text-[10px] font-medium text-center"
+              className="bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface rounded-lg py-1.5 cursor-pointer text-xs font-medium text-center"
             >
               10%
             </button>
@@ -421,7 +423,7 @@ export default function PaymentPanel({
 
           {/* Active Promo Pills */}
           {activeDiscounts && activeDiscounts.length > 0 && (
-            <div className="flex flex-wrap gap-1 pt-0.5 max-h-12 overflow-hidden">
+            <div className="flex flex-wrap gap-1.5 pt-1">
               {activeDiscounts.slice(0, 3).map((d) => {
                 const meetsMin = !d.min_purchase_amount || (warungTotal + agentTotal + agentFee) >= Number(d.min_purchase_amount);
                 return (
@@ -436,13 +438,13 @@ export default function PaymentPanel({
                         handleApplyPresetNominal(Number(d.discount_value));
                       }
                     }}
-                    className={`text-[9px] font-medium px-1.5 py-0.5 rounded border inline-flex items-center gap-1 ${
+                    className={`text-[11px] font-medium px-2 py-1 rounded-md border inline-flex items-center gap-1 ${
                       meetsMin
-                        ? 'bg-primary/10 text-primary border-primary/20 hover:bg-primary/20 cursor-pointer'
-                        : 'bg-surface-container-low border-outline-variant text-on-surface-variant/40 cursor-not-allowed'
+                        ? 'bg-primary-container text-on-primary-container border-signal-teal/30 hover:border-signal-teal cursor-pointer'
+                        : 'bg-surface-container-low border-outline-variant text-on-surface-variant/50 cursor-not-allowed'
                     }`}
                   >
-                    <Tag size={10} aria-hidden="true" />
+                    <Tag size={11} aria-hidden="true" />
                     <span>{d.name} ({d.value_type === 'percentage' ? `${d.discount_value}%` : `Rp ${Number(d.discount_value).toLocaleString('id-ID')}`})</span>
                   </button>
                 );
@@ -533,11 +535,11 @@ export default function PaymentPanel({
                 />
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                 <button
                   type="button"
                   onClick={() => setQrisReceived(grandTotal)}
-                  className="bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface rounded py-1 cursor-pointer text-[10px] font-bold text-center"
+                  className="bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface rounded-lg py-1.5 cursor-pointer text-xs font-bold text-center"
                 >
                   Pas
                 </button>
@@ -547,7 +549,7 @@ export default function PaymentPanel({
                     const base = qrisReceived > 0 ? qrisReceived : grandTotal;
                     setQrisReceived(base + 2000);
                   }}
-                  className="bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface rounded py-1 cursor-pointer text-[10px] font-medium text-center"
+                  className="bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface rounded-lg py-1.5 cursor-pointer text-xs font-medium text-center"
                 >
                   +2k
                 </button>
@@ -557,7 +559,7 @@ export default function PaymentPanel({
                     const base = qrisReceived > 0 ? qrisReceived : grandTotal;
                     setQrisReceived(base + 5000);
                   }}
-                  className="bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface rounded py-1 cursor-pointer text-[10px] font-medium text-center"
+                  className="bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface rounded-lg py-1.5 cursor-pointer text-xs font-medium text-center"
                 >
                   +5k
                 </button>
@@ -712,6 +714,7 @@ export default function PaymentPanel({
                   onChange={e => setCustomerSearch(e.target.value)}
                   onKeyDown={e => {
                     if (e.key === 'Enter' && customerSearchDone && customerSuggestions.length === 0 && customerSearch.trim().length >= 2) {
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                       e.preventDefault();
                       setQuickAddName(customerSearch.trim());
                       setCustomerSuggestions([]);
@@ -722,7 +725,7 @@ export default function PaymentPanel({
                 <Search size={13} className="absolute left-2.5 top-2 text-on-surface-variant" />
 
                 {customerSuggestions.length > 0 && (
-                  <div className="absolute top-full left-0 right-0 z-50 bg-surface-container border border-outline-variant rounded-lg shadow-xl mt-1 py-1 max-h-36 overflow-y-auto">
+                  <div className="absolute top-full left-0 right-0 z-50 bg-surface-container-lowest border border-outline-variant rounded-lg mt-1 py-1 max-h-36 overflow-y-auto">
                     {customerSuggestions.map(c => {
                       const remaining = Number(c.credit_limit) - Number(c.current_debt);
                       return (
@@ -763,7 +766,7 @@ export default function PaymentPanel({
           id="btn-pay"
           onClick={handlePay}
           disabled={!canPay}
-          className="w-full bg-primary hover:bg-primary/90 text-white font-bold text-sm rounded-xl py-2.5 flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shadow-md"
+          className="w-full bg-primary hover:bg-primary-hover text-on-primary font-bold text-sm rounded-xl py-2.5 flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
         >
           <MonitorSmartphone size={16} />
           <span>

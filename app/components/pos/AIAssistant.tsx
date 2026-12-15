@@ -102,17 +102,53 @@ export default function AIAssistant({ userRole, userId, isOpen = false, onClose 
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
   const scrollToBottom = useCallback(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, []);
 
   useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    if (isOpen) {
+      if (!dialog.open) {
+        const isMobileViewport = window.matchMedia('(max-width: 639px)').matches;
+        if (isMobileViewport && typeof dialog.showModal === 'function') {
+          dialog.showModal();
+        } else if (typeof dialog.show === 'function') {
+          dialog.show();
+        } else {
+          dialog.setAttribute('open', '');
+        }
+      }
+      scrollToBottom();
+      const timer = setTimeout(() => inputRef.current?.focus(), 120);
+      return () => clearTimeout(timer);
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [isOpen, scrollToBottom]);
+
+  useEffect(() => {
     if (isOpen) {
       scrollToBottom();
-      setTimeout(() => inputRef.current?.focus(), 150);
     }
   }, [messages, isOpen, scrollToBottom]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose?.();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [isOpen, onClose]);
 
   // Reset messages + history when closed
   const prevIsOpenRef = useRef(false);
@@ -312,14 +348,26 @@ export default function AIAssistant({ userRole, userId, isOpen = false, onClose 
     }
   };
 
-  if (!isOpen) return null;
-
   return (
-    <aside id="ai-assistant-drawer" className="fixed inset-0 sm:inset-auto sm:top-20 sm:right-4 z-50 flex flex-col items-end justify-end sm:justify-start bg-black/50 sm:bg-transparent backdrop-blur-xs sm:backdrop-blur-none">
+    <dialog
+      ref={dialogRef}
+      id="ai-assistant-drawer"
+      aria-labelledby="ai-assistant-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose?.();
+      }}
+      onClick={(e) => {
+        if (e.target === dialogRef.current) {
+          onClose?.();
+        }
+      }}
+      className="velo-assistant-dialog"
+    >
       <section
         id="ai-chat-window"
         aria-label="Asisten Operasional Velo"
-        className="bg-surface-container-lowest rounded-t-2xl sm:rounded-2xl border border-outline-variant shadow-sm w-full sm:w-88 md:w-96 h-[85dvh] sm:h-[540px] flex flex-col overflow-hidden animate-in slide-in-from-bottom sm:slide-in-from-top-2 fade-in duration-150"
+        className="w-full h-full flex flex-col overflow-hidden bg-surface-container-lowest"
       >
         {/* Header — Obsidian Black in Dark Mode / Deep Petroleum in Light Mode */}
         <header id="ai-assistant-header" className="bg-[#044A4D] dark:bg-[#050507] dark:border-b dark:border-outline-variant text-white px-4 py-3 flex items-center justify-between shrink-0">
@@ -467,6 +515,6 @@ export default function AIAssistant({ userRole, userId, isOpen = false, onClose 
           </button>
         </form>
       </section>
-    </aside>
+    </dialog>
   );
 }

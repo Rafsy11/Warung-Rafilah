@@ -246,7 +246,7 @@ export default function QuickAddProductModal({ barcode, onSaved, onClose }: Quic
             id="select-quick-add-category"
             value={category}
             onChange={e => setCategory(e.target.value)}
-            className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-colors"
+            className="fahinex-select px-3 py-2.5 text-sm w-full"
             disabled={saving}
           >
             {DEFAULT_CATEGORIES.map(c => (

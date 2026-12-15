@@ -1,6 +1,6 @@
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { Zap, X, ScanBarcode, Plus, Minus, Trash2, AlertCircle, Camera, LayoutGrid, PauseCircle, PlayCircle, Clock } from 'lucide-react';
+import { Zap, X, ScanBarcode, Plus, Minus, Trash2, AlertCircle, Camera, LayoutGrid, PauseCircle, PlayCircle, Clock, Tag } from 'lucide-react';
 import type { CartItem } from '@/types/pos';
 import type { HeldCart } from '@/lib/pos/held-carts';
 import { refreshProductCache, searchProductsLocal } from '@/lib/cache/product-cache';
@@ -248,10 +248,10 @@ export default function CartTable({
 
             {/* Fast Autocomplete Dropdown */}
             {searchResults.length > 0 ? (
-              <div id="barcode-search-results-dropdown" role="listbox" className="absolute left-0 top-full mt-2 w-full bg-surface-container border border-outline-variant rounded-xl shadow-2xl overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-150">
-                <div className="px-3 py-1.5 bg-surface-container-high font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider flex justify-between items-center border-b border-outline-variant/30">
+              <div id="barcode-search-results-dropdown" role="listbox" className="absolute left-0 top-full mt-2 w-full bg-surface-container-lowest border border-outline-variant rounded-xl overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-150">
+                <div className="px-3 py-1.5 bg-surface-container-low text-xs font-semibold text-on-surface-variant flex justify-between items-center border-b border-outline-variant/40">
                   <span>Hasil Pencarian ({searchResults.length})</span>
-                  <span className="text-[10px] text-on-surface-variant/60">Gunakan ↑↓ &amp; Enter</span>
+                  <span className="text-[11px] text-on-surface-variant">Gunakan ↑↓ &amp; Enter</span>
                 </div>
                 <div className="max-h-48 overflow-y-auto divide-y divide-outline-variant/20">
                   {searchResults.map((p, index) => {
@@ -284,7 +284,7 @@ export default function CartTable({
                 </div>
               </div>
             ) : inputValue.trim().length >= 2 ? (
-              <div id="barcode-no-results-dropdown" className="absolute left-0 top-full mt-2 w-full bg-surface-container border border-outline-variant rounded-xl shadow-2xl p-2 z-50 animate-in fade-in duration-150">
+              <div id="barcode-no-results-dropdown" className="absolute left-0 top-full mt-2 w-full bg-surface-container-lowest border border-outline-variant rounded-xl p-2 z-50 animate-in fade-in duration-150">
                 <button
                   type="button"
                   onClick={() => {
@@ -374,7 +374,7 @@ export default function CartTable({
                   id="btn-open-digital-modal"
                   type="button"
                   onClick={() => setShowDigitalModal(true)}
-                  className="flex-1 sm:flex-initial bg-secondary-container hover:bg-secondary hover:text-white text-on-secondary-container rounded-xl px-2.5 py-2 flex items-center justify-center gap-1 font-bold text-xs border border-secondary/20 cursor-pointer active:scale-95 shadow-sm"
+                  className="flex-1 sm:flex-initial bg-secondary-container hover:bg-secondary hover:text-on-secondary text-on-secondary-container rounded-xl px-2.5 py-2 flex items-center justify-center gap-1 font-bold text-xs border border-secondary/25 cursor-pointer active:scale-95 transition-colors"
                   aria-label="Buka Tambah Layanan Digital"
                 >
                   <Zap size={14} className="shrink-0" />
@@ -390,7 +390,7 @@ export default function CartTable({
       {showQuickPick && <QuickPickPanel onSelectProduct={onScan} />}
 
       {/* Cart Header (Desktop/Tablet >= 640px) */}
-      <header id="cart-table-header" className="hidden sm:grid grid-cols-12 gap-2 p-3 px-5 border-b border-outline-variant/40 bg-surface-container-low font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider items-center">
+      <header id="cart-table-header" className="hidden sm:grid grid-cols-12 gap-2 p-3 px-5 border-b border-outline-variant/40 bg-surface-container-low text-xs text-on-surface-variant items-center">
         <div className="col-span-1 text-center flex items-center justify-center">
           {items.length > 0 && onBulkRemove && (
             <input
@@ -479,8 +479,9 @@ export default function CartTable({
                           <span className="px-1.5 py-0.5 rounded text-xs font-bold bg-secondary/15 text-secondary border border-secondary/25 shrink-0">AGEN</span>
                         )}
                         {item.appliedTierName && (
-                          <span className="text-xs text-success font-bold tracking-wide">
-                            ★ {item.appliedTierName}
+                          <span className="inline-flex items-center gap-1 text-xs text-success font-semibold">
+                            <Tag size={11} aria-hidden="true" />
+                            <span>{item.appliedTierName}</span>
                           </span>
                         )}
                       </div>
@@ -502,23 +503,23 @@ export default function CartTable({
                     </span>
                     <div className="flex items-center gap-3">
                       {onChangeQty && !item.isAgent ? (
-                        <div className="flex items-center bg-surface-container border border-outline-variant/60 rounded-xl p-0.5 shadow-sm">
+                        <div className="flex items-center bg-surface-container border border-outline-variant rounded-xl p-0.5">
                           <button
                             type="button"
                             onClick={() => onChangeQty(item.id, Math.max(1, item.qty - 1))}
-                            className="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface hover:bg-surface-container-high cursor-pointer"
+                            className="min-w-10 min-h-10 rounded-lg flex items-center justify-center text-on-surface hover:bg-surface-container-high cursor-pointer"
                             aria-label={`Kurangi kuantitas ${item.name}`}
                           >
-                            <Minus size={13} />
+                            <Minus size={15} />
                           </button>
-                          <span className="w-7 text-center font-mono font-bold text-xs text-on-surface">{item.qty}</span>
+                          <span className="min-w-8 text-center font-mono font-bold text-sm text-on-surface">{item.qty}</span>
                           <button
                             type="button"
                             onClick={() => onChangeQty(item.id, item.qty + 1)}
-                            className="w-7 h-7 rounded-lg flex items-center justify-center text-on-surface hover:bg-surface-container-high cursor-pointer"
+                            className="min-w-10 min-h-10 rounded-lg flex items-center justify-center text-on-surface hover:bg-surface-container-high cursor-pointer"
                             aria-label={`Tambah kuantitas ${item.name}`}
                           >
-                            <Plus size={13} />
+                            <Plus size={15} />
                           </button>
                         </div>
                       ) : (
@@ -708,7 +709,7 @@ export default function CartTable({
                   const s = SERVICES.find(x => x.type === e.target.value);
                   if (s) setSelectedService(s);
                 }}
-                className="bg-surface-dim border border-outline-variant rounded-xl px-3 py-2.5 text-on-surface text-sm focus:border-primary outline-none transition-all w-full"
+                className="fahinex-select rounded-xl px-3 py-2.5 text-sm w-full"
               >
                 {SERVICES.map(s => (
                   <option key={s.type} value={s.type}>{s.label}</option>
@@ -725,7 +726,7 @@ export default function CartTable({
                 value={digitalPhone}
                 onChange={e => setDigitalPhone(e.target.value)}
                 placeholder="0812xxxxxxxx"
-                className="bg-surface-dim border border-outline-variant rounded-xl px-3 py-2.5 text-on-surface text-sm focus:border-primary outline-none transition-all w-full"
+                className="fahinex-select rounded-xl px-3 py-2.5 text-sm w-full"
               />
             </div>
 

@@ -455,7 +455,7 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
                       className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-9 text-on-surface font-label-md text-label-md focus:border-secondary focus:ring-1 focus:ring-secondary outline-none transition-colors"
                     />
                     {discountProductSuggestions.length > 0 && (
-                      <div className="absolute top-full left-0 right-0 z-50 bg-surface-container-highest border border-outline-variant rounded-lg shadow-xl mt-1 max-h-48 overflow-y-auto">
+                      <div className="absolute top-full left-0 right-0 z-50 bg-surface-container-lowest border border-outline-variant rounded-lg mt-1 max-h-48 overflow-y-auto">
                         {discountProductSuggestions.map(p => (
                           <div
                             key={p.id}

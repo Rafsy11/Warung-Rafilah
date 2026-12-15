@@ -181,8 +181,15 @@ export default function AppShell({
     };
   }, [showUtilityMenu, showUserDropdown, closeMenus]);
 
-  // Focus first enabled item when opened via keyboard
+  // Sync top-layer Popover API state + focus first enabled item when opened via keyboard
   useEffect(() => {
+    const el = utilityMenuRef.current;
+    if (el && typeof el.showPopover === 'function') {
+      try {
+        if (showUtilityMenu && !el.matches(':popover-open')) el.showPopover();
+        else if (!showUtilityMenu && el.matches(':popover-open')) el.hidePopover();
+      } catch { /* fallback positioning handles non-popover runtimes */ }
+    }
     if (showUtilityMenu && focusFirstMenuRef.current === 'utility') {
       focusFirstMenuRef.current = null;
       requestAnimationFrame(() => {
@@ -193,6 +200,13 @@ export default function AppShell({
   }, [showUtilityMenu]);
 
   useEffect(() => {
+    const el = userMenuRef.current;
+    if (el && typeof el.showPopover === 'function') {
+      try {
+        if (showUserDropdown && !el.matches(':popover-open')) el.showPopover();
+        else if (!showUserDropdown && el.matches(':popover-open')) el.hidePopover();
+      } catch { /* fallback positioning handles non-popover runtimes */ }
+    }
     if (showUserDropdown && focusFirstMenuRef.current === 'user') {
       focusFirstMenuRef.current = null;
       requestAnimationFrame(() => {
@@ -453,10 +467,11 @@ export default function AppShell({
               <div
                 ref={utilityMenuRef}
                 id="utility-menu-popover"
+                popover="manual"
                 role="menu"
                 aria-labelledby="btn-utility-menu"
                 onKeyDown={(e) => handleMenuKeyDown(e, 'utility')}
-                className="absolute right-0 top-full mt-2 w-60 bg-surface-container-lowest border border-outline-variant rounded-xl py-1.5 z-50"
+                className="fahinex-popover-menu w-60 z-50"
               >
                 <button
                   id="btn-toggle-theme"
@@ -647,10 +662,11 @@ export default function AppShell({
               <div
                 ref={userMenuRef}
                 id="user-dropdown-menu"
+                popover="manual"
                 role="menu"
                 aria-labelledby="btn-user-dropdown-toggle"
                 onKeyDown={(e) => handleMenuKeyDown(e, 'user')}
-                className="absolute right-0 mt-2 w-48 bg-surface-container-lowest border border-outline-variant rounded-xl py-1.5 z-50"
+                className="fahinex-popover-menu w-48 z-50"
               >
                 <Link
                   href="/mobile"

@@ -5,6 +5,7 @@ import { Package, Trash2, Plus, Search, Loader2, Tag, Edit2, AlertCircle, Save, 
 import CameraScannerModal from '../CameraScannerModal';
 import ModalDialog from '@/components/ui/ModalDialog';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import { SkeletonTableRows } from '@/components/ui/Skeleton';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import { slugifyStoreName } from '@/lib/store-settings-types';
 import {
@@ -557,9 +558,7 @@ export default function ProductManagementTab({
         {/* Product Table */}
         <div className="flex-1 min-h-0 overflow-y-auto border border-outline-variant rounded-lg bg-surface-dim">
           {loading ? (
-            <div className="flex items-center justify-center h-48 text-on-surface-variant">
-              <Loader2 size={24} className="animate-spin mr-2" /> Loading data produk...
-            </div>
+            <SkeletonTableRows rows={6} label="Memuat data produk..." />
           ) : products.length === 0 ? (
             <div className="flex items-center justify-center h-48 text-on-surface-variant">
               Belum ada produk atau hasil pencarian nihil.
@@ -610,10 +609,10 @@ export default function ProductManagementTab({
                           </span>
                         );
                       })()}
-                      <span className={`px-2 py-0.5 rounded font-bold text-xs ${
+                      <span className={`px-2 py-0.5 rounded font-bold text-xs border ${
                         Number(prod.stock_qty) <= Number(prod.reorder_threshold)
-                          ? 'bg-amber-500/20 text-amber-500 border border-amber-500/30'
-                          : 'bg-surface-container-high text-on-surface border border-outline-variant/40'
+                          ? 'bg-warning-container text-on-warning-container border-warning/30'
+                          : 'bg-surface-container-high text-on-surface border-outline-variant/40'
                       }`}>
                         Stok: {prod.stock_qty} {prod.unit}
                       </span>
@@ -626,7 +625,7 @@ export default function ProductManagementTab({
               <div tabIndex={0} role="region" aria-label="Tabel daftar produk dan stok" className="hidden sm:block responsive-table-region h-full">
                 <table className="w-full text-left border-collapse min-w-[680px]">
                   <thead>
-                    <tr className="bg-surface-container border-b border-outline-variant font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider sticky top-0 z-10">
+                    <tr className="bg-surface-container border-b border-outline-variant text-xs font-semibold text-on-surface-variant sticky top-0 z-10">
                       <th className="p-3 pl-4 text-center w-12">
                         <input
                           type="checkbox"
@@ -726,11 +725,14 @@ export default function ProductManagementTab({
                     </td>
                     <td className="p-3 text-center">
                       <div className="flex flex-col items-center gap-1.5">
-                        <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
                           Number(prod.stock_qty) <= Number(prod.reorder_threshold || 5)
-                            ? 'bg-error-container text-on-error-container animate-pulse'
-                            : 'bg-secondary-container/50 text-on-secondary-container'
+                            ? 'bg-error-container text-on-error-container border-error/30'
+                            : 'bg-secondary-container/50 text-on-secondary-container border-transparent'
                         }`}>
+                          {Number(prod.stock_qty) <= Number(prod.reorder_threshold || 5) && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-error shrink-0" aria-hidden="true" />
+                          )}
                           {Number(prod.stock_qty)} {prod.unit}
                         </span>
                         <input
@@ -739,6 +741,7 @@ export default function ProductManagementTab({
                           placeholder="+Stok"
                           onKeyDown={async (e) => {
                             if (e.key === 'Enter') {
+                              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                               e.preventDefault();
                               const inputVal = (e.target as HTMLInputElement).value;
                               const qtyNum = Number(inputVal);
@@ -748,7 +751,7 @@ export default function ProductManagementTab({
                               }
                             }
                           }}
-                          className="w-12 bg-surface-container-highest border border-outline-variant/60 rounded px-1.5 py-0.5 text-center font-bold font-mono text-[9px] text-on-surface focus:border-primary outline-none"
+                          className="w-14 bg-surface-container-highest border border-outline-variant/60 rounded px-1.5 py-1 text-center font-bold font-mono text-[11px] text-on-surface focus:border-signal-teal outline-none"
                           title="Masukkan jumlah & tekan Enter untuk restock cepat"
                         />
                       </div>
@@ -884,7 +887,7 @@ export default function ProductManagementTab({
                 value={name}
                 onChange={e => setName(e.target.value)}
                 placeholder="Nama produk lengkap"
-                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-signal-teal focus:ring-1 focus:ring-signal-teal outline-none transition-colors"
+                className="fahinex-select w-full px-3 py-2.5 text-sm"
                 required
                 disabled={saving}
               />
@@ -901,7 +904,7 @@ export default function ProductManagementTab({
                 id="product-modal-category"
                 value={category}
                 onChange={e => setCategory(e.target.value)}
-                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-signal-teal focus:ring-1 focus:ring-signal-teal outline-none transition-colors"
+                className="fahinex-select w-full px-3 py-2.5 text-sm"
                 disabled={saving}
               >
                 <option value="general">Umum</option>
@@ -921,7 +924,7 @@ export default function ProductManagementTab({
                 value={unit}
                 onChange={e => setUnit(e.target.value)}
                 placeholder="pcs"
-                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-signal-teal focus:ring-1 focus:ring-signal-teal outline-none transition-colors"
+                className="fahinex-select w-full px-3 py-2.5 text-sm"
                 disabled={saving}
               />
             </div>

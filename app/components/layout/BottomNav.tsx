@@ -2,7 +2,7 @@
 
 import type { CashSession } from '@/types/api';
 import type { PosMode } from '@/lib/pos/mode';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Store, Shield, MessageSquareText, Menu, X, Printer, Calculator, Keyboard, House, Sun, Moon, LogOut, RefreshCw, BarChart3, ReceiptText } from 'lucide-react';
 import Link from 'next/link';
 
@@ -38,48 +38,61 @@ export default function BottomNav({
   onLogout,
 }: BottomNavProps) {
   const [showMenu, setShowMenu] = useState(false);
+  const sheetRef = useRef<HTMLDialogElement>(null);
+  const menuBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (!showMenu) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        setShowMenu(false);
+    const dialog = sheetRef.current;
+    if (!dialog) return;
+
+    if (showMenu) {
+      if (!dialog.open) {
+        if (typeof dialog.showModal === 'function') {
+          dialog.showModal();
+        } else {
+          dialog.setAttribute('open', '');
+        }
       }
-    };
-    window.addEventListener('keydown', handleKeyDown, true);
-    return () => window.removeEventListener('keydown', handleKeyDown, true);
+    } else if (dialog.open) {
+      dialog.close();
+      menuBtnRef.current?.focus();
+    }
   }, [showMenu]);
 
   return (
     <>
-      {/* Mobile Bottom Slide-up Menu Drawer */}
-      {showMenu && (
-        <div
-          className="fixed inset-0 bg-black/55 backdrop-blur-xs z-[99] sm:hidden animate-in fade-in duration-150"
-          onClick={() => setShowMenu(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="bottom-nav-menu-title"
-            className="fixed bottom-16 inset-x-0 bg-surface-container-lowest border-t border-outline-variant rounded-t-2xl p-4 z-[100] animate-in slide-in-from-bottom duration-150"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex justify-between items-center pb-3 border-b border-outline-variant mb-3">
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-primary" />
-                <h3 id="bottom-nav-menu-title" className="font-heading font-bold text-sm text-on-surface">Menu Operasional</h3>
-              </div>
-              <button
-                onClick={() => setShowMenu(false)}
-                aria-label="Tutup menu operasional"
-                className="p-1.5 text-on-surface-variant hover:text-on-surface rounded-lg bg-surface-container-low cursor-pointer"
-              >
-                <X size={18} />
-              </button>
+      {/* Native Top-Layer Mobile Bottom Sheet <dialog> (Modern Web Guidance) */}
+      <dialog
+        ref={sheetRef}
+        id="mobile-ops-sheet-dialog"
+        aria-labelledby="bottom-nav-menu-title"
+        onCancel={(e) => {
+          e.preventDefault();
+          setShowMenu(false);
+        }}
+        onClick={(e) => {
+          if (e.target === sheetRef.current) {
+            setShowMenu(false);
+          }
+        }}
+        className="app-sheet-dialog sm:hidden"
+      >
+        <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] overflow-y-auto flex flex-col">
+          <div className="w-9 h-1 rounded-full bg-outline-variant mx-auto mb-3" aria-hidden="true" />
+          <div className="flex justify-between items-center pb-3 border-b border-outline-variant mb-3">
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-primary" aria-hidden="true" />
+              <h3 id="bottom-nav-menu-title" className="font-heading font-bold text-sm text-on-surface">Menu Operasional</h3>
             </div>
+            <button
+              type="button"
+              onClick={() => setShowMenu(false)}
+              aria-label="Tutup menu operasional"
+              className="p-2 text-on-surface-variant hover:text-on-surface rounded-lg bg-surface-container-low cursor-pointer"
+            >
+              <X size={18} />
+            </button>
+          </div>
 
             <div className="grid grid-cols-3 gap-2">
               {userRole === 'owner' && onToggleAi && (
@@ -172,20 +185,23 @@ export default function BottomNav({
             </div>
 
             <div className="mt-3 pt-3 border-t border-outline-variant flex justify-between items-center">
-              <span className="text-[11px] text-on-surface-variant font-medium">
+              <span className="text-xs text-on-surface-variant font-medium">
                 Sesi: <strong className="text-on-surface capitalize">{userRole || 'Cashier'}</strong>
               </span>
               <button
-                onClick={onLogout}
-                className="px-3 py-1.5 rounded-lg bg-error-container text-on-error-container text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                type="button"
+                onClick={() => {
+                  setShowMenu(false);
+                  onLogout();
+                }}
+                className="px-3.5 py-2 rounded-lg bg-error-container text-on-error-container text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
                 <LogOut size={14} />
                 Keluar
               </button>
             </div>
-          </div>
         </div>
-      )}
+      </dialog>
 
       {/* Fixed Bottom Navigation Bar (<640px / sm:hidden) */}
       <nav
@@ -234,8 +250,10 @@ export default function BottomNav({
 
         {/* More Operations Menu */}
         <button
+          ref={menuBtnRef}
           type="button"
           aria-expanded={showMenu}
+          aria-controls="mobile-ops-sheet-dialog"
           aria-label="Menu operasional"
           onClick={() => setShowMenu(prev => !prev)}
           className={`flex flex-col items-center justify-center flex-1 min-h-11 py-1.5 rounded-lg transition-colors cursor-pointer ${
