@@ -5,14 +5,40 @@ export interface CachedProduct {
   sell_price: string;
   cost_price?: string;
   stock_qty: string;
+  auto_convert_stock?: number;
+  effective_stock?: number;
   unit?: string;
   category?: string;
 }
 
+type CacheListener = (products: CachedProduct[]) => void;
+
 let cachedProducts: CachedProduct[] = [];
 let barcodeMap = new Map<string, CachedProduct>();
 let lastFetchedAt = 0;
+const listeners = new Set<CacheListener>();
 const CACHE_TTL_MS = 3 * 60 * 1000; // 3 minutes TTL
+
+function notifyCacheListeners(items: CachedProduct[]): void {
+  for (const listener of listeners) {
+    listener(items);
+  }
+}
+
+/**
+ * Subscribes a UI component to product cache refreshes (e.g., after checkout or quick-add).
+ *
+ * @param listener - Callback receiving the latest cached products list.
+ * @returns Unsubscribe cleanup function.
+ * @example
+ * const unsub = subscribeProductCache(setProducts);
+ */
+export function subscribeProductCache(listener: CacheListener): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
 
 /**
  * Fetch and populate product cache from API
@@ -40,6 +66,7 @@ export async function refreshProductCache(force = false): Promise<CachedProduct[
     cachedProducts = items;
     barcodeMap = newBarcodeMap;
     lastFetchedAt = now;
+    notifyCacheListeners(cachedProducts);
     return cachedProducts;
   } catch (err) {
     console.warn('Failed to refresh local product cache:', err);

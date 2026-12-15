@@ -1,12 +1,85 @@
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Zap, X, ScanBarcode, Plus, Minus, Trash2, AlertCircle, Camera, LayoutGrid, PauseCircle, PlayCircle, Clock, Tag } from 'lucide-react';
 import type { CartItem } from '@/types/pos';
 import type { HeldCart } from '@/lib/pos/held-carts';
-import { refreshProductCache, searchProductsLocal } from '@/lib/cache/product-cache';
+import { resolveProductStock } from '@/lib/pos/cart-stock';
+import { refreshProductCache, searchProductsLocal, type CachedProduct } from '@/lib/cache/product-cache';
 import CameraScannerModal from '@/components/pos/CameraScannerModal';
 import QuickPickPanel from '@/components/pos/QuickPickPanel';
 import ModalDialog from '@/components/ui/ModalDialog';
+
+function CartQtyInput({
+  itemId,
+  itemName,
+  qty,
+  maxStock,
+  describedById,
+  onChangeQty,
+}: {
+  itemId: string;
+  itemName: string;
+  qty: number;
+  maxStock?: number;
+  describedById?: string;
+  onChangeQty: (id: string, newQty: number) => void;
+}) {
+  const [draft, setDraft] = useState<{ baseQty: number; text: string } | null>(null);
+  const displayValue = draft && draft.baseQty === qty ? draft.text : String(qty);
+  const isInvalid = typeof maxStock === 'number' && (maxStock <= 0 || qty > maxStock);
+
+  return (
+    <input
+      id={`input-qty-${itemId}`}
+      type="number"
+      inputMode="numeric"
+      min={1}
+      max={typeof maxStock === 'number' && maxStock > 0 ? maxStock : undefined}
+      step={1}
+      value={displayValue}
+      aria-label={`Kuantitas ${itemName}`}
+      aria-describedby={describedById}
+      aria-invalid={isInvalid ? 'true' : 'false'}
+      onChange={e => {
+        const raw = e.target.value;
+        if (raw === '') {
+          setDraft({ baseQty: qty, text: '' });
+          return;
+        }
+        const parsed = parseInt(raw, 10);
+        if (!Number.isFinite(parsed) || parsed < 1) {
+          setDraft({ baseQty: qty, text: raw });
+          return;
+        }
+        if (typeof maxStock === 'number' && parsed > maxStock) {
+          onChangeQty(itemId, parsed);
+          setDraft(null);
+          return;
+        }
+        setDraft({ baseQty: parsed, text: raw });
+        onChangeQty(itemId, parsed);
+      }}
+      onBlur={() => {
+        if (!draft) return;
+        const parsed = parseInt(draft.text, 10);
+        setDraft(null);
+        if (Number.isFinite(parsed) && parsed >= 1 && parsed !== qty) {
+          onChangeQty(itemId, parsed);
+        }
+      }}
+      onKeyDown={e => {
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === 'Enter') {
+          e.currentTarget.blur();
+        } else if (e.key === 'ArrowUp' && typeof maxStock === 'number' && qty >= maxStock) {
+          e.preventDefault();
+          onChangeQty(itemId, qty + 1);
+        }
+      }}
+      className="w-10 text-center font-mono font-bold text-xs bg-transparent text-on-surface focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+    />
+  );
+}
 
 const SERVICES = [
   { type: 'e_wallet_topup',  label: 'E-Wallet Topup',  adminFee: 1000, commission: 1500 },
@@ -45,7 +118,7 @@ export default function CartTable({
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [inputValue, setInputValue] = useState('');
-  const [searchResults, setSearchResults] = useState<{ id: string; barcode: string; name: string; sell_price: string; stock_qty: string }[]>([]);
+  const [searchResults, setSearchResults] = useState<CachedProduct[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(-1);
   const [selectedCartIds, setSelectedCartIds] = useState<string[]>([]);
   const [showCameraScanner, setShowCameraScanner] = useState(false);
@@ -198,6 +271,16 @@ export default function CartTable({
     );
   }, []);
 
+  const inCartById = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of items) {
+      if (!item.isAgent) {
+        map.set(item.id, (map.get(item.id) ?? 0) + item.qty);
+      }
+    }
+    return map;
+  }, [items]);
+
   const handleToggleSelectAll = useCallback(() => {
     setSelectedCartIds(prev =>
       prev.length === items.length ? [] : items.map(i => i.id)
@@ -256,23 +339,39 @@ export default function CartTable({
                 <div className="max-h-48 overflow-y-auto divide-y divide-outline-variant/20">
                   {searchResults.map((p, index) => {
                     const isSelected = index === selectedIndex;
+                    const stockInfo = resolveProductStock(p);
+                    const inCartQty = inCartById.get(p.id) ?? 0;
+                    const remaining = Math.max(0, stockInfo.maxStock - inCartQty);
+                    const unavailable = remaining <= 0;
                     return (
                       <div
                         key={p.id}
                         id={`search-result-item-${p.id}`}
                         role="option"
                         aria-selected={isSelected}
+                        aria-disabled={unavailable}
                         onClick={() => handleSelectProduct(p.barcode)}
                         className={`px-3 py-2 cursor-pointer transition-colors flex justify-between items-center ${
                           isSelected
                             ? 'bg-primary text-white'
                             : 'hover:bg-surface-container-high text-on-surface'
-                        }`}
+                        } ${unavailable && !isSelected ? 'opacity-60' : ''}`}
                       >
                         <div className="flex flex-col min-w-0">
                           <span className="font-semibold text-xs truncate">{p.name}</span>
-                          <span className={`font-mono text-[10px] ${isSelected ? 'text-white/80' : 'text-on-surface-variant'}`}>
-                            {p.barcode} • Stok: {p.stock_qty}
+                          <span className={`font-mono text-[10px] ${
+                            isSelected
+                              ? 'text-white/85'
+                              : unavailable
+                              ? 'text-error font-semibold'
+                              : 'text-on-surface-variant'
+                          }`}>
+                            {p.barcode} •{' '}
+                            {stockInfo.maxStock <= 0
+                              ? 'Stok habis'
+                              : remaining <= 0
+                              ? `Maks di keranjang (${stockInfo.maxStock})`
+                              : `Sisa: ${remaining}${stockInfo.autoConvertStock > 0 ? ` (+${stockInfo.autoConvertStock} pecah)` : ''}`}
                           </span>
                         </div>
                         <span className={`font-mono font-bold text-xs shrink-0 ${isSelected ? 'text-white' : 'text-primary'}`}>
@@ -387,7 +486,7 @@ export default function CartTable({
       </div>
 
       {/* Optional 1-Click Quick-Pick Product Grid */}
-      {showQuickPick && <QuickPickPanel onSelectProduct={onScan} />}
+      {showQuickPick && <QuickPickPanel onSelectProduct={onScan} cartItems={items} />}
 
       {/* Cart Header (Desktop/Tablet >= 640px) */}
       <header id="cart-table-header" className="hidden sm:grid grid-cols-12 gap-2 p-3 px-5 border-b border-outline-variant/40 bg-surface-container-low text-xs text-on-surface-variant items-center">
@@ -465,6 +564,22 @@ export default function CartTable({
         ) : (
           items.map((item, idx) => {
             const isSelected = selectedCartIds.includes(item.id);
+            const hasStockCap = typeof item.maxStock === 'number' && !item.isAgent;
+            const maxStock = hasStockCap ? item.maxStock : undefined;
+            const isOutOfStock = hasStockCap && (item.maxStock as number) <= 0;
+            const isAtMax = hasStockCap && item.qty >= (item.maxStock as number);
+            const isAtMin = item.qty <= 1;
+            const stockHintId = hasStockCap ? `qty-stock-hint-${item.id}` : undefined;
+            const stockHintText = !hasStockCap
+              ? null
+              : isOutOfStock
+              ? 'Stok habis — hapus item'
+              : isAtMax
+              ? `Maks: ${item.maxStock}${item.autoConvertStock ? ` (termasuk ${item.autoConvertStock} pecah)` : ''}`
+              : item.autoConvertStock
+              ? `Stok: ${item.directStock ?? item.maxStock} (+${item.autoConvertStock} pecah)`
+              : `Stok: ${item.maxStock}`;
+
             return (
               <React.Fragment key={item.id}>
                 {/* Mobile Touch Card View (<640px) */}
@@ -485,7 +600,22 @@ export default function CartTable({
                           </span>
                         )}
                       </div>
-                      <span className="font-mono text-xs text-on-surface-variant/70 mt-0.5">{item.barcode}</span>
+                      <div className="flex items-center gap-2 flex-wrap mt-0.5">
+                        <span className="font-mono text-xs text-on-surface-variant/70">{item.barcode}</span>
+                        {stockHintText && (
+                          <span
+                            className={`font-mono text-[11px] font-semibold ${
+                              isOutOfStock
+                                ? 'text-error'
+                                : isAtMax
+                                ? 'text-warning'
+                                : 'text-on-surface-variant'
+                            }`}
+                          >
+                            • {stockHintText}
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <button
                       type="button"
@@ -506,8 +636,15 @@ export default function CartTable({
                         <div className="flex items-center bg-surface-container border border-outline-variant rounded-xl p-0.5">
                           <button
                             type="button"
-                            onClick={() => onChangeQty(item.id, Math.max(1, item.qty - 1))}
-                            className="min-w-10 min-h-10 rounded-lg flex items-center justify-center text-on-surface hover:bg-surface-container-high cursor-pointer"
+                            aria-disabled={isAtMin}
+                            onClick={() => {
+                              if (!isAtMin) onChangeQty(item.id, item.qty - 1);
+                            }}
+                            className={`min-w-11 min-h-11 rounded-lg flex items-center justify-center text-on-surface transition-colors ${
+                              isAtMin
+                                ? 'opacity-40 cursor-not-allowed'
+                                : 'hover:bg-surface-container-high cursor-pointer'
+                            }`}
                             aria-label={`Kurangi kuantitas ${item.name}`}
                           >
                             <Minus size={15} />
@@ -515,8 +652,20 @@ export default function CartTable({
                           <span className="min-w-8 text-center font-mono font-bold text-sm text-on-surface">{item.qty}</span>
                           <button
                             type="button"
+                            aria-disabled={isAtMax}
+                            title={
+                              isOutOfStock
+                                ? 'Stok produk habis'
+                                : isAtMax
+                                ? `Stok maksimal tercapai (${item.maxStock})`
+                                : 'Tambah Qty'
+                            }
                             onClick={() => onChangeQty(item.id, item.qty + 1)}
-                            className="min-w-10 min-h-10 rounded-lg flex items-center justify-center text-on-surface hover:bg-surface-container-high cursor-pointer"
+                            className={`min-w-11 min-h-11 rounded-lg flex items-center justify-center text-on-surface transition-colors ${
+                              isAtMax
+                                ? 'opacity-40 cursor-not-allowed'
+                                : 'hover:bg-surface-container-high cursor-pointer'
+                            }`}
                             aria-label={`Tambah kuantitas ${item.name}`}
                           >
                             <Plus size={15} />
@@ -563,12 +712,28 @@ export default function CartTable({
                   </div>
                   <div className="col-span-3 min-w-0 font-medium text-on-surface flex flex-col">
                     <span className="truncate font-semibold">{item.name}</span>
-                    {item.appliedTierName && (
-                      <span className="inline-flex items-center gap-1 text-xs text-success font-semibold">
-                        <Tag size={11} aria-hidden="true" />
-                        <span>{item.appliedTierName}</span>
-                      </span>
-                    )}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {item.appliedTierName && (
+                        <span className="inline-flex items-center gap-1 text-xs text-success font-semibold">
+                          <Tag size={11} aria-hidden="true" />
+                          <span>{item.appliedTierName}</span>
+                        </span>
+                      )}
+                      {stockHintText && (
+                        <span
+                          id={stockHintId}
+                          className={`font-mono text-[11px] ${
+                            isOutOfStock
+                              ? 'text-error font-bold'
+                              : isAtMax
+                              ? 'text-warning font-semibold'
+                              : 'text-on-surface-variant'
+                          }`}
+                        >
+                          {stockHintText}
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <div className="col-span-2 flex items-center justify-center gap-1">
                     {onChangeQty && !item.isAgent ? (
@@ -576,30 +741,45 @@ export default function CartTable({
                         <button
                           id={`btn-decrease-qty-${item.id}`}
                           type="button"
-                          onClick={() => onChangeQty(item.id, Math.max(1, item.qty - 1))}
-                          className="w-6 h-6 rounded flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer"
-                          title="Kurangi Qty"
+                          aria-disabled={isAtMin}
+                          onClick={() => {
+                            if (!isAtMin) onChangeQty(item.id, item.qty - 1);
+                          }}
+                          className={`min-w-6 min-h-6 rounded flex items-center justify-center transition-colors ${
+                            isAtMin
+                              ? 'text-on-surface-variant/40 opacity-45 cursor-not-allowed'
+                              : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high cursor-pointer'
+                          }`}
+                          title={isAtMin ? 'Minimal 1 unit' : 'Kurangi Qty'}
                           aria-label={`Kurangi kuantitas ${item.name}`}
                         >
                           <Minus size={12} />
                         </button>
-                        <input
-                          id={`input-qty-${item.id}`}
-                          type="number"
-                          min="1"
-                          value={item.qty}
-                          onChange={e => {
-                            const val = parseInt(e.target.value, 10);
-                            if (!isNaN(val) && val > 0) onChangeQty(item.id, val);
-                          }}
-                          className="w-10 text-center font-mono font-bold text-xs bg-transparent text-on-surface focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        <CartQtyInput
+                          itemId={item.id}
+                          itemName={item.name}
+                          qty={item.qty}
+                          maxStock={maxStock}
+                          describedById={stockHintId}
+                          onChangeQty={onChangeQty}
                         />
                         <button
                           id={`btn-increase-qty-${item.id}`}
                           type="button"
+                          aria-disabled={isAtMax}
                           onClick={() => onChangeQty(item.id, item.qty + 1)}
-                          className="w-6 h-6 rounded flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer"
-                          title="Tambah Qty"
+                          className={`min-w-6 min-h-6 rounded flex items-center justify-center transition-colors ${
+                            isAtMax
+                              ? 'text-on-surface-variant/40 opacity-45 cursor-not-allowed'
+                              : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high cursor-pointer'
+                          }`}
+                          title={
+                            isOutOfStock
+                              ? 'Stok produk habis'
+                              : isAtMax
+                              ? `Stok maksimal tercapai (${item.maxStock})`
+                              : 'Tambah Qty'
+                          }
                           aria-label={`Tambah kuantitas ${item.name}`}
                         >
                           <Plus size={12} />

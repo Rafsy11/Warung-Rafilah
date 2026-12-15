@@ -11,6 +11,7 @@ interface QuickAddProductModalProps {
     barcode: string;
     name: string;
     price: number;
+    stock: number;
   }) => void;
   onClose: () => void;
 }
@@ -102,6 +103,7 @@ export default function QuickAddProductModal({ barcode, onSaved, onClose }: Quic
         barcode: product.barcode,
         name:    product.name,
         price:   Number(product.sell_price),
+        stock:   Number(product.stock_qty ?? stock),
       });
     } catch {
       setError('Koneksi bermasalah. Periksa server.');

@@ -14,6 +14,15 @@ import { printReceipt, type WarungReceiptData } from '@/lib/print/receipt';
 import type { CartItem } from '@/types/pos';
 import { type PosMode, isAgentModeRequested, sanitizePosMode } from '@/lib/pos/mode';
 import {
+  addScannedProductToCart,
+  computeEffectiveStock,
+  reconcileCartWithStock,
+  resolveProductStock,
+  updateCartQuantity,
+  type ProductStockSnapshot,
+} from '@/lib/pos/cart-stock';
+import { refreshProductCache } from '@/lib/cache/product-cache';
+import {
   holdCart,
   loadHeldCarts,
   popHeldCart,
@@ -34,26 +43,20 @@ import KeyboardShortcutsModal from '@/components/pos/KeyboardShortcutsModal';
 import CalculatorModal from '@/components/pos/CalculatorModal';
 import ShiftSalesModal from '@/components/pos/ShiftSalesModal';
 
-function getTierPrice(qty: number, basePrice: number, tiers?: { min_qty: number; tier_price: number; name: string }[]) {
-  if (!tiers || tiers.length === 0) return { price: basePrice, name: undefined };
-  let activePrice = basePrice;
-  let activeName: string | undefined = undefined;
-  let maxMinQty = -1;
-  for (const t of tiers) {
-    const minQty = Number(t.min_qty);
-    if (qty >= minQty && minQty > maxMinQty) {
-      maxMinQty = minQty;
-      activePrice = Number(t.tier_price);
-      activeName = t.name;
-    }
-  }
-  return { price: activePrice, name: activeName };
-}
-
 export default function PosDashboard() {
   const [mode, setMode]     = useState<PosMode>('warung');
   const [cart, setCart]     = useState<CartItem[]>([]);
+  const cartRef             = useRef<CartItem[]>([]);
   const [discount, setDiscount] = useState<number>(0);
+
+  const applyCart = useCallback((next: CartItem[]) => {
+    cartRef.current = next;
+    setCart(next);
+  }, []);
+
+  useEffect(() => {
+    cartRef.current = cart;
+  }, [cart]);
   const [activeDiscounts, setActiveDiscounts] = useState<Discount[]>([]);
   const { showToast } = useToast();
   const { settings: storeSettings, updateSettings } = useStoreSettings();
@@ -240,6 +243,31 @@ export default function PosDashboard() {
     }
   }, [userId]);
 
+  const syncCartStockFromCatalog = useCallback(async (notifyOnAdjust = true) => {
+    const products = await refreshProductCache(true);
+    if (!products.length || cartRef.current.length === 0) return;
+
+    const stockMap = new Map<string, ProductStockSnapshot>();
+    for (const product of products) {
+      stockMap.set(product.id, resolveProductStock(product));
+    }
+
+    const { cart: reconciled, adjustments } = reconcileCartWithStock(cartRef.current, stockMap);
+    if (reconciled !== cartRef.current) {
+      applyCart(reconciled);
+    }
+
+    if (notifyOnAdjust && adjustments.length > 0) {
+      const first = adjustments[0];
+      const extra = adjustments.length > 1 ? ` (+${adjustments.length - 1} produk lain)` : '';
+      if (first.outOfStock) {
+        showToast(`Stok "${first.name}" saat ini habis${extra}. Hapus item sebelum pembayaran.`, 'warning');
+      } else {
+        showToast(`Qty "${first.name}" disesuaikan ke stok tersisa (${first.availableStock})${extra}.`, 'warning');
+      }
+    }
+  }, [applyCart, showToast]);
+
   const handleHoldCurrentCart = useCallback(() => {
     const result = holdCart(heldCarts, cart, discount);
     if (!result.ok) {
@@ -248,10 +276,10 @@ export default function PosDashboard() {
     }
     setHeldCarts(result.list);
     if (userId) saveHeldCarts(`pos-held-carts:${userId}`, result.list);
-    setCart([]);
+    applyCart([]);
     setDiscount(0);
     showToast(`Transaksi diparkir (${result.held?.label}).`, 'info');
-  }, [heldCarts, cart, discount, userId, showToast]);
+  }, [heldCarts, cart, discount, userId, showToast, applyCart]);
 
   const handleRestoreHeldCart = useCallback((heldId: string) => {
     let workingList = heldCarts;
@@ -265,10 +293,11 @@ export default function PosDashboard() {
     if (!popped) return;
     setHeldCarts(remaining);
     if (userId) saveHeldCarts(`pos-held-carts:${userId}`, remaining);
-    setCart(popped.items);
+    applyCart(popped.items);
     setDiscount(popped.discount);
     showToast(`Transaksi "${popped.label}" dipulihkan.`, 'success');
-  }, [heldCarts, cart, discount, userId, showToast]);
+    void syncCartStockFromCatalog(true);
+  }, [heldCarts, cart, discount, userId, showToast, applyCart, syncCartStockFromCatalog]);
 
   const handleDeleteHeldCart = useCallback((heldId: string) => {
     const remaining = removeHeldCart(heldCarts, heldId);
@@ -296,52 +325,34 @@ export default function PosDashboard() {
 
   // ── Add digital item to cart ────────────────────────────────────────────────
   const handleAddDigitalItem = useCallback((item: CartItem) => {
-    setCart(prev => [...prev, item]);
-  }, []);
+    applyCart([...cartRef.current, item]);
+  }, [applyCart]);
 
   // ── Remove item from cart ────────────────────────────────────────────────────
   const handleRemove = useCallback((id: string) => {
-    setCart(prev => prev.filter(item => item.id !== id));
-  }, []);
+    applyCart(cartRef.current.filter(item => item.id !== id));
+  }, [applyCart]);
 
   const handleBulkRemove = useCallback((ids: string[]) => {
-    setCart(prev => prev.filter(item => !ids.includes(item.id)));
-  }, []);
+    applyCart(cartRef.current.filter(item => !ids.includes(item.id)));
+  }, [applyCart]);
 
   // ── Change item quantity ─────────────────────────────────────────────────────
   const handleChangeQty = useCallback((id: string, newQty: number) => {
-    if (newQty <= 0) {
-      handleRemove(id);
+    const result = updateCartQuantity(cartRef.current, id, newQty);
+    if (result.status === 'removed' || result.status === 'updated') {
+      applyCart(result.cart);
       return;
     }
-    setCart(prev =>
-      prev.map(item => {
-        if (item.id === id) {
-          const originalPrice = item.basePrice || item.price;
-          const { price: tierPrice, name: tierName } = getTierPrice(newQty, originalPrice, item.pricingTiers);
-          
-          let finalPrice = tierPrice;
-          if (item.activeDiscount) {
-            if (item.activeDiscount.value_type === 'percentage') {
-              finalPrice = Math.max(0, tierPrice * (1 - Number(item.activeDiscount.discount_value) / 100));
-            } else {
-              finalPrice = Math.max(0, tierPrice - Number(item.activeDiscount.discount_value));
-            }
-          }
-
-          return {
-            ...item,
-            qty: newQty,
-            price: Math.round(finalPrice),
-            subtotal: newQty * Math.round(finalPrice),
-            basePrice: originalPrice,
-            appliedTierName: tierName
-          };
-        }
-        return item;
-      })
-    );
-  }, [handleRemove]);
+    if (result.status === 'clamped') {
+      applyCart(result.cart);
+      showToast(`Stok "${result.itemName}" hanya tersedia ${result.maxStock} unit.`, 'warning');
+      return;
+    }
+    if (result.status === 'out_of_stock') {
+      showToast(`Stok "${result.itemName}" habis. Hapus item dari keranjang.`, 'warning');
+    }
+  }, [applyCart, showToast]);
 
   // ── Barcode scan → product lookup (Warung only) ──────────────────────────────
   const handleScan = useCallback(async (barcode: string) => {
@@ -356,73 +367,31 @@ export default function PosDashboard() {
         return;
       }
       const { data } = await res.json();
-      setCart(prev => {
-        const existing = prev.findIndex(i => i.id === data.id);
-        if (existing >= 0) {
-          return prev.map((item, idx) => {
-            if (idx === existing) {
-              const newQty = item.qty + 1;
-              const originalPrice = item.basePrice || item.price;
-              const { price: tierPrice, name: tierName } = getTierPrice(newQty, originalPrice, item.pricingTiers);
-              
-              let finalPrice = tierPrice;
-              if (item.activeDiscount) {
-                if (item.activeDiscount.value_type === 'percentage') {
-                  finalPrice = Math.max(0, tierPrice * (1 - Number(item.activeDiscount.discount_value) / 100));
-                } else {
-                  finalPrice = Math.max(0, tierPrice - Number(item.activeDiscount.discount_value));
-                }
-              }
+      const result = addScannedProductToCart(cartRef.current, data);
 
-              return {
-                ...item,
-                qty: newQty,
-                price: Math.round(finalPrice),
-                subtotal: newQty * Math.round(finalPrice),
-                basePrice: originalPrice,
-                appliedTierName: tierName
-              };
-            }
-            return item;
-          });
-        }
-        const { price: initialPrice, name: tierName } = getTierPrice(1, Number(data.price), data.pricing_tiers);
-        
-        let finalPrice = initialPrice;
-        if (data.active_discount) {
-          if (data.active_discount.value_type === 'percentage') {
-            finalPrice = Math.max(0, initialPrice * (1 - Number(data.active_discount.discount_value) / 100));
-          } else {
-            finalPrice = Math.max(0, initialPrice - Number(data.active_discount.discount_value));
-          }
-        }
+      if (result.cart !== cartRef.current) {
+        applyCart(result.cart);
+      }
 
-        return [
-          ...prev,
-          {
-            id:       data.id,
-            barcode:  data.barcode,
-            name:     data.name,
-            qty:      1,
-            price:    Math.round(finalPrice),
-            subtotal: Math.round(finalPrice),
-            basePrice: Number(data.price),
-            appliedTierName: tierName,
-            pricingTiers: data.pricing_tiers || [],
-            activeDiscount: data.active_discount || undefined
-          },
-        ];
-      });
+      if (result.status === 'out_of_stock') {
+        showToast(`Stok "${result.productName}" sedang habis (0).`, 'warning');
+      } else if (result.status === 'max_reached') {
+        showToast(
+          `Stok "${result.productName}" hanya tersedia ${result.availableStock} unit (maksimal tercapai).`,
+          'warning'
+        );
+      }
     } catch {
       showToast('Koneksi bermasalah. Periksa server.', 'error');
     }
-  }, [showToast]);
+  }, [applyCart, showToast]);
 
   // ── Quick Add Product → inject into cart after save ────────────────────────
-  const handleQuickAddSaved = useCallback((product: { id: string; barcode: string; name: string; price: number }) => {
+  const handleQuickAddSaved = useCallback((product: { id: string; barcode: string; name: string; price: number; stock: number }) => {
     setQuickAddBarcode(null);
-    setCart(prev => [
-      ...prev,
+    const stockInfo = computeEffectiveStock(product.stock, 0);
+    applyCart([
+      ...cartRef.current,
       {
         id:       product.id,
         barcode:  product.barcode,
@@ -431,10 +400,14 @@ export default function PosDashboard() {
         price:    product.price,
         subtotal: product.price,
         basePrice: product.price,
+        maxStock: stockInfo.maxStock,
+        directStock: stockInfo.directStock,
+        autoConvertStock: 0,
       },
     ]);
+    void refreshProductCache(true);
     showToast(`✓ "${product.name}" disimpan & ditambahkan ke keranjang`, 'success');
-  }, [showToast]);
+  }, [applyCart, showToast]);
 
   // ── Barcode scan in Admin Mode ───────────────────────────────────────────────
   const handleAdminScan = useCallback((barcode: string) => {
@@ -447,7 +420,14 @@ export default function PosDashboard() {
     const draftKey = 'pos-draft:' + userId;
     try {
       const draft = JSON.parse(localStorage.getItem(draftKey) || 'null');
-      if (draft) { setCart(draft.cart || []); setDiscount(draft.discount || 0); }
+      if (draft) {
+        const draftItems: CartItem[] = Array.isArray(draft.cart) ? draft.cart : [];
+        applyCart(draftItems);
+        setDiscount(draft.discount || 0);
+        if (draftItems.length > 0) {
+          void syncCartStockFromCatalog(true);
+        }
+      }
       const receipt = JSON.parse(localStorage.getItem('pos-receipt:' + userId) || 'null');
       if (receipt) lastReceiptRef.current = { ...receipt, timestamp: new Date(receipt.timestamp) };
     } catch { /* Corrupt local draft never affects server transactions. */ }
@@ -466,7 +446,7 @@ export default function PosDashboard() {
           split_qris_amount: receipt.split_qris_amount, receipt });
       } else {
         try { localStorage.removeItem('pos-checkout:' + userId); } catch { /* Existing journal safely replays the same sale. */ }
-        if (journal) setCart([]);
+        if (journal) applyCart([]);
         if (sale.status === 'completed') {
           lastReceiptRef.current = receipt;
           try { localStorage.setItem('pos-receipt:' + userId, JSON.stringify(receipt)); } catch { /* Receipt remains available in memory and on the server. */ }
@@ -476,7 +456,7 @@ export default function PosDashboard() {
     }
     recover().catch(() => showToast('Pemulihan transaksi belum berhasil. Periksa koneksi lalu muat ulang.', 'error'));
     return () => { active = false; };
-  }, [userId, showToast]);
+  }, [userId, showToast, applyCart, syncCartStockFromCatalog]);
 
   useEffect(() => {
     if (userId && draftReady.current) {
@@ -533,11 +513,29 @@ export default function PosDashboard() {
       if (!res.ok) {
         const err = await res.json();
         if (res.status === 400 || res.status === 409) try { localStorage.removeItem(journalKey); } catch { /* Existing journal safely replays the same sale. */ }
-        if (Array.isArray(err.items)) setCart(prev => prev.map(item => {
-          const index = payload.items.findIndex(row => row.product_id === item.id && !row.is_agent);
-          const corrected = err.items[index];
-          return corrected ? { ...item, price: corrected.unit_price, subtotal: Math.round(corrected.unit_price * item.qty * 100) / 100 } : item;
-        }));
+        if (Array.isArray(err.items)) {
+          applyCart(cartRef.current.map(item => {
+            const index = payload.items.findIndex(row => row.product_id === item.id && !row.is_agent);
+            const corrected = err.items[index];
+            return corrected ? { ...item, price: corrected.unit_price, subtotal: Math.round(corrected.unit_price * item.qty * 100) / 100 } : item;
+          }));
+        }
+        if (Array.isArray(err.stock_conflicts) && err.stock_conflicts.length > 0) {
+          const conflictMap = new Map<string, ProductStockSnapshot>();
+          for (const conflict of err.stock_conflicts as { product_id?: string; available?: number }[]) {
+            if (typeof conflict.product_id === 'string' && typeof conflict.available === 'number') {
+              const safeAvailable = Math.max(0, Math.floor(conflict.available));
+              conflictMap.set(conflict.product_id, {
+                directStock: safeAvailable,
+                autoConvertStock: 0,
+                maxStock: safeAvailable,
+              });
+            }
+          }
+          const { cart: reconciled } = reconcileCartWithStock(cartRef.current, conflictMap);
+          applyCart(reconciled);
+          void refreshProductCache(true);
+        }
         showToast(typeof err.error === 'string' ? err.error : 'Data pembayaran tidak valid. Periksa nominal dan produk.', 'error');
         return;
       }
@@ -571,7 +569,8 @@ export default function PosDashboard() {
         });
       }
 
-      setCart([]);
+      applyCart([]);
+      void refreshProductCache(true);
       fetchRebalanceStatus();
     } catch {
       showToast('Koneksi bermasalah. Periksa server.', 'error');
@@ -579,7 +578,7 @@ export default function PosDashboard() {
       checkoutBusy.current = false;
       setPaying(false);
     }
-  }, [cart, paying, showToast, discount, pendingQrisSale, userId, fetchRebalanceStatus, storeSettings]);
+  }, [cart, paying, showToast, discount, pendingQrisSale, userId, fetchRebalanceStatus, storeSettings, applyCart]);
 
   const handleReprint = useCallback(() => {
     if (lastReceiptRef.current) {
@@ -659,8 +658,8 @@ export default function PosDashboard() {
     ) {
       return;
     }
-    setCart([]);
-  }, [isCalculatorOpen, isShortcutsOpen, isAiOpen]);
+    applyCart([]);
+  }, [isCalculatorOpen, isShortcutsOpen, isAiOpen, applyCart]);
 
   useGlobalHotkeys({
     onF1:     handleF1,
@@ -703,7 +702,7 @@ export default function PosDashboard() {
       isCalculatorOpen={isCalculatorOpen}
       onToggleCalculator={() => setIsCalculatorOpen(prev => !prev)}
       onOpenShiftHistory={() => setIsShiftHistoryOpen(true)}
-      onCancel={() => setCart([])}
+      onCancel={() => applyCart([])}
     >
       {/* Warning Alert Banner & Onboarding */}
       <div className="flex-1 flex flex-col gap-3 overflow-hidden h-full">
@@ -915,8 +914,9 @@ export default function PosDashboard() {
               });
             }
 
-            setCart([]);
+            applyCart([]);
             setPendingQrisSale(null);
+            void refreshProductCache(true);
             fetchRebalanceStatus();
           }}
           onCancel={(msg) => {

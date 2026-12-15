@@ -37,6 +37,28 @@ const saleRequestSchema = z.object({
   customer_id:       z.string().uuid().optional(),
 });
 
+interface StockConflict {
+  product_id: string;
+  name: string;
+  available: number;
+  requested: number;
+}
+
+class InsufficientStockError extends Error {
+  readonly conflicts: StockConflict[];
+
+  constructor(conflicts: StockConflict[]) {
+    const first = conflicts[0];
+    super(
+      first
+        ? `Stok "${first.name}" tidak mencukupi (tersedia ${first.available}, diminta ${first.requested}).`
+        : 'Stok produk tidak mencukupi.'
+    );
+    this.name = 'InsufficientStockError';
+    this.conflicts = conflicts;
+  }
+}
+
 /** GET /api/sales?date=YYYY-MM-DD&limit=50 */
 export async function GET(req: NextRequest) {
   const forbidden = requireRole(req, ['owner', 'cashier']);
@@ -319,11 +341,13 @@ export async function POST(request: NextRequest) {
           }
 
           // Auto-convert from parent packaging if retail stock is insufficient
+          const productName = String(prodResult.rows[0].name);
           const currentStockRes = await client.query(
             'SELECT stock_qty FROM warung.products WHERE id = $1 FOR UPDATE',
             [item.product_id]
           );
           const currentStock = Number(currentStockRes.rows[0]?.stock_qty || 0);
+          let availableAfterAutoConvert = Math.max(0, Math.floor(currentStock));
 
           if (currentStock < item.quantity) {
             const deficit = item.quantity - currentStock;
@@ -343,6 +367,7 @@ export async function POST(request: NextRequest) {
               const ratio = Number(conv.conversion_ratio);
               const sourceStock = Number(conv.source_stock);
               const unitsNeeded = Math.ceil(deficit / ratio);
+              availableAfterAutoConvert = Math.max(0, Math.floor(currentStock)) + Math.max(0, Math.floor(sourceStock)) * ratio;
 
               if (sourceStock >= unitsNeeded) {
                 // Deduct source packaging stock
@@ -377,10 +402,18 @@ export async function POST(request: NextRequest) {
             [item.quantity, item.product_id]
           );
 
-          await client.query("INSERT INTO warung.stock_movements(product_id,movement_type,qty_change,reference_id,note,created_by) VALUES ($1,'sale',$2,$3,$4,$5)", [item.product_id,-item.quantity,saleId,transaction_code,cashier_id]);
           if (stockUpdateResult.rowCount === 0) {
-            throw new Error(`Stok produk tidak mencukupi atau produk tidak valid untuk ID: ${item.product_id}`);
+            throw new InsufficientStockError([
+              {
+                product_id: item.product_id,
+                name: productName,
+                available: availableAfterAutoConvert,
+                requested: item.quantity,
+              },
+            ]);
           }
+
+          await client.query("INSERT INTO warung.stock_movements(product_id,movement_type,qty_change,reference_id,note,created_by) VALUES ($1,'sale',$2,$3,$4,$5)", [item.product_id,-item.quantity,saleId,transaction_code,cashier_id]);
         }
       }
 
@@ -425,6 +458,16 @@ export async function POST(request: NextRequest) {
       
     } catch (dbError) {
       await client.query('ROLLBACK');
+      if (dbError instanceof InsufficientStockError) {
+        return NextResponse.json(
+          {
+            error: dbError.message,
+            code: 'INSUFFICIENT_STOCK',
+            stock_conflicts: dbError.conflicts,
+          },
+          { status: 409 }
+        );
+      }
       const err = dbError as { message?: string };
       console.error('Transaction rollback. Error:', dbError);
       

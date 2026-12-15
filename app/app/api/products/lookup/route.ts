@@ -20,11 +20,13 @@ export async function GET(request: NextRequest) {
     }
 
     const result = await db.query(
-      `SELECT id, name, category, sell_price AS price, stock_qty AS stock, barcode, is_active,
+      `SELECT p.id, p.name, p.category, p.sell_price AS price, p.stock_qty AS stock, p.barcode, p.is_active,
+              COALESCE(ac.auto_convert_stock, 0)::int AS auto_convert_stock,
+              (GREATEST(FLOOR(p.stock_qty)::int, 0) + COALESCE(ac.auto_convert_stock, 0))::int AS effective_stock,
               COALESCE(
                 (SELECT json_agg(t ORDER BY min_qty) 
                  FROM warung.product_pricing_tiers t 
-                 WHERE t.product_id = warung.products.id), 
+                 WHERE t.product_id = p.id), 
                 '[]'::json
               ) as pricing_tiers,
               (SELECT json_build_object(
@@ -35,12 +37,20 @@ export async function GET(request: NextRequest) {
                  'discount_value', d.discount_value::float
                )
                FROM warung.discounts d
-               WHERE d.product_id = warung.products.id AND d.is_active = true
+               WHERE d.product_id = p.id AND d.is_active = true
                ORDER BY d.created_at, d.id
                LIMIT 1
               ) as active_discount
-       FROM warung.products 
-       WHERE barcode = $1 AND is_active = true 
+       FROM warung.products p
+       LEFT JOIN LATERAL (
+         SELECT (FLOOR(GREATEST(sp.stock_qty, 0))::int * cm.conversion_ratio)::int AS auto_convert_stock
+         FROM warung.product_conversion_map cm
+         JOIN warung.products sp ON cm.source_product_id = sp.id AND sp.is_active = true
+         WHERE cm.dest_product_id = p.id AND cm.auto_convert = true
+         ORDER BY sp.stock_qty DESC
+         LIMIT 1
+       ) ac ON true
+       WHERE p.barcode = $1 AND p.is_active = true 
        LIMIT 1`,
       [parsed.data.barcode]
     );

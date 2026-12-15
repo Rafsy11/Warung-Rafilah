@@ -17,12 +17,14 @@ export async function GET(req: Request) {
     const totalCount = parseInt(countRes.rows[0]?.total || '0', 10);
 
     let query = `
-      SELECT id, barcode, name, category, unit, cost_price, sell_price, stock_qty, reorder_threshold,
-             is_consignment, consignment_supplier_name, consignment_cost_share, nearest_expiry_date,
+      SELECT p.id, p.barcode, p.name, p.category, p.unit, p.cost_price, p.sell_price, p.stock_qty, p.reorder_threshold,
+             p.is_consignment, p.consignment_supplier_name, p.consignment_cost_share, p.nearest_expiry_date,
+             COALESCE(ac.auto_convert_stock, 0)::int AS auto_convert_stock,
+             (GREATEST(FLOOR(p.stock_qty)::int, 0) + COALESCE(ac.auto_convert_stock, 0))::int AS effective_stock,
              COALESCE(
                (SELECT json_agg(t ORDER BY min_qty) 
                 FROM warung.product_pricing_tiers t 
-                WHERE t.product_id = warung.products.id), 
+                WHERE t.product_id = p.id), 
                '[]'::json
              ) as pricing_tiers,
              (SELECT json_build_object(
@@ -34,7 +36,7 @@ export async function GET(req: Request) {
                 'source', h.source
               )
               FROM warung.product_price_history h
-              WHERE h.product_id = warung.products.id
+              WHERE h.product_id = p.id
               ORDER BY h.changed_at DESC
               LIMIT 1
              ) as latest_price_change,
@@ -46,19 +48,27 @@ export async function GET(req: Request) {
                 'discount_value', d.discount_value::float
               )
               FROM warung.discounts d
-              WHERE d.product_id = warung.products.id AND d.is_active = true
+              WHERE d.product_id = p.id AND d.is_active = true
                ORDER BY d.created_at, d.id
               LIMIT 1
              ) as active_discount
-      FROM warung.products 
-      WHERE is_active = true`;
+      FROM warung.products p
+      LEFT JOIN LATERAL (
+        SELECT (FLOOR(GREATEST(sp.stock_qty, 0))::int * cm.conversion_ratio)::int AS auto_convert_stock
+        FROM warung.product_conversion_map cm
+        JOIN warung.products sp ON cm.source_product_id = sp.id AND sp.is_active = true
+        WHERE cm.dest_product_id = p.id AND cm.auto_convert = true
+        ORDER BY sp.stock_qty DESC
+        LIMIT 1
+      ) ac ON true
+      WHERE p.is_active = true`;
     const params: unknown[] = [];
     if (search) {
-      query += ` AND (name ILIKE $1 OR barcode ILIKE $1 OR similarity(name, $2) > 0.18)`;
+      query += ` AND (p.name ILIKE $1 OR p.barcode ILIKE $1 OR similarity(p.name, $2) > 0.18)`;
       params.push(`%${search}%`, search);
-      query += ` ORDER BY CASE WHEN barcode = $2 THEN 0 WHEN name ILIKE $1 THEN 1 ELSE 2 END, similarity(name, $2) DESC, name ASC`;
+      query += ` ORDER BY CASE WHEN p.barcode = $2 THEN 0 WHEN p.name ILIKE $1 THEN 1 ELSE 2 END, similarity(p.name, $2) DESC, p.name ASC`;
     } else {
-      query += ` ORDER BY name ASC`;
+      query += ` ORDER BY p.name ASC`;
     }
     query += ` LIMIT $${params.length + 1}`;
     params.push(limit);

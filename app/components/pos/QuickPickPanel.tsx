@@ -2,10 +2,17 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { LayoutGrid, RefreshCw, Plus } from 'lucide-react';
-import { refreshProductCache, type CachedProduct } from '@/lib/cache/product-cache';
+import type { CartItem } from '@/types/pos';
+import { resolveProductStock } from '@/lib/pos/cart-stock';
+import {
+  refreshProductCache,
+  subscribeProductCache,
+  type CachedProduct,
+} from '@/lib/cache/product-cache';
 
 interface QuickPickPanelProps {
   onSelectProduct: (barcode: string) => void;
+  cartItems?: CartItem[];
 }
 
 const MAX_VISIBLE_CARDS = 24;
@@ -14,7 +21,7 @@ const MAX_VISIBLE_CARDS = 24;
  * Fast 1-click product grid for non-barcode / touch UMKM selling,
  * backed by the shared in-memory product cache (zero N+1 API calls).
  */
-export default function QuickPickPanel({ onSelectProduct }: QuickPickPanelProps) {
+export default function QuickPickPanel({ onSelectProduct, cartItems = [] }: QuickPickPanelProps) {
   const [products, setProducts] = useState<CachedProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [category, setCategory] = useState<string>('Semua');
@@ -30,11 +37,27 @@ export default function QuickPickPanel({ onSelectProduct }: QuickPickPanelProps)
   };
 
   useEffect(() => {
+    const unsubscribe = subscribeProductCache(items => {
+      setProducts(items);
+    });
     const timer = setTimeout(() => {
       void loadProducts(false);
     }, 0);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      unsubscribe();
+    };
   }, []);
+
+  const inCartById = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of cartItems) {
+      if (!item.isAgent) {
+        map.set(item.id, (map.get(item.id) ?? 0) + item.qty);
+      }
+    }
+    return map;
+  }, [cartItems]);
 
   const categories = useMemo(() => {
     const set = new Set<string>();
@@ -101,28 +124,61 @@ export default function QuickPickPanel({ onSelectProduct }: QuickPickPanelProps)
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5 max-h-40 overflow-y-auto pr-0.5">
           {filtered.map(product => {
-            const stock = Number(product.stock_qty);
-            const outOfStock = Number.isFinite(stock) && stock <= 0;
+            const stockInfo = resolveProductStock(product);
+            const inCartQty = inCartById.get(product.id) ?? 0;
+            const remaining = Math.max(0, stockInfo.maxStock - inCartQty);
+            const outOfStock = stockInfo.maxStock <= 0;
+            const atMax = !outOfStock && remaining <= 0;
+            const unavailable = outOfStock || atMax;
             return (
               <button
                 key={product.id}
                 type="button"
-                disabled={outOfStock}
+                aria-disabled={unavailable}
+                title={
+                  outOfStock
+                    ? `Stok ${product.name} habis`
+                    : atMax
+                    ? `Stok maksimal ${product.name} sudah di keranjang (${stockInfo.maxStock})`
+                    : `Tambah ${product.name}`
+                }
                 onClick={() => onSelectProduct(product.barcode)}
-                className="group text-left p-2 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant hover:border-signal-teal/50 transition-colors cursor-pointer flex flex-col justify-between gap-1 disabled:opacity-40 disabled:cursor-not-allowed"
+                className={`group text-left p-2 rounded-lg bg-surface-container-low border border-outline-variant transition-colors flex flex-col justify-between gap-1 ${
+                  unavailable
+                    ? 'opacity-45 cursor-not-allowed'
+                    : 'hover:bg-surface-container-high hover:border-signal-teal/50 cursor-pointer'
+                }`}
               >
                 <div className="flex items-start justify-between gap-1">
                   <span className="text-xs font-semibold text-on-surface leading-tight line-clamp-2">
                     {product.name}
                   </span>
-                  <Plus size={12} className="text-primary opacity-70 group-hover:opacity-100 shrink-0 mt-0.5" aria-hidden="true" />
+                  {inCartQty > 0 ? (
+                    <span className="px-1.5 py-0.5 rounded bg-primary/15 text-primary font-mono text-[10px] font-bold shrink-0">
+                      {inCartQty}x
+                    </span>
+                  ) : (
+                    <Plus size={12} className="text-primary opacity-70 group-hover:opacity-100 shrink-0 mt-0.5" aria-hidden="true" />
+                  )}
                 </div>
                 <div className="flex items-center justify-between gap-1 pt-0.5">
                   <span className="font-mono text-[11px] font-bold text-primary">
                     Rp {Number(product.sell_price).toLocaleString('id-ID')}
                   </span>
-                  <span className={`font-mono text-[10px] ${outOfStock ? 'text-error font-bold' : 'text-on-surface-variant'}`}>
-                    Stok {stock}
+                  <span
+                    className={`font-mono text-[10px] ${
+                      outOfStock
+                        ? 'text-error font-bold'
+                        : atMax
+                        ? 'text-warning font-bold'
+                        : 'text-on-surface-variant'
+                    }`}
+                  >
+                    {outOfStock
+                      ? 'Habis'
+                      : atMax
+                      ? `Maks (${stockInfo.maxStock})`
+                      : `Sisa ${remaining}`}
                   </span>
                 </div>
               </button>

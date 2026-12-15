@@ -29,6 +29,12 @@ export interface CartItem {
     admin_fee: number;
     agent_commission: number;
   };
+  /** Effective maximum sellable integer quantity (direct stock + auto-convert parent stock). Undefined for manual/digital items. */
+  maxStock?: number;
+  /** Direct retail stock_qty on this SKU (floored non-negative integer). */
+  directStock?: number;
+  /** Additional sellable units available via active auto-convert parent packaging. */
+  autoConvertStock?: number;
   activeDiscount?: {
     id: string;
     name: string;
