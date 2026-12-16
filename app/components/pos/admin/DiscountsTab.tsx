@@ -17,6 +17,12 @@ import {
 } from 'lucide-react';
 import type { Product } from '../AdminWorkspace';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
+import {
+  formatCurrencyInput,
+  parseCurrencyDigits,
+  stripNonDigits,
+} from '@/lib/format-currency-input';
+import ModalDialog from '@/components/ui/ModalDialog';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 
 const PRODUCT_SEARCH_DEBOUNCE_MS = 300;
@@ -129,14 +135,31 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
     setDiscountName(d.name);
     setDiscountType(d.discount_type);
     setDiscountValueType(d.value_type);
-    setDiscountValue(String(d.discount_value));
+    setDiscountValue(
+      d.value_type === 'fixed'
+        ? String(Math.round(Number(d.discount_value) || 0))
+        : String(d.discount_value)
+    );
     setDiscountProductId(d.product_id);
     setDiscountProductSearch(d.product_name || '');
     setDiscountProductSuggestions([]);
-    setDiscountMinPurchase(String(d.min_purchase_amount));
+    setDiscountMinPurchase(String(Math.round(Number(d.min_purchase_amount) || 0)));
     setDiscountIsActive(d.is_active);
     setDiscountFormError('');
     setShowDiscountForm(true);
+  };
+
+  const handleCloseDiscountForm = () => {
+    if (savingDiscount) return;
+    setShowDiscountForm(false);
+    setEditingDiscount(null);
+  };
+
+  const handleValueTypeChange = (nextType: 'fixed' | 'percentage') => {
+    setDiscountValueType(nextType);
+    if (nextType === 'fixed') {
+      setDiscountValue(prev => stripNonDigits(prev));
+    }
   };
 
   const handleSubmitDiscountForm = async (e: React.FormEvent) => {
@@ -145,11 +168,15 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
       setDiscountFormError('Nama diskon wajib diisi.');
       return;
     }
-    if (!discountValue || Number(discountValue) <= 0) {
+    const parsedDiscountValue =
+      discountValueType === 'fixed'
+        ? parseCurrencyDigits(discountValue)
+        : Number(discountValue);
+    if (!discountValue || Number.isNaN(parsedDiscountValue) || parsedDiscountValue <= 0) {
       setDiscountFormError('Nilai diskon harus lebih besar dari 0.');
       return;
     }
-    if (discountValueType === 'percentage' && Number(discountValue) > MAX_PERCENTAGE_DISCOUNT) {
+    if (discountValueType === 'percentage' && parsedDiscountValue > MAX_PERCENTAGE_DISCOUNT) {
       setDiscountFormError('Diskon persentase tidak boleh melebihi 100%.');
       return;
     }
@@ -165,9 +192,9 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
       name: discountName.trim(),
       discount_type: discountType,
       value_type: discountValueType,
-      discount_value: Number(discountValue),
+      discount_value: parsedDiscountValue,
       product_id: discountType === 'product' ? discountProductId : null,
-      min_purchase_amount: discountType === 'global' ? Number(discountMinPurchase) || 0 : 0,
+      min_purchase_amount: discountType === 'global' ? parseCurrencyDigits(discountMinPurchase) : 0,
       is_active: discountIsActive,
     };
 
@@ -231,8 +258,8 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
   };
 
   return (
-    <div className="flex-1 min-w-0 flex flex-col lg:flex-row gap-3.5 overflow-y-auto lg:overflow-hidden h-full">
-      {/* LEFT: Discount List */}
+    <div className="flex-1 min-w-0 flex flex-col overflow-hidden h-full">
+      {/* Discount List */}
       <div className="flex-1 min-w-0 flex flex-col bg-surface-container-lowest rounded-xl border border-outline-variant p-4 sm:p-5 overflow-hidden">
         <div className="flex flex-wrap justify-between items-center gap-2 mb-4 shrink-0">
           <div className="flex items-center gap-2">
@@ -348,24 +375,50 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
         </div>
       </div>
 
-      {/* RIGHT: Create / Edit Form */}
-      {showDiscountForm && (
-        <div className="w-full lg:w-96 shrink-0 bg-surface-container rounded-xl border border-outline-variant p-5 flex flex-col gap-4 overflow-y-auto">
-          <div className="flex items-center justify-between border-b border-outline-variant pb-3">
-            <div className="flex items-center gap-2">
-              <Percent size={16} className="text-on-surface-variant" aria-hidden="true" />
-              <h3 className="text-sm font-semibold text-on-surface">{editingDiscount ? 'Edit Diskon' : 'Tambah Diskon Baru'}</h3>
-            </div>
+      {/* Native Top-Layer Modal Box: Add / Edit Discount */}
+      <ModalDialog
+        id="discount-form-modal"
+        open={showDiscountForm}
+        onClose={handleCloseDiscountForm}
+        dismissible={!savingDiscount}
+        title={editingDiscount ? 'Edit Diskon' : 'Tambah Diskon Baru'}
+        subtitle={
+          editingDiscount
+            ? 'Perbarui aturan potongan harga yang berlaku di kasir'
+            : 'Buat aturan promo global atau per produk untuk kasir'
+        }
+        icon={<Percent size={18} aria-hidden="true" />}
+        maxWidth="32rem"
+        footer={
+          <>
             <button
               type="button"
-              onClick={() => setShowDiscountForm(false)}
-              aria-label="Tutup form diskon"
-              className="p-1 hover:bg-surface-container-high rounded text-on-surface-variant transition-colors cursor-pointer"
+              onClick={handleCloseDiscountForm}
+              disabled={savingDiscount}
+              className="px-4 py-2.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40"
             >
-              <X size={16} />
+              Batal
             </button>
-          </div>
-
+            <button
+              type="submit"
+              form="discount-modal-form"
+              disabled={savingDiscount}
+              className="px-5 py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {savingDiscount ? (
+                <>
+                  <Loader2 size={14} className="animate-spin" aria-hidden="true" /> Menyimpan...
+                </>
+              ) : (
+                <>
+                  <Save size={14} aria-hidden="true" /> {editingDiscount ? 'Simpan Perubahan' : 'Simpan Diskon'}
+                </>
+              )}
+            </button>
+          </>
+        }
+      >
+        <form id="discount-modal-form" onSubmit={handleSubmitDiscountForm} className="flex flex-col gap-4">
           {discountFormError && (
             <div role="alert" className="flex items-center gap-2 bg-error-container text-on-error-container border border-error/25 rounded-lg p-3 text-xs font-medium">
               <AlertCircle size={15} className="shrink-0" aria-hidden="true" />
@@ -373,210 +426,235 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
             </div>
           )}
 
-          <form onSubmit={handleSubmitDiscountForm} className="flex flex-col gap-4">
-            <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-medium text-on-surface-variant">Nama diskon *</label>
-              <input
-                type="text"
-                value={discountName}
-                onChange={e => setDiscountName(e.target.value)}
-                placeholder="Contoh: Diskon Pelanggan Setia"
-                className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface text-sm focus:border-primary outline-none transition-colors"
-              />
-            </div>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="discount-modal-name" className="text-xs font-medium text-on-surface-variant">
+              Nama diskon *
+            </label>
+            <input
+              id="discount-modal-name"
+              type="text"
+              autoFocus
+              value={discountName}
+              onChange={e => setDiscountName(e.target.value)}
+              placeholder="Contoh: Diskon Pelanggan Setia"
+              disabled={savingDiscount}
+              required
+              className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/50"
+            />
+          </div>
 
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-on-surface-variant">Tipe diskon *</span>
+            <div className="grid grid-cols-2 gap-2">
+              {(['global', 'product'] as const).map(t => (
+                <button
+                  key={t}
+                  type="button"
+                  aria-pressed={discountType === t}
+                  disabled={savingDiscount}
+                  onClick={() => { setDiscountType(t); setDiscountProductId(null); setDiscountProductSearch(''); }}
+                  className={`border rounded-lg py-2.5 text-xs cursor-pointer transition-colors flex items-center justify-center gap-1.5 ${
+                    discountType === t
+                      ? 'bg-surface-container-highest border-outline text-on-surface font-semibold'
+                      : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-medium'
+                  }`}
+                >
+                  {t === 'global' ? (
+                    <>
+                      <Globe size={14} aria-hidden="true" />
+                      <span>Global</span>
+                    </>
+                  ) : (
+                    <>
+                      <Package size={14} aria-hidden="true" />
+                      <span>Per produk</span>
+                    </>
+                  )}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-on-surface-variant">
+              {discountType === 'global'
+                ? 'Berlaku untuk semua produk dalam transaksi.'
+                : 'Hanya berlaku untuk produk tertentu yang dipilih.'}
+            </p>
+          </div>
+
+          {discountType === 'product' && (
             <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-medium text-on-surface-variant">Tipe diskon *</label>
-              <div className="grid grid-cols-2 gap-2">
-                {(['global', 'product'] as const).map(t => (
+              <label htmlFor="discount-modal-product-search" className="text-xs font-medium text-on-surface-variant">
+                Produk *
+              </label>
+              {discountProductId ? (
+                <div className="flex justify-between items-center bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5">
+                  <span className="font-medium text-sm text-on-surface">
+                    {discountProductSearch || 'Produk dipilih'}
+                  </span>
                   <button
-                    key={t}
                     type="button"
-                    onClick={() => { setDiscountType(t); setDiscountProductId(null); setDiscountProductSearch(''); }}
-                    className={`border rounded-lg py-2 text-xs cursor-pointer transition-colors flex items-center justify-center gap-1.5 ${
-                      discountType === t
-                        ? 'bg-surface-container-highest border-outline text-on-surface font-semibold'
-                        : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-medium'
-                    }`}
+                    disabled={savingDiscount}
+                    onClick={() => { setDiscountProductId(null); setDiscountProductSearch(''); }}
+                    aria-label="Hapus pilihan produk"
+                    className="text-on-surface-variant hover:text-error transition-colors cursor-pointer"
                   >
-                    {t === 'global' ? (
-                      <>
-                        <Globe size={14} aria-hidden="true" />
-                        <span>Global</span>
-                      </>
-                    ) : (
-                      <>
-                        <Package size={14} aria-hidden="true" />
-                        <span>Per produk</span>
-                      </>
-                    )}
+                    <X size={15} />
                   </button>
-                ))}
-              </div>
-              <p className="text-xs text-on-surface-variant">
-                {discountType === 'global'
-                  ? 'Berlaku untuk semua produk dalam transaksi.'
-                  : 'Hanya berlaku untuk produk tertentu yang dipilih.'}
-              </p>
+                </div>
+              ) : (
+                <div className="relative">
+                  <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant" aria-hidden="true" />
+                  <input
+                    id="discount-modal-product-search"
+                    type="text"
+                    value={discountProductSearch}
+                    onChange={e => setDiscountProductSearch(e.target.value)}
+                    placeholder="Ketik minimal 2 karakter nama / barcode produk..."
+                    disabled={savingDiscount}
+                    className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 pl-9 text-on-surface text-sm focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/50"
+                  />
+                  {discountProductSuggestions.length > 0 && (
+                    <div className="absolute top-full left-0 right-0 z-50 bg-surface-container-lowest border border-outline-variant rounded-lg mt-1 max-h-48 overflow-y-auto">
+                      {discountProductSuggestions.map(p => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => {
+                            setDiscountProductId(p.id);
+                            setDiscountProductSearch(p.name);
+                            setDiscountProductSuggestions([]);
+                          }}
+                          className="w-full text-left px-3.5 py-2 cursor-pointer hover:bg-surface-container-high transition-colors text-xs flex items-center justify-between gap-2"
+                        >
+                          <span className="font-semibold text-on-surface truncate">{p.name}</span>
+                          <span className="font-mono text-on-surface-variant shrink-0">{p.barcode}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
+          )}
 
-            {discountType === 'product' && (
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-medium text-on-surface-variant">Produk *</label>
-                {discountProductId ? (
-                  <div className="flex justify-between items-center bg-surface-dim border border-outline-variant rounded-lg px-3 py-2">
-                    <span className="font-medium text-sm text-on-surface">
-                      {discountProductSearch || 'Produk dipilih'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => { setDiscountProductId(null); setDiscountProductSearch(''); }}
-                      aria-label="Hapus pilihan produk"
-                      className="text-on-surface-variant hover:text-error transition-colors cursor-pointer"
-                    >
-                      <X size={15} />
-                    </button>
-                  </div>
-                ) : (
-                  <div className="relative">
-                    <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant" aria-hidden="true" />
-                    <input
-                      type="text"
-                      value={discountProductSearch}
-                      onChange={e => setDiscountProductSearch(e.target.value)}
-                      placeholder="Cari produk..."
-                      className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-9 text-on-surface text-sm focus:border-primary outline-none transition-colors"
-                    />
-                    {discountProductSuggestions.length > 0 && (
-                      <div className="absolute top-full left-0 right-0 z-50 bg-surface-container-lowest border border-outline-variant rounded-lg mt-1 max-h-48 overflow-y-auto">
-                        {discountProductSuggestions.map(p => (
-                          <div
-                            key={p.id}
-                            onClick={() => {
-                              setDiscountProductId(p.id);
-                              setDiscountProductSearch(p.name);
-                              setDiscountProductSuggestions([]);
-                            }}
-                            className="px-3.5 py-2 cursor-pointer hover:bg-surface-container-high transition-colors text-xs"
-                          >
-                            <span className="font-semibold text-on-surface">{p.name}</span>
-                            <span className="ml-2 font-mono text-on-surface-variant">{p.barcode}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-medium text-on-surface-variant">Jenis potongan *</label>
-              <div className="grid grid-cols-2 gap-2">
-                {(['fixed', 'percentage'] as const).map(t => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => setDiscountValueType(t)}
-                    className={`border rounded-lg py-2 text-xs cursor-pointer transition-colors flex items-center justify-center gap-1.5 ${
-                      discountValueType === t
-                        ? 'bg-surface-container-highest border-outline text-on-surface font-semibold'
-                        : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-medium'
-                    }`}
-                  >
-                    {t === 'fixed' ? (
-                      <>
-                        <Banknote size={14} aria-hidden="true" />
-                        <span>Nominal (Rp)</span>
-                      </>
-                    ) : (
-                      <>
-                        <Percent size={14} aria-hidden="true" />
-                        <span>Persentase (%)</span>
-                      </>
-                    )}
-                  </button>
-                ))}
-              </div>
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-on-surface-variant">Jenis potongan *</span>
+            <div className="grid grid-cols-2 gap-2">
+              {(['fixed', 'percentage'] as const).map(t => (
+                <button
+                  key={t}
+                  type="button"
+                  aria-pressed={discountValueType === t}
+                  disabled={savingDiscount}
+                  onClick={() => handleValueTypeChange(t)}
+                  className={`border rounded-lg py-2.5 text-xs cursor-pointer transition-colors flex items-center justify-center gap-1.5 ${
+                    discountValueType === t
+                      ? 'bg-surface-container-highest border-outline text-on-surface font-semibold'
+                      : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-medium'
+                  }`}
+                >
+                  {t === 'fixed' ? (
+                    <>
+                      <Banknote size={14} aria-hidden="true" />
+                      <span>Nominal (Rp)</span>
+                    </>
+                  ) : (
+                    <>
+                      <Percent size={14} aria-hidden="true" />
+                      <span>Persentase (%)</span>
+                    </>
+                  )}
+                </button>
+              ))}
             </div>
+          </div>
 
+          <div className={`grid grid-cols-1 ${discountType === 'global' ? 'sm:grid-cols-2' : ''} gap-3.5`}>
             <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-medium text-on-surface-variant">
+              <label htmlFor="discount-modal-value" className="text-xs font-medium text-on-surface-variant">
                 Nilai diskon * {discountValueType === 'percentage' ? '(%)' : '(Rp)'}
               </label>
               <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-xs font-medium">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-xs font-semibold select-none">
                   {discountValueType === 'percentage' ? '%' : 'Rp'}
                 </span>
-                <input
-                  type="number"
-                  min="0"
-                  max={discountValueType === 'percentage' ? MAX_PERCENTAGE_DISCOUNT : undefined}
-                  step={discountValueType === 'percentage' ? '0.01' : '100'}
-                  value={discountValue}
-                  onChange={e => setDiscountValue(e.target.value)}
-                  placeholder={discountValueType === 'percentage' ? '0.00' : '0'}
-                  className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-10 text-on-surface text-sm font-mono focus:border-primary outline-none transition-colors"
-                />
+                {discountValueType === 'fixed' ? (
+                  <input
+                    id="discount-modal-value"
+                    type="text"
+                    inputMode="numeric"
+                    value={formatCurrencyInput(discountValue)}
+                    onChange={e => setDiscountValue(stripNonDigits(e.target.value))}
+                    placeholder="Contoh: 5.000"
+                    disabled={savingDiscount}
+                    required
+                    className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 pl-10 text-on-surface text-sm font-mono tabular-nums focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/50"
+                  />
+                ) : (
+                  <input
+                    id="discount-modal-value"
+                    type="number"
+                    min="0"
+                    max={MAX_PERCENTAGE_DISCOUNT}
+                    step="0.5"
+                    value={discountValue}
+                    onChange={e => setDiscountValue(e.target.value)}
+                    placeholder="Contoh: 10"
+                    disabled={savingDiscount}
+                    required
+                    className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 pl-10 text-on-surface text-sm font-mono tabular-nums focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/50"
+                  />
+                )}
               </div>
             </div>
 
             {discountType === 'global' && (
               <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-medium text-on-surface-variant">Min. pembelian (Rp)</label>
+                <label htmlFor="discount-modal-min-purchase" className="text-xs font-medium text-on-surface-variant">
+                  Min. pembelian (Rp)
+                </label>
                 <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-xs font-medium">Rp</span>
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-xs font-semibold select-none">
+                    Rp
+                  </span>
                   <input
-                    type="number"
-                    min="0"
-                    step="1000"
-                    value={discountMinPurchase}
-                    onChange={e => setDiscountMinPurchase(e.target.value)}
+                    id="discount-modal-min-purchase"
+                    type="text"
+                    inputMode="numeric"
+                    value={formatCurrencyInput(discountMinPurchase)}
+                    onChange={e => setDiscountMinPurchase(stripNonDigits(e.target.value))}
                     placeholder="0"
-                    className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-10 text-on-surface text-sm font-mono focus:border-primary outline-none transition-colors"
+                    disabled={savingDiscount}
+                    className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 pl-10 text-on-surface text-sm font-mono tabular-nums focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/50"
                   />
                 </div>
-                <p className="text-xs text-on-surface-variant">Isi 0 agar berlaku tanpa minimal pembelian.</p>
+                <p className="text-[11px] text-on-surface-variant">Isi 0 agar berlaku tanpa minimal pembelian.</p>
               </div>
             )}
+          </div>
 
-            <div className="flex items-center justify-between bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5">
+          <div className="flex items-center justify-between bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-2.5">
+            <div className="flex flex-col">
               <span className="text-xs text-on-surface font-medium">Aktifkan diskon</span>
-              <button
-                type="button"
-                role="switch"
-                aria-label="Aktifkan diskon"
-                aria-checked={discountIsActive}
-                onClick={() => setDiscountIsActive(v => !v)}
-                className={`relative w-11 h-6 rounded-full transition-colors cursor-pointer ${
-                  discountIsActive ? 'bg-primary' : 'bg-surface-container-highest'
-                }`}
-              >
-                <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform ${
-                  discountIsActive ? 'translate-x-5' : 'translate-x-0'
-                }`} />
-              </button>
+              <span className="text-[11px] text-on-surface-variant">Langsung tersedia untuk dipilih di halaman kasir</span>
             </div>
-
-            <div className="flex gap-2 pt-2 border-t border-outline-variant">
-              <button
-                type="button"
-                onClick={() => setShowDiscountForm(false)}
-                className="flex-1 bg-surface-container-high border border-outline-variant text-on-surface text-xs font-semibold rounded-lg py-2.5 hover:bg-surface-container-highest transition-colors cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                disabled={savingDiscount}
-                className="flex-1 bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold rounded-lg py-2.5 flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 cursor-pointer"
-              >
-                {savingDiscount ? <><Loader2 size={14} className="animate-spin" /> Menyimpan...</> : <><Save size={14} /> {editingDiscount ? 'Simpan' : 'Tambah Diskon'}</>}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+            <button
+              type="button"
+              role="switch"
+              aria-label="Aktifkan diskon"
+              aria-checked={discountIsActive}
+              disabled={savingDiscount}
+              onClick={() => setDiscountIsActive(v => !v)}
+              className={`relative w-11 h-6 rounded-full transition-colors cursor-pointer shrink-0 ${
+                discountIsActive ? 'bg-primary' : 'bg-surface-container-highest'
+              }`}
+            >
+              <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform ${
+                discountIsActive ? 'translate-x-5' : 'translate-x-0'
+              }`} />
+            </button>
+          </div>
+        </form>
+      </ModalDialog>
 
       <ConfirmDialog
         id="discounts-delete-confirm-dialog"

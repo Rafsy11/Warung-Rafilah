@@ -2,11 +2,10 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  Wallet, ArrowLeft,
-  RefreshCw, ChevronDown, ChevronUp, AlertCircle,
-  Smartphone, FileText, QrCode, ArrowDownCircle, ArrowRightLeft,
+  ArrowLeft,
+  RefreshCw, ChevronDown, ChevronUp,
   PackageSearch, Download,
-  AlertTriangle, PackageX, ShieldAlert, Package,
+  AlertTriangle, ShieldAlert,
   Sun, Moon, Printer
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -28,23 +27,6 @@ interface WarungSummary {
   transfer_revenue?: string;
 }
 
-interface AgentSummaryBreakdown {
-  service_type: string;
-  count:        number;
-  volume:       string;
-  commission:   string;
-}
-
-interface AgentSummary {
-  date:              string;
-  transaction_count: number;
-  gross_volume:      string;
-  total_commission:  string;
-  total_admin_fee:   string;
-  breakdown:         AgentSummaryBreakdown[];
-  closing:           { status: string; closing_float: string; total_commission: string } | null;
-}
-
 interface WarungTx {
   id:               string;
   transaction_code: string;
@@ -63,25 +45,11 @@ interface ProductPerformance {
   total_margin:  string;
 }
 
-interface AgentClosingLog {
-  id:                 string;
-  closing_date:       string;
-  opening_float:      string;
-  closing_float:      string;
-  total_transactions: number;
-  total_commission:   string;
-  total_admin_fee:    string;
-  status:             string;
-  created_at:         string;
-  closed_by_name:     string | null;
-}
-
 interface NetProfitData {
   date:               string;
   gross_revenue:      number;
   total_cogs:         number;
   gross_margin:       number;
-  agent_commission:   number;
   shrinkage_loss:     number;
   shrinkage_details:  { type: string; product_name: string; qty: number; loss: number }[];
   consignment_cost:   number;
@@ -100,22 +68,6 @@ interface ExpiringProduct {
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
-
-const SERVICE_LABEL: Record<string, string> = {
-  e_wallet_topup:  'E-Wallet Topup',
-  bill_payment:    'Bayar Tagihan',
-  qris_deposit:    'QRIS Deposit',
-  cash_withdrawal: 'Tarik Tunai',
-  transfer:        'Transfer Dana',
-};
-
-const SERVICE_ICON: Record<string, React.ElementType> = {
-  e_wallet_topup:  Smartphone,
-  bill_payment:    FileText,
-  qris_deposit:    QrCode,
-  cash_withdrawal: ArrowDownCircle,
-  transfer:        ArrowRightLeft,
-};
 
 function formatPaymentMethod(method: string): string {
   const map: Record<string, string> = {
@@ -228,26 +180,21 @@ function StatCard({
 export default function ReportsPage() {
   const router = useRouter();
   const { settings: storeSettings } = useStoreSettings();
-  const ppobEnabled = storeSettings.ppob_enabled;
 
   const [date, setDate]                     = useState(todayISO());
-  const [activeTab, setActiveTab]           = useState<'financial' | 'profit' | 'closings' | 'net-profit'>('financial');
-  
+  const [activeTab, setActiveTab]           = useState<'financial' | 'profit' | 'net-profit'>('financial');
+
   // Data States
   const [warung, setWarung]                 = useState<WarungSummary | null>(null);
-  const [agent, setAgent]                   = useState<AgentSummary | null>(null);
   const [transactions, setTransactions]     = useState<WarungTx[]>([]);
   const [performance, setPerformance]       = useState<ProductPerformance[]>([]);
-  const [closings, setClosings]             = useState<AgentClosingLog[]>([]);
   const [netProfit, setNetProfit]           = useState<NetProfitData | null>(null);
   const [expiringProducts, setExpiringProducts] = useState<ExpiringProduct[]>([]);
 
   // Load States
   const [loadingWarung, setLoadingWarung]   = useState(true);
-  const [loadingAgent, setLoadingAgent]     = useState(true);
   const [loadingTxs, setLoadingTxs]         = useState(true);
   const [loadingPerformance, setLoadingPerformance] = useState(false);
-  const [loadingClosings, setLoadingClosings]       = useState(false);
   const [loadingNetProfit, setLoadingNetProfit]     = useState(false);
   
   const [showTxs, setShowTxs]               = useState(false);
@@ -298,16 +245,6 @@ export default function ReportsPage() {
     }
   }, []);
 
-  const fetchAgent = useCallback(async (d: string) => {
-    setLoadingAgent(true);
-    try {
-      const res = await fetch(`/api/agent/daily-summary?date=${d}`);
-      if (res.ok) setAgent(await res.json());
-    } catch { /* silent */ } finally {
-      setLoadingAgent(false);
-    }
-  }, []);
-
   const fetchTransactions = useCallback(async (d: string) => {
     setLoadingTxs(true);
     try {
@@ -334,19 +271,6 @@ export default function ReportsPage() {
     }
   }, []);
 
-  const fetchClosings = useCallback(async () => {
-    setLoadingClosings(true);
-    try {
-      const res = await fetch('/api/agent/closings');
-      if (res.ok) {
-        const data = await res.json();
-        setClosings(data.items ?? []);
-      }
-    } catch { /* silent */ } finally {
-      setLoadingClosings(false);
-    }
-  }, []);
-
   const fetchNetProfit = useCallback(async (d: string) => {
     setLoadingNetProfit(true);
     try {
@@ -369,14 +293,11 @@ export default function ReportsPage() {
 
   const reload = useCallback((d: string) => {
     fetchWarung(d);
-    if (ppobEnabled) fetchAgent(d);
-    else setLoadingAgent(false);
     fetchTransactions(d);
     fetchExpiringProducts();
     if (activeTab === 'profit') fetchPerformance(d);
-    if (activeTab === 'closings' && ppobEnabled) fetchClosings();
     if (activeTab === 'net-profit') fetchNetProfit(d);
-  }, [fetchWarung, fetchAgent, fetchTransactions, fetchPerformance, fetchClosings, fetchNetProfit, fetchExpiringProducts, activeTab, ppobEnabled]);
+  }, [fetchWarung, fetchTransactions, fetchPerformance, fetchNetProfit, fetchExpiringProducts, activeTab]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -391,18 +312,13 @@ export default function ReportsPage() {
         fetchPerformance(date);
       }, 0);
       return () => clearTimeout(timer);
-    } else if (activeTab === 'closings') {
-      const timer = setTimeout(() => {
-        fetchClosings();
-      }, 0);
-      return () => clearTimeout(timer);
     } else if (activeTab === 'net-profit') {
       const timer = setTimeout(() => {
         fetchNetProfit(date);
       }, 0);
       return () => clearTimeout(timer);
     }
-  }, [activeTab, date, fetchPerformance, fetchClosings, fetchNetProfit]);
+  }, [activeTab, date, fetchPerformance, fetchNetProfit]);
 
   // Export CSV logic
   const handleExportCSV = () => {
@@ -432,25 +348,6 @@ export default function ReportsPage() {
       csvContent += "Tidak ada data penjualan ritel.\n\n";
     }
 
-    // Agent Section (only when PPOB enabled)
-    if (ppobEnabled) {
-      csvContent += "--- LAPORAN TRANSAKSI AGEN ---\n";
-      if (agent) {
-        csvContent += `Total Transaksi Agen,${agent.transaction_count}\n`;
-        csvContent += `Volume Transaksi,Rp ${Number(agent.gross_volume).toLocaleString('id-ID')}\n`;
-        csvContent += `Total Komisi Agen,Rp ${Number(agent.total_commission).toLocaleString('id-ID')}\n`;
-        csvContent += `Total Admin Fee,Rp ${Number(agent.total_admin_fee).toLocaleString('id-ID')}\n\n`;
-        
-        // Agent breakdown
-        csvContent += "LAYANAN,JUMLAH TX,VOLUME,KOMISI\n";
-        agent.breakdown.forEach(b => {
-          csvContent += `"${SERVICE_LABEL[b.service_type] || b.service_type}",${b.count},${b.volume},${b.commission}\n`;
-        });
-      } else {
-        csvContent += "Tidak ada data transaksi agen.\n";
-      }
-    }
-
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
@@ -460,7 +357,7 @@ export default function ReportsPage() {
     document.body.removeChild(link);
   };
 
-  const isLoading = loadingWarung || loadingAgent;
+  const isLoading = loadingWarung;
 
   if (userRole && userRole !== 'owner') return null; // guarded by auth check redirect
 
@@ -546,9 +443,8 @@ export default function ReportsPage() {
           [
             { id: 'financial', label: 'Ringkasan Finansial' },
             { id: 'profit', label: 'Laba Produk' },
-            ...(ppobEnabled ? [{ id: 'closings' as const, label: 'Histori Tutup Kas Agen' }] : []),
             { id: 'net-profit', label: 'Laba Rugi Bersih' },
-          ] as Array<{ id: 'financial' | 'profit' | 'closings' | 'net-profit'; label: string }>
+          ] as Array<{ id: 'financial' | 'profit' | 'net-profit'; label: string }>
         ).map(tab => {
           const selected = activeTab === tab.id;
           return (
@@ -684,96 +580,6 @@ export default function ReportsPage() {
               )}
             </section>
 
-            {/* ── AGENT SECTION (Opt-in PPOB Only) ─────────────────────────── */}
-            {ppobEnabled && (
-            <section className="flex flex-col gap-3">
-              <div className="flex items-center gap-2">
-                <h2 className="font-heading text-sm font-semibold text-on-surface">Layanan Agen</h2>
-                {agent?.closing && (
-                  <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
-                    agent.closing.status === 'closed'
-                      ? 'bg-surface-container-high text-on-surface border-outline-variant'
-                      : 'bg-warning-container text-on-warning-container border-warning/25'
-                  }`}>
-                    {agent.closing.status === 'closed' ? 'Kas ditutup' : 'Kas buka'}
-                  </span>
-                )}
-              </div>
-
-              {loadingAgent ? (
-                <SkeletonCardGrid count={4} columnsClassName="grid-cols-1 sm:grid-cols-2 lg:grid-cols-4" label="Memuat data agen..." />
-              ) : !agent || agent.transaction_count === 0 ? (
-                <div className="bg-surface-container rounded-xl border border-outline-variant p-6 flex items-center gap-3 text-on-surface-variant">
-                  <PackageSearch size={18} aria-hidden="true" />
-                  <span className="text-sm">Tidak ada transaksi agen pada tanggal ini.</span>
-                </div>
-              ) : (
-                <>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    <StatCard
-                      label="Total transaksi"
-                      value={String(agent.transaction_count)}
-                    />
-                    <StatCard
-                      label="Volume bruto"
-                      value={formatRp(agent.gross_volume)}
-                    />
-                    <StatCard
-                      label="Total komisi"
-                      value={formatRp(agent.total_commission)}
-                      tone="success"
-                    />
-                    <StatCard
-                      label="Total biaya admin"
-                      value={formatRp(agent.total_admin_fee)}
-                    />
-                  </div>
-
-                  {/* Per-service breakdown */}
-                  {agent.breakdown.length > 0 && (
-                    <div className="bg-surface-container rounded-xl border border-outline-variant p-4">
-                      <div className="text-xs text-on-surface-variant mb-3 font-medium">
-                        Rincian per layanan agen
-                      </div>
-                      <div className="flex flex-col gap-2">
-                        {agent.breakdown.map(b => {
-                          const Icon = SERVICE_ICON[b.service_type] ?? Wallet;
-                          return (
-                            <div key={b.service_type} className="flex items-center gap-3 bg-surface-dim border border-outline-variant/60 rounded-lg px-3 py-2 text-xs">
-                              <Icon size={15} className="text-on-surface-variant shrink-0" aria-hidden="true" />
-                              <span className="text-on-surface font-medium flex-1">
-                                {SERVICE_LABEL[b.service_type] ?? b.service_type}
-                              </span>
-                              <span className="text-on-surface-variant font-mono tabular-nums">
-                                {b.count}x
-                              </span>
-                              <span className="text-on-surface font-mono font-semibold tabular-nums">
-                                {formatRp(b.volume)}
-                              </span>
-                              <span className="text-success font-semibold font-mono tabular-nums">
-                                +{formatRp(b.commission)}
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
-
-              {/* Closing info */}
-              {agent?.closing && agent.closing.status === 'closed' && (
-                <div className="bg-success-container border border-success/25 rounded-xl p-4 flex items-center gap-3 text-on-success-container">
-                  <AlertCircle size={16} className="text-success shrink-0" />
-                  <span className="text-sm">
-                    Kas agen sudah diverifikasi dan ditutup hari ini. Komisi agen yang dibukukan: <strong className="font-mono">{formatRp(agent.closing.total_commission)}</strong>
-                  </span>
-                </div>
-              )}
-            </section>
-            )}
-
             {/* Expiry warning */}
             {expiringProducts.length > 0 && (
               <section className="flex flex-col gap-3">
@@ -869,54 +675,6 @@ export default function ReportsPage() {
           </section>
         )}
 
-        {/* Tab Histori Tutup Kas (Opt-in PPOB Only) */}
-        {ppobEnabled && activeTab === 'closings' && (
-          <section className="flex flex-col gap-4 bg-surface-container-lowest rounded-xl border border-outline-variant p-4 overflow-hidden print-surface">
-            <div className="flex justify-between items-center shrink-0 border-b border-outline-variant pb-3">
-              <h2 className="font-heading text-base text-on-surface font-semibold">Histori Tutup Kas Harian Agen</h2>
-            </div>
-
-            <div tabIndex={0} role="region" aria-label="Tabel rincian laporan" className="flex-1 responsive-table-region border border-outline-variant rounded-lg bg-surface-dim">
-              {loadingClosings ? (
-                <SkeletonTableRows rows={5} label="Memuat histori tutup kas..." />
-              ) : closings.length === 0 ? (
-                <div className="flex items-center justify-center h-48 text-on-surface-variant text-sm">
-                  Belum ada catatan tutup kas agen.
-                </div>
-              ) : (
-                <table className="w-full text-left border-collapse text-xs sm:text-sm">
-                  <thead>
-                    <tr className="bg-surface-container-low border-b border-outline-variant text-xs font-semibold text-on-surface-variant sticky top-0 z-10">
-                      <th className="p-3 pl-4">Tanggal Closing</th>
-                      <th className="p-3 text-right">Saldo Float Awal</th>
-                      <th className="p-3 text-right">Saldo Float Akhir</th>
-                      <th className="p-3 text-center">Total Tx</th>
-                      <th className="p-3 text-right text-success">Total Komisi</th>
-                      <th className="p-3 text-right">Total Admin Fee</th>
-                      <th className="p-3">Penanggung Jawab</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-outline-variant/20">
-                    {closings.map(c => (
-                      <tr key={c.id} className="hover:bg-surface-container-high/40 transition-colors">
-                        <td className="p-3 pl-4 font-mono text-[11px] font-bold text-on-surface">
-                          {new Date(c.closing_date).toLocaleDateString('id-ID', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
-                        </td>
-                        <td className="p-3 text-right font-mono font-semibold">{formatRp(c.opening_float)}</td>
-                        <td className="p-3 text-right font-mono font-semibold">{formatRp(c.closing_float)}</td>
-                        <td className="p-3 text-center font-bold">{c.total_transactions}x</td>
-                        <td className="p-3 text-right font-bold text-success font-mono">{formatRp(c.total_commission)}</td>
-                        <td className="p-3 text-right font-mono font-semibold">{formatRp(c.total_admin_fee)}</td>
-                        <td className="p-3 text-on-surface-variant">{c.closed_by_name || 'Operator'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          </section>
-        )}
-
         {/* Tab Laba Rugi Bersih */}
         {activeTab === 'net-profit' && (
           <section className="flex flex-col gap-4">
@@ -943,40 +701,47 @@ export default function ReportsPage() {
                   />
                 </div>
 
-                {/* Breakdown */}
-                <div className="bg-surface-container-lowest rounded-xl border border-outline-variant p-5 flex flex-col gap-4 print-surface">
-                  <h3 className="font-heading text-sm text-on-surface font-semibold border-b border-outline-variant pb-2">Rincian Perhitungan</h3>
+                {/* Breakdown — Single-Rail Accounting Statement */}
+                <div className="bg-surface-container-lowest rounded-xl border border-outline-variant p-5 flex flex-col print-surface">
+                  <h3 className="font-heading text-sm text-on-surface font-semibold border-b border-outline-variant pb-3">
+                    Rincian Perhitungan Laba Rugi
+                  </h3>
 
-                  <div className="flex flex-col gap-2.5 text-sm">
-                    <div className="flex justify-between items-center">
-                      <span className="text-on-surface-variant">Laba kotor ritel (jual − modal)</span>
-                      <span className="font-semibold text-success font-mono tabular-nums">+ {formatRp(netProfit.gross_margin)}</span>
+                  <div className="mt-2 text-xs sm:text-sm">
+                    <div className="py-2.5 flex justify-between items-center gap-4 border-b border-outline-variant/40">
+                      <span className="font-medium text-on-surface">Penjualan kotor</span>
+                      <span className="font-mono font-semibold text-on-surface tabular-nums shrink-0">{formatRp(netProfit.gross_revenue)}</span>
                     </div>
-                    {ppobEnabled && (
-                      <div className="flex justify-between items-center">
-                        <span className="text-on-surface-variant">Komisi agen PPOB</span>
-                        <span className="font-semibold text-success font-mono tabular-nums">+ {formatRp(netProfit.agent_commission)}</span>
-                      </div>
-                    )}
-                    <div className="h-px bg-outline-variant/60 my-1" />
-                    <div className="flex justify-between items-center">
-                      <span className="text-on-surface-variant flex items-center gap-1.5">
-                        <PackageX size={15} className="text-error shrink-0" aria-hidden="true" /> Kerugian penyusutan (rusak/kedaluwarsa/hilang)
-                      </span>
-                      <span className="font-semibold text-error font-mono tabular-nums">− {formatRp(netProfit.shrinkage_loss)}</span>
+                    <div className="py-2.5 flex justify-between items-center gap-4">
+                      <span className="text-on-surface-variant">Harga pokok penjualan (HPP)</span>
+                      <span className="font-mono font-medium text-error tabular-nums shrink-0">- {formatRp(netProfit.total_cogs)}</span>
                     </div>
-                    <div className="flex justify-between items-center">
-                      <span className="text-on-surface-variant flex items-center gap-1.5">
-                        <Package size={15} className="text-warning shrink-0" aria-hidden="true" /> Biaya setoran konsinyasi
-                      </span>
-                      <span className="font-semibold text-warning font-mono tabular-nums">− {formatRp(netProfit.consignment_cost)}</span>
-                    </div>
-                    <div className="border-t-2 border-outline pt-3 mt-1 flex justify-between items-center">
-                      <span className="font-heading font-bold text-base text-on-surface">Laba bersih</span>
-                      <span className={`font-bold text-lg font-mono tabular-nums ${netProfit.net_profit >= 0 ? 'text-success' : 'text-error'}`}>
-                        {netProfit.net_profit >= 0 ? '+' : ''}{formatRp(netProfit.net_profit)}
+                    <div className="-mx-2.5 px-2.5 py-2.5 flex justify-between items-center gap-4 bg-surface-container-low rounded-lg ring-1 ring-inset ring-outline-variant/50 font-semibold">
+                      <span className="text-on-surface">Laba kotor ritel</span>
+                      <span className={`font-mono tabular-nums shrink-0 ${netProfit.gross_margin < 0 ? 'text-error' : 'text-success'}`}>
+                        {formatRp(netProfit.gross_margin)}
                       </span>
                     </div>
+                    <div className="py-2.5 flex justify-between items-center gap-4">
+                      <span className="text-on-surface-variant">Beban penyusutan (rusak / kedaluwarsa / hilang)</span>
+                      <span className="font-mono font-medium text-error tabular-nums shrink-0">- {formatRp(netProfit.shrinkage_loss)}</span>
+                    </div>
+                  </div>
+
+                  <div className="border-t-2 border-outline pt-3 mt-1 flex justify-between items-center gap-4">
+                    <span className="font-heading font-bold text-sm sm:text-base text-on-surface">Laba operasional tercatat</span>
+                    <span className={`font-bold text-base sm:text-lg font-mono tabular-nums shrink-0 ${netProfit.net_profit >= 0 ? 'text-success' : 'text-error'}`}>
+                      {formatRp(netProfit.net_profit)}
+                    </span>
+                  </div>
+
+                  <div className="mt-3 pt-3 border-t border-outline-variant/50 flex justify-between items-center gap-4 text-xs">
+                    <span className="text-on-surface-variant">
+                      Setoran konsinyasi <span className="text-on-surface-variant/75">(informasi arus kas, sudah tercakup di HPP)</span>
+                    </span>
+                    <span className="font-mono font-medium text-on-surface tabular-nums shrink-0">
+                      {formatRp(netProfit.consignment_cost)}
+                    </span>
                   </div>
                 </div>
 

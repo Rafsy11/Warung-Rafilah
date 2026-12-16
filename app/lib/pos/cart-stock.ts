@@ -88,8 +88,8 @@ function toNonNegativeInt(value: number | string | null | undefined): number {
  * @example
  * isManualCartItem({ id: 'custom-171000', barcode: 'NOBC-1', name: 'Gorengan', qty: 1, price: 2000, subtotal: 2000 });
  */
-export function isManualCartItem(item: Pick<CartItem, 'id' | 'isAgent'>): boolean {
-  return !item.isAgent && item.id.startsWith('custom-');
+export function isManualCartItem(item: Pick<CartItem, 'id'>): boolean {
+  return item.id.startsWith('custom-');
 }
 
 /**
@@ -363,10 +363,6 @@ export function updateCartQuantity(
   }
 
   const target = cart[targetIndex];
-  if (target.isAgent) {
-    return { status: 'unchanged', cart };
-  }
-
   const hasStockCap = typeof target.maxStock === 'number' && Number.isFinite(target.maxStock) && !isManualCartItem(target);
   if (hasStockCap) {
     const cap = Math.max(0, Math.floor(target.maxStock as number));
@@ -447,7 +443,7 @@ export function reconcileCartWithStock(
   let changed = false;
 
   const nextCart = cart.map(item => {
-    if (item.isAgent || isManualCartItem(item)) return item;
+    if (isManualCartItem(item)) return item;
     const fresh = stockById.get(item.id);
     if (!fresh) return item;
 

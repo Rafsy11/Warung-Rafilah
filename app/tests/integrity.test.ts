@@ -24,7 +24,6 @@ import { POST as login } from '../app/api/auth/login/route';
 import { POST as logout } from '../app/api/auth/logout/route';
 import { proxy } from '../proxy';
 import NativePg from 'pg';
-import { POST as adjustFloat } from '../app/api/agent/float-balance/route';
 import { POST as openShift } from '../app/api/cashier-sessions/open/route';
 
 test('upgrade preserves existing rows; financial routes keep ledger invariants', async (t) => {
@@ -144,10 +143,7 @@ test('upgrade preserves existing rows; financial routes keep ledger invariants',
       await client.query('UPDATE warung.products SET sell_price=10000 WHERE id=$1',[product]);
       assert.equal((await client.query('SELECT source FROM warung.product_price_history ORDER BY id DESC LIMIT 1')).rows[0].source,'manual');
     });
-    await t.test('concurrent float mutations and checkout retries serialize on PostgreSQL', { skip: !nativePool }, async()=>{
-      const responses = await Promise.all(Array.from({length:8},()=>adjustFloat(req({amount:10000,note:'Concurrent test'}))));
-      assert.ok(responses.every(r=>r.status===200));
-      assert.equal(Number((await client.query('SELECT balance_after FROM agent.float_ledger ORDER BY id DESC LIMIT 1')).rows[0].balance_after),80000);
+    await t.test('concurrent checkout retries and shift opens serialize on PostgreSQL', { skip: !nativePool }, async()=>{
       const body=sale();
       const checkouts=await Promise.all(Array.from({length:5},()=>checkout(req(body))));
       assert.ok(checkouts.every(r=>r.status===200||r.status===201));

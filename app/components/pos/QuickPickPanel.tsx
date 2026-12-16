@@ -52,9 +52,7 @@ export default function QuickPickPanel({ onSelectProduct, cartItems = [] }: Quic
   const inCartById = useMemo(() => {
     const map = new Map<string, number>();
     for (const item of cartItems) {
-      if (!item.isAgent) {
-        map.set(item.id, (map.get(item.id) ?? 0) + item.qty);
-      }
+      map.set(item.id, (map.get(item.id) ?? 0) + item.qty);
     }
     return map;
   }, [cartItems]);

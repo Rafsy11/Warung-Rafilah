@@ -80,9 +80,6 @@ function fallbackIntentClassifier(p: string, storeName: string): AiIntent {
   if (/\b(hutang|kasbon|piutang|tagihan)\b/.test(text)) {
     return { action: 'INQUIRY_DEBT' };
   }
-  if (/\b(float|saldo float|saldo agen)\b/.test(text)) {
-    return { action: 'INQUIRY_FLOAT' };
-  }
   if (/\b(konsinyasi|titipan)\b/.test(text)) {
     return { action: 'INQUIRY_CONSIGNMENT' };
   }
@@ -323,14 +320,10 @@ Tentukan action yang paling tepat berdasarkan pesan owner. Pilih SATU action:
 25. TOGGLE_DISCOUNT — aktifkan/nonaktifkan diskon
 26. DELETE_DISCOUNT — hapus diskon
 
-=== AGEN ===
-27. INQUIRY_FLOAT — saldo float agen
-28. INQUIRY_AGENT_SALES — transaksi agen hari ini
-
 === UMUM ===
-29. HELP — penjelasan kemampuan asisten
-30. GREET — sapaan ringan
-31. UNKNOWN — topik sama sekali di luar POS/warung
+27. HELP — penjelasan kemampuan asisten
+28. GREET — sapaan ringan
+29. UNKNOWN — topik sama sekali di luar POS/warung
 
 Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
 {
@@ -571,26 +564,6 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
           `• *${c.name}*${c.phone ? ` (${c.phone})` : ''}\n  Hutang: *${idr(Number(c.current_debt))}* | Limit: ${idr(Number(c.credit_limit))}`
         );
         return NextResponse.json({ success: true, message: `👤 *Info Hutang*\n\n${lines.join('\n\n')}` });
-      }
-
-      // ── Float ─────────────────────────────────────────────────────────────
-      if (action === 'INQUIRY_FLOAT') {
-        const r = await client.query(`SELECT balance_after FROM agent.float_ledger ORDER BY id DESC LIMIT 1`);
-        const bal = r.rows.length ? Number(r.rows[0].balance_after) : 0;
-        return NextResponse.json({ success: true, message: `💵 *Saldo Float Agen*\n\n*${idr(bal)}*` });
-      }
-
-      // ── Agent sales ───────────────────────────────────────────────────────
-      if (action === 'INQUIRY_AGENT_SALES') {
-        const r = await client.query(
-          `SELECT service_type, COUNT(*) as n, COALESCE(SUM(amount),0) as amt, COALESCE(SUM(agent_commission),0) as comm
-           FROM agent.transactions
-           WHERE status='success' AND created_at >= CURRENT_DATE AND created_at < CURRENT_DATE + INTERVAL '1 day'
-           GROUP BY service_type ORDER BY amt DESC`
-        );
-        if (!r.rows.length) return NextResponse.json({ success: true, message: 'Belum ada transaksi agen hari ini.' });
-        const lines = r.rows.map(x => `• *${x.service_type}*: ${x.n} trx — *${idr(Number(x.amt))}* (komisi: ${idr(Number(x.comm))})`);
-        return NextResponse.json({ success: true, message: `🤝 *Transaksi Agen Hari Ini*\n\n${lines.join('\n')}` });
       }
 
       // ── Top products ──────────────────────────────────────────────────────

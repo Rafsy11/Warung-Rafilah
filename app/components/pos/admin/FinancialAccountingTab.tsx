@@ -18,9 +18,6 @@ interface FinancialData {
   gross_margin: number;
   total_discounts: number;
   total_transactions: number;
-  agent_commission: number;
-  agent_volume: number;
-  total_agent_tx: number;
   shrinkage_loss: number;
   shrinkage_details: Array<{
     type: string;
@@ -38,7 +35,6 @@ interface FinancialData {
     count: number;
   }>;
   balance_sheet: {
-    current_float: number;
     total_receivable: number;
     total_inventory_valuation: number;
     total_active_items: number;
@@ -49,7 +45,6 @@ interface FinancialData {
 
 export default function FinancialAccountingTab() {
   const { settings: storeSettings } = useStoreSettings();
-  const ppobEnabled = storeSettings.ppob_enabled;
   const todayStr = jakartaDate();
   const [dateRangeType, setDateRangeType] = useState<'today' | '7days' | 'month' | 'custom'>('today');
   const [startDate, setStartDate] = useState(todayStr);
@@ -114,14 +109,12 @@ export default function FinancialAccountingTab() {
       ['Pendapatan Penjualan Ritel (Gross Revenue)', data.gross_revenue],
       ['Harga Pokok Penjualan (HPP / COGS)', data.total_cogs],
       ['Laba Kotor Penjualan Ritel (Gross Margin)', data.gross_margin],
-      ...(ppobEnabled ? [['Pendapatan Komisi Agen PPOB', data.agent_commission]] : []),
       ['Beban Kerugian Barang Rusak / Kadaluarsa (Shrinkage)', -data.shrinkage_loss],
       ['Mutasi kerugian lama tanpa catatan modal (belum dihitung)', data.unknown_shrinkage_cost_count],
       ['Setoran Konsinyasi (informasi arus kas, tidak dikurangi lagi)', data.consignment_cost],
       ['TOTAL LABA BERSIH OPERASIONAL (NET PROFIT)', data.net_profit],
       [''],
       ['NERACA ASET & LIKUIDITAS TOKO', 'NILAI (IDR)'],
-      ...(ppobEnabled ? [['Saldo Digital Float PPOB', data.balance_sheet.current_float]] : []),
       ['Total Piutang Kasbon Pelanggan (Receivables)', data.balance_sheet.total_receivable],
       ['Estimasi Nilai Total Persediaan Stok Toko', data.balance_sheet.total_inventory_valuation],
       ['TOTAL ESTIMASI KEKAYAAN ASET TOKO', data.balance_sheet.total_store_wealth],
@@ -236,14 +229,14 @@ export default function FinancialAccountingTab() {
 
       {loading && !data ? (
         <SkeletonCardGrid
-          count={ppobEnabled ? 4 : 3}
-          columnsClassName={`grid-cols-1 sm:grid-cols-2 ${ppobEnabled ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}
+          count={3}
+          columnsClassName="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
           label="Menghitung buku kas dan laporan keuangan..."
         />
       ) : data ? (
         <>
           {/* Top KPI Metrics — Flat Stripe-style strip */}
-          <div className={`grid grid-cols-1 sm:grid-cols-2 ${ppobEnabled ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} bg-surface-container border border-outline-variant rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-outline-variant`}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 bg-surface-container border border-outline-variant rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-outline-variant">
             {/* Omzet Penjualan */}
             <div className="p-4 flex flex-col justify-between gap-2">
               <span className="text-xs font-medium text-on-surface-variant">Omzet penjualan</span>
@@ -269,26 +262,13 @@ export default function FinancialAccountingTab() {
               </div>
             </div>
 
-            {/* Komisi Agen PPOB (Opt-in) */}
-            {ppobEnabled && (
-              <div className="p-4 flex flex-col justify-between gap-2">
-                <span className="text-xs font-medium text-on-surface-variant">Profit agen PPOB</span>
-                <div>
-                  <div className="text-xl font-bold text-on-surface font-mono tracking-tight tabular-nums">{formatRp(data.agent_commission)}</div>
-                  <div className="text-xs text-on-surface-variant mt-0.5 tabular-nums">
-                    {data.total_agent_tx} transaksi · Vol: {formatRp(data.agent_volume)}
-                  </div>
-                </div>
-              </div>
-            )}
-
             {/* Total Valuasi Aset */}
             <div className="p-4 flex flex-col justify-between gap-2">
               <span className="text-xs font-medium text-on-surface-variant">Total aset toko</span>
               <div>
                 <div className="text-xl font-bold text-on-surface font-mono tracking-tight tabular-nums">{formatRp(data.balance_sheet.total_store_wealth)}</div>
                 <div className="text-xs text-on-surface-variant mt-0.5">
-                  {ppobEnabled ? 'Inventori + Float + Piutang' : 'Inventori + Piutang pelanggan'}
+                  Inventori + Piutang pelanggan
                 </div>
               </div>
             </div>
@@ -296,58 +276,59 @@ export default function FinancialAccountingTab() {
 
           {/* Main 2-Column Content Layout */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            {/* Left Column: Laporan Laba Rugi Standar Akuntansi */}
-            <div className="lg:col-span-2 bg-surface-container border border-outline-variant p-4 sm:p-5 rounded-xl flex flex-col justify-between">
+            {/* Left Column: Laporan Laba Rugi Standar Akuntansi (Single-Rail Xero Pattern) */}
+            <div
+              id="operational-pnl-card"
+              className="lg:col-span-2 bg-surface-container border border-outline-variant p-4 sm:p-5 rounded-xl flex flex-col justify-between"
+            >
               <div>
                 <h3 className="font-semibold text-sm text-on-surface pb-3 border-b border-outline-variant">
                   Rincian Laba Rugi Operasional
                 </h3>
 
-                <div className="divide-y divide-outline-variant/40 mt-2 text-xs">
+                <div className="mt-2 text-xs">
                   {/* Pendapatan */}
-                  <div className="py-2.5 flex justify-between items-center gap-3">
-                    <span className="font-medium text-on-surface">1. Penjualan kotor</span>
-                    <span className="font-mono font-semibold text-on-surface tabular-nums">{formatRp(data.gross_revenue)}</span>
+                  <div className="py-2.5 flex justify-between items-center gap-4 border-b border-outline-variant/40">
+                    <span className="font-medium text-on-surface">Penjualan kotor</span>
+                    <span className="font-mono font-semibold text-on-surface tabular-nums shrink-0">{formatRp(data.gross_revenue)}</span>
                   </div>
 
                   {/* HPP */}
-                  <div className="py-2.5 flex justify-between items-center gap-3">
-                    <span className="text-on-surface-variant">2. Harga pokok penjualan (HPP)</span>
-                    <span className="font-mono font-medium text-error tabular-nums">- {formatRp(data.total_cogs)}</span>
+                  <div className="py-2.5 flex justify-between items-center gap-4">
+                    <span className="text-on-surface-variant">Harga pokok penjualan (HPP)</span>
+                    <span className="font-mono font-medium text-error tabular-nums shrink-0">- {formatRp(data.total_cogs)}</span>
                   </div>
 
-                  {/* Laba Kotor */}
-                  <div className="py-2.5 flex justify-between items-center gap-3 bg-surface-container-low px-2.5 rounded-lg font-semibold">
-                    <span className="text-on-surface">3. Laba kotor ritel</span>
-                    <span className="font-mono text-success tabular-nums">{formatRp(data.gross_margin)}</span>
+                  {/* Subtotal: Laba Kotor (Full-bleed subtle band with -mx-2.5 px-2.5 + inset ring so label & amount stay on exact 0.00px rail) */}
+                  <div className="-mx-2.5 px-2.5 py-2.5 flex justify-between items-center gap-4 bg-surface-container-low rounded-lg ring-1 ring-inset ring-outline-variant/50 font-semibold">
+                    <span className="text-on-surface">Laba kotor ritel</span>
+                    <span className={`font-mono tabular-nums shrink-0 ${data.gross_margin < 0 ? 'text-error' : 'text-success'}`}>
+                      {formatRp(data.gross_margin)}
+                    </span>
                   </div>
 
-                  {/* Komisi PPOB (Opt-in) */}
-                  {ppobEnabled && (
-                    <div className="py-2.5 flex justify-between items-center gap-3">
-                      <span className="text-on-surface-variant">Komisi layanan agen PPOB</span>
-                      <span className="font-mono font-medium text-success tabular-nums">+ {formatRp(data.agent_commission)}</span>
-                    </div>
-                  )}
-
-                  {/* Kerugian Shrinkage */}
-                  <div className="py-2.5 flex justify-between items-center gap-3">
+                  {/* Beban Penyusutan */}
+                  <div className="py-2.5 flex justify-between items-center gap-4">
                     <span className="text-on-surface-variant">Beban barang rusak / kedaluwarsa / hilang</span>
-                    <span className="font-mono font-medium text-error tabular-nums">- {formatRp(data.shrinkage_loss)}</span>
-                  </div>
-
-                  {/* Konsinyasi */}
-                  <div className="py-2.5 flex justify-between items-center gap-3">
-                    <span className="text-on-surface-variant">Setoran konsinyasi (informasi arus kas)</span>
-                    <span className="font-mono font-medium text-on-surface tabular-nums">{formatRp(data.consignment_cost)}</span>
+                    <span className="font-mono font-medium text-error tabular-nums shrink-0">- {formatRp(data.shrinkage_loss)}</span>
                   </div>
                 </div>
 
                 {/* Accounting Net Profit Total Row */}
-                <div className="pt-3 mt-2 border-t-2 border-outline flex justify-between items-center gap-3 text-sm font-bold">
+                <div className="pt-3 mt-1 border-t-2 border-outline flex justify-between items-center gap-4 text-sm font-bold">
                   <span className="text-on-surface">Laba operasional tercatat</span>
-                  <span className={`font-mono text-base tabular-nums ${data.net_profit < 0 ? 'text-error' : 'text-success'}`}>
+                  <span className={`font-mono text-base tabular-nums shrink-0 ${data.net_profit < 0 ? 'text-error' : 'text-success'}`}>
                     {formatRp(data.net_profit)}
+                  </span>
+                </div>
+
+                {/* Separated Non-Additive Cashflow Memo */}
+                <div className="mt-3 pt-3 border-t border-outline-variant/50 flex justify-between items-center gap-4 text-xs">
+                  <span className="text-on-surface-variant">
+                    Setoran konsinyasi <span className="text-on-surface-variant/75">(informasi arus kas, sudah tercakup di HPP)</span>
+                  </span>
+                  <span className="font-mono font-medium text-on-surface tabular-nums shrink-0">
+                    {formatRp(data.consignment_cost)}
                   </span>
                 </div>
               </div>
@@ -384,12 +365,6 @@ export default function FinancialAccountingTab() {
                 </h3>
 
                 <div className="divide-y divide-outline-variant/40 mt-2 text-xs">
-                  {ppobEnabled && (
-                    <div className="py-2 flex justify-between items-center gap-2">
-                      <span className="text-on-surface-variant">Saldo float digital PPOB</span>
-                      <span className="font-mono font-semibold text-on-surface tabular-nums">{formatRp(data.balance_sheet.current_float)}</span>
-                    </div>
-                  )}
                   <div className="py-2 flex justify-between items-center gap-2">
                     <span className="text-on-surface-variant">Piutang bon pelanggan</span>
                     <span className={`font-mono font-semibold tabular-nums ${data.balance_sheet.total_receivable > 0 ? 'text-warning' : 'text-on-surface'}`}>

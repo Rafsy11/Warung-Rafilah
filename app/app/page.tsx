@@ -119,17 +119,14 @@ export default function PosDashboard() {
   const [checkingSession, setCheckingSession] = useState(true);
   const [showCloseSessionModal, setShowCloseSessionModal] = useState(false);
 
-  const [rebalanceStatus, setRebalanceStatus] = useState<{
-    status: 'healthy' | 'warning' | 'critical';
-    ppob_enabled?: boolean;
+  const [cashStatus, setCashStatus] = useState<{
+    status: 'healthy' | 'critical';
     alerts: string[];
     recommendations: string[];
-    current_cash?: number;
-    current_float?: number;
-    total_liquidity?: number;
+    current_cash: number;
   } | null>(null);
   const [showKasDetail, setShowKasDetail] = useState(false);
-  const [rebalanceAlertDismissed, setRebalanceAlertDismissed] = useState(false);
+  const [cashAlertDismissed, setCashAlertDismissed] = useState(false);
   const [isAiOpen, setIsAiOpen] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [isCalculatorOpen, setIsCalculatorOpen] = useState(false);
@@ -138,33 +135,30 @@ export default function PosDashboard() {
   const [heldCarts, setHeldCarts] = useState<HeldCart[]>([]);
 
 
-  const fetchRebalanceStatus = useCallback(async () => {
+  const fetchCashStatus = useCallback(async () => {
     try {
-      const res = await fetch('/api/agent/rebalance-status');
+      const res = await fetch('/api/cashier-sessions/cash-status');
       if (res.ok) {
         const data = await res.json();
         if (data.active_session) {
           // If status changes from previous status, automatically un-dismiss the banner
-          setRebalanceStatus(prev => {
+          setCashStatus(prev => {
             if (prev?.status !== data.status) {
-              setRebalanceAlertDismissed(false);
+              setCashAlertDismissed(false);
             }
             return {
               status: data.status,
-              ppob_enabled: data.ppob_enabled,
               alerts: data.alerts,
               recommendations: data.recommendations,
               current_cash: data.current_cash,
-              current_float: data.current_float,
-              total_liquidity: data.total_liquidity,
             };
           });
         } else {
-          setRebalanceStatus(null);
+          setCashStatus(null);
         }
       }
     } catch (err) {
-      console.error('Error fetching rebalance status:', err);
+      console.error('Error fetching cash drawer status:', err);
     }
   }, []);
 
@@ -210,7 +204,7 @@ export default function PosDashboard() {
             setActiveSession(sData.session);
             setCheckingSession(false);
             if (sData.session) {
-              fetchRebalanceStatus();
+              fetchCashStatus();
             }
           })
           .catch(() => setCheckingSession(false));
@@ -228,13 +222,13 @@ export default function PosDashboard() {
         }
       })
       .catch(() => setCheckingSession(false));
-  }, [fetchRebalanceStatus]);
+  }, [fetchCashStatus]);
 
   useDeferredEffect(() => {
     if (activeSession) {
-      void fetchRebalanceStatus();
+      void fetchCashStatus();
     }
-  }, [storeSettings.ppob_enabled, activeSession, fetchRebalanceStatus]);
+  }, [activeSession, fetchCashStatus]);
 
 
   useDeferredEffect(() => {
@@ -323,8 +317,8 @@ export default function PosDashboard() {
   }, [userRole, mode, handleModeChange]);
 
 
-  // ── Add digital item to cart ────────────────────────────────────────────────
-  const handleAddDigitalItem = useCallback((item: CartItem) => {
+  // ── Add manual / non-barcode item to cart ───────────────────────────────────
+  const handleAddManualItem = useCallback((item: CartItem) => {
     applyCart([...cartRef.current, item]);
   }, [applyCart]);
 
@@ -491,14 +485,12 @@ export default function PosDashboard() {
         split_qris_amount: method === 'SPLIT' ? splitQris : undefined,
         customer_id:       customerId,
         items: cart.map(i => ({
-          product_id: i.isAgent ? undefined : i.id,
+          product_id: i.id,
           quantity:   i.qty,
           unit_price: i.price,
           subtotal:   i.subtotal,
-          is_agent:   i.isAgent || undefined,
           barcode:    i.barcode || undefined,
           name:       i.name || undefined,
-          digital_details: i.digitalDetails || undefined,
         })),
       };
       const journalKey = 'pos-checkout:' + userId;
@@ -515,7 +507,7 @@ export default function PosDashboard() {
         if (res.status === 400 || res.status === 409) try { localStorage.removeItem(journalKey); } catch { /* Existing journal safely replays the same sale. */ }
         if (Array.isArray(err.items)) {
           applyCart(cartRef.current.map(item => {
-            const index = payload.items.findIndex(row => row.product_id === item.id && !row.is_agent);
+            const index = payload.items.findIndex(row => row.product_id === item.id);
             const corrected = err.items[index];
             return corrected ? { ...item, price: corrected.unit_price, subtotal: Math.round(corrected.unit_price * item.qty * 100) / 100 } : item;
           }));
@@ -571,14 +563,14 @@ export default function PosDashboard() {
 
       applyCart([]);
       void refreshProductCache(true);
-      fetchRebalanceStatus();
+      fetchCashStatus();
     } catch {
       showToast('Koneksi bermasalah. Periksa server.', 'error');
     } finally {
       checkoutBusy.current = false;
       setPaying(false);
     }
-  }, [cart, paying, showToast, discount, pendingQrisSale, userId, fetchRebalanceStatus, storeSettings, applyCart]);
+  }, [cart, paying, showToast, discount, pendingQrisSale, userId, fetchCashStatus, storeSettings, applyCart]);
 
   const handleReprint = useCallback(() => {
     if (lastReceiptRef.current) {
@@ -664,7 +656,7 @@ export default function PosDashboard() {
   useGlobalHotkeys({
     onF1:     handleF1,
     onF3:     handleF3,
-    onF4:     () => setShowKasDetail(prev => (rebalanceStatus ? !prev : false)),
+    onF4:     () => setShowKasDetail(prev => (cashStatus ? !prev : false)),
     onAltC:   () => setIsCalculatorOpen(prev => !prev),
     onF6:     () => { if (userRole === 'owner') setIsAiOpen(prev => !prev); },
     onF7:     handleF7,
@@ -725,22 +717,22 @@ export default function PosDashboard() {
           />
         )}
 
-        {rebalanceStatus && rebalanceStatus.status !== 'healthy' && rebalanceStatus.alerts.length > 0 && !rebalanceAlertDismissed && (
+        {cashStatus && cashStatus.status !== 'healthy' && cashStatus.alerts.length > 0 && !cashAlertDismissed && (
           <div className="pos-operational-notice" role="status">
             <AlertTriangle size={17} aria-hidden="true" />
             <span>
-              <strong>{storeSettings.ppob_enabled ? 'Saldo kas dan agen perlu diperiksa.' : 'Saldo kas laci perlu diperiksa.'}</strong>{' '}
-              {rebalanceStatus.alerts.length} pemberitahuan.
+              <strong>Saldo kas laci perlu diperiksa.</strong>{' '}
+              {cashStatus.alerts.length} pemberitahuan.
             </span>
-            <button type="button" className="notice-detail" onClick={async () => { await fetchRebalanceStatus(); setShowKasDetail(true); }}>Lihat rincian</button>
-            <button type="button" className="notice-close" onClick={() => setRebalanceAlertDismissed(true)} aria-label="Tutup pemberitahuan saldo"><X size={16} /></button>
+            <button type="button" className="notice-detail" onClick={async () => { await fetchCashStatus(); setShowKasDetail(true); }}>Lihat rincian</button>
+            <button type="button" className="notice-close" onClick={() => setCashAlertDismissed(true)} aria-label="Tutup pemberitahuan saldo"><X size={16} /></button>
           </div>
         )}
 
         {/* Kas Detail Modal */}
         <ModalDialog
           id="kas-detail-dialog"
-          open={Boolean(showKasDetail && rebalanceStatus)}
+          open={Boolean(showKasDetail && cashStatus)}
           onClose={handleCloseKasDetail}
           title="Detail Status Kas"
           icon={<Banknote size={18} aria-hidden="true" />}
@@ -755,37 +747,23 @@ export default function PosDashboard() {
             </button>
           }
         >
-          {rebalanceStatus && (
+          {cashStatus && (
             <>
               <div className="flex flex-col gap-3 mb-4 last:mb-0">
                 <div className="flex justify-between items-center p-3 bg-surface-container-high rounded-xl">
                   <span className="text-sm text-on-surface-variant font-medium">Kas Fisik di Laci</span>
-                  <span className="font-mono font-bold text-on-surface">Rp {(rebalanceStatus.current_cash ?? 0).toLocaleString('id-ID')}</span>
+                  <span className="font-mono font-bold text-on-surface tabular-nums">Rp {(cashStatus.current_cash ?? 0).toLocaleString('id-ID')}</span>
                 </div>
-                {storeSettings.ppob_enabled && (
-                  <>
-                    <div className="flex justify-between items-center p-3 bg-surface-container-high rounded-xl">
-                      <span className="text-sm text-on-surface-variant font-medium">Saldo Float Digital</span>
-                      <span className="font-mono font-bold text-on-surface">Rp {(rebalanceStatus.current_float ?? 0).toLocaleString('id-ID')}</span>
-                    </div>
-                    <div className="flex justify-between items-center p-3 bg-secondary-container/20 border border-secondary/20 rounded-xl">
-                      <span className="text-sm font-semibold text-on-primary-container">Total Likuiditas</span>
-                      <span className="font-mono font-bold text-secondary text-base">Rp {(rebalanceStatus.total_liquidity ?? 0).toLocaleString('id-ID')}</span>
-                    </div>
-                  </>
-                )}
               </div>
-              {rebalanceStatus.alerts.length > 0 && (
-                <div className={`rounded-xl p-3 mb-4 last:mb-0 ${
-                  rebalanceStatus.status === 'critical' ? 'bg-error-container text-on-error-container border border-error/25' : 'bg-warning-container text-on-warning-container border border-warning/25'
-                }`}>
-                  {rebalanceStatus.alerts.map((a, i) => <p key={i} className="text-xs font-semibold leading-snug mb-1 last:mb-0">{a}</p>)}
+              {cashStatus.alerts.length > 0 && (
+                <div className="rounded-xl p-3 mb-4 last:mb-0 bg-error-container text-on-error-container border border-error/25">
+                  {cashStatus.alerts.map((a, i) => <p key={i} className="text-xs font-semibold leading-snug mb-1 last:mb-0">{a}</p>)}
                 </div>
               )}
-              {rebalanceStatus.recommendations.length > 0 && (
+              {cashStatus.recommendations.length > 0 && (
                 <div className="bg-surface-container-highest rounded-xl p-3">
                   <p className="text-xs font-semibold text-on-surface-variant mb-1">Rekomendasi</p>
-                  {rebalanceStatus.recommendations.map((r, i) => <p key={i} className="text-xs text-on-surface leading-snug">• {r}</p>)}
+                  {cashStatus.recommendations.map((r, i) => <p key={i} className="text-xs text-on-surface leading-snug">• {r}</p>)}
                 </div>
               )}
             </>
@@ -797,7 +775,6 @@ export default function PosDashboard() {
         <>
           <CartTable
             items={cart}
-            ppobEnabled={storeSettings.ppob_enabled}
             heldCarts={heldCarts}
             onHoldCart={handleHoldCurrentCart}
             onRestoreHeldCart={handleRestoreHeldCart}
@@ -806,7 +783,7 @@ export default function PosDashboard() {
             onRemove={handleRemove}
             onBulkRemove={handleBulkRemove}
             onChangeQty={handleChangeQty}
-            onAddDigitalItem={handleAddDigitalItem}
+            onAddManualItem={handleAddManualItem}
             onOpenCatalog={userRole === 'owner' ? () => {
               setAdminInitialTab('products');
               handleModeChange('admin');
@@ -816,9 +793,7 @@ export default function PosDashboard() {
           {/* Desktop/Tablet Payment Panel (>=640px) */}
           <div className="hidden sm:block shrink-0">
             <PaymentPanel
-              warungTotal={cart.filter(i => !i.isAgent).reduce((s, i) => s + i.subtotal, 0)}
-              agentTotal={cart.filter(i => i.isAgent).reduce((s, i) => s + (i.modal_price || 0), 0)}
-              agentFee={cart.filter(i => i.isAgent).reduce((s, i) => s + (i.price - (i.modal_price || 0)), 0)}
+              warungTotal={cartSubtotal}
               discount={discount}
               onDiscountChange={setDiscount}
               grandTotal={grandTotal}
@@ -831,9 +806,7 @@ export default function PosDashboard() {
           {/* Mobile Payment Panel Drawer (<640px) */}
           {isPaymentDrawerOpen && (
             <PaymentPanel
-              warungTotal={cart.filter(i => !i.isAgent).reduce((s, i) => s + i.subtotal, 0)}
-              agentTotal={cart.filter(i => i.isAgent).reduce((s, i) => s + (i.modal_price || 0), 0)}
-              agentFee={cart.filter(i => i.isAgent).reduce((s, i) => s + (i.price - (i.modal_price || 0)), 0)}
+              warungTotal={cartSubtotal}
               discount={discount}
               onDiscountChange={setDiscount}
               grandTotal={grandTotal}
@@ -918,7 +891,7 @@ export default function PosDashboard() {
             applyCart([]);
             setPendingQrisSale(null);
             void refreshProductCache(true);
-            fetchRebalanceStatus();
+            fetchCashStatus();
           }}
           onCancel={(msg) => {
             try { localStorage.removeItem('pos-checkout:' + userId); } catch { /* Existing journal safely replays the same sale. */ }
@@ -935,7 +908,7 @@ export default function PosDashboard() {
           mode="open"
           onSuccess={(session) => {
             setActiveSession(session);
-            fetchRebalanceStatus();
+            fetchCashStatus();
           }}
         />
       )}
@@ -947,7 +920,7 @@ export default function PosDashboard() {
           onSuccess={() => {
             setActiveSession(null);
             setShowCloseSessionModal(false);
-            setRebalanceStatus(null);
+            setCashStatus(null);
           }}
           onClose={() => setShowCloseSessionModal(false)}
         />

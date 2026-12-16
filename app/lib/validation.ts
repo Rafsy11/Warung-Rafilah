@@ -74,30 +74,6 @@ export const createSaleSchema = z.object({
     .optional()
 });
 
-// Agent transaction validation schemas
-export const agentTransactionSchema = z.object({
-  service_type: z.string()
-    .min(1, 'Jenis layanan wajib diisi')
-    .max(50, 'Jenis layanan terlalu panjang'),
-  provider: z.string()
-    .min(1, 'Provider wajib diisi')
-    .max(50, 'Provider terlalu panjang'),
-  customer_phone: z.string()
-    .regex(/^(\+62|62|0)[0-9]{9,12}$/, 'Format nomor telepon tidak valid')
-    .optional(),
-  amount: z.number()
-    .min(1, 'Jumlah minimal Rp 1')
-    .max(10000000, 'Jumlah maksimal Rp 10 juta'),
-  admin_fee: z.number()
-    .min(0, 'Biaya admin tidak boleh negatif')
-    .max(100000, 'Biaya admin terlalu besar')
-    .optional(),
-  agent_commission: z.number()
-    .min(0, 'Komisi tidak boleh negatif')
-    .max(100000, 'Komisi terlalu besar')
-    .optional()
-});
-
 // Stock adjustment validation
 export const stockAdjustmentSchema = z.object({
   product_id: z.string().uuid('Product ID tidak valid'),
@@ -108,19 +84,6 @@ export const stockAdjustmentSchema = z.object({
     .int('Perubahan qty harus bilangan bulat')
     .min(1, 'Perubahan qty minimal 1')
     .max(10000, 'Perubahan qty terlalu besar'),
-  note: z.string()
-    .max(500, 'Catatan maksimal 500 karakter')
-    .optional()
-});
-
-// Float balance adjustment
-export const floatAdjustmentSchema = z.object({
-  amount: z.number()
-    .min(1, 'Jumlah minimal Rp 1')
-    .max(100000000, 'Jumlah terlalu besar'),
-  entry_type: z.enum(['deposit_in', 'deposit_out', 'commission_earned', 'fee_deducted'] as const, {
-    message: 'Tipe entry tidak valid'
-  }),
   note: z.string()
     .max(500, 'Catatan maksimal 500 karakter')
     .optional()

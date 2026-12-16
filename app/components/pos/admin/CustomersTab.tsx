@@ -5,6 +5,7 @@ import {
   Users,
   User,
   Plus,
+  Minus,
   Search,
   Edit2,
   Trash2,
@@ -15,11 +16,21 @@ import {
 } from 'lucide-react';
 import type { DebtEntry } from '@/types/api';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
+import {
+  CREDIT_LIMIT_DEFAULT_IDR,
+  CREDIT_LIMIT_LARGE_STEP_IDR,
+  CREDIT_LIMIT_PRESETS_IDR,
+  CREDIT_LIMIT_STEP_IDR,
+  formatCurrencyInput,
+  parseCurrencyDigits,
+  stepCurrencyAmount,
+  stripNonDigits,
+} from '@/lib/format-currency-input';
 import ModalDialog from '@/components/ui/ModalDialog';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 
 const SEARCH_DEBOUNCE_MS = 300;
-const DEFAULT_CREDIT_LIMIT = '500000';
+const DEFAULT_CREDIT_LIMIT_DIGITS = String(CREDIT_LIMIT_DEFAULT_IDR);
 
 interface Customer {
   id: string;
@@ -52,7 +63,7 @@ export default function CustomersTab({ onToast }: CustomersTabProps) {
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerAddress, setCustomerAddress] = useState('');
-  const [customerCreditLimit, setCustomerCreditLimit] = useState(DEFAULT_CREDIT_LIMIT);
+  const [customerCreditLimit, setCustomerCreditLimit] = useState(DEFAULT_CREDIT_LIMIT_DIGITS);
   const [customerFormError, setCustomerFormError] = useState('');
 
   const [selectedCustomerDetail, setSelectedCustomerDetail] = useState<Customer | null>(null);
@@ -122,7 +133,7 @@ export default function CustomersTab({ onToast }: CustomersTabProps) {
     setCustomerName('');
     setCustomerPhone('');
     setCustomerAddress('');
-    setCustomerCreditLimit(DEFAULT_CREDIT_LIMIT);
+    setCustomerCreditLimit(DEFAULT_CREDIT_LIMIT_DIGITS);
     setCustomerFormError('');
     setShowCustomerForm(true);
   };
@@ -132,9 +143,25 @@ export default function CustomersTab({ onToast }: CustomersTabProps) {
     setCustomerName(cust.name);
     setCustomerPhone(cust.phone || '');
     setCustomerAddress(cust.address || '');
-    setCustomerCreditLimit(Number(cust.credit_limit).toString());
+    setCustomerCreditLimit(String(Math.round(Number(cust.credit_limit) || 0)));
     setCustomerFormError('');
     setShowCustomerForm(true);
+  };
+
+  const handleStepCreditLimit = (direction: 1 | -1, step = CREDIT_LIMIT_STEP_IDR) => {
+    const current = parseCurrencyDigits(customerCreditLimit);
+    const next = stepCurrencyAmount(current, direction, step);
+    setCustomerCreditLimit(String(next));
+  };
+
+  const handleCreditLimitKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      handleStepCreditLimit(1, e.shiftKey ? CREDIT_LIMIT_LARGE_STEP_IDR : CREDIT_LIMIT_STEP_IDR);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      handleStepCreditLimit(-1, e.shiftKey ? CREDIT_LIMIT_LARGE_STEP_IDR : CREDIT_LIMIT_STEP_IDR);
+    }
   };
 
   const handleSubmitCustomerForm = async (e: React.FormEvent) => {
@@ -143,7 +170,11 @@ export default function CustomersTab({ onToast }: CustomersTabProps) {
       setCustomerFormError('Nama pelanggan wajib diisi.');
       return;
     }
-    const limitNum = Number(customerCreditLimit);
+    if (customerCreditLimit === '') {
+      setCustomerFormError('Batas limit kredit wajib diisi.');
+      return;
+    }
+    const limitNum = parseCurrencyDigits(customerCreditLimit);
     if (Number.isNaN(limitNum) || limitNum < 0) {
       setCustomerFormError('Limit kredit harus berupa angka positif.');
       return;
@@ -214,7 +245,7 @@ export default function CustomersTab({ onToast }: CustomersTabProps) {
   const handleSubmitPayDebt = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedCustomerDetail) return;
-    const amountNum = parseFloat(payDebtAmount);
+    const amountNum = parseCurrencyDigits(payDebtAmount);
     if (Number.isNaN(amountNum) || amountNum <= 0) {
       setPayDebtError('Jumlah pembayaran harus berupa angka valid dan lebih dari 0.');
       return;
@@ -435,7 +466,7 @@ export default function CustomersTab({ onToast }: CustomersTabProps) {
                     <button
                       type="button"
                       onClick={() => {
-                        setPayDebtAmount(Number(selectedCustomerDetail.current_debt).toString());
+                        setPayDebtAmount(String(Math.round(Number(selectedCustomerDetail.current_debt) || 0)));
                         setPayDebtNote('');
                         setPayDebtError('');
                         setShowPayDebtForm(true);
@@ -478,15 +509,17 @@ export default function CustomersTab({ onToast }: CustomersTabProps) {
                 </div>
 
                 <div className="flex flex-col gap-1">
-                  <label className="text-xs text-on-surface-variant font-medium">Nominal pembayaran *</label>
+                  <label htmlFor="admin-pay-debt-amount" className="text-xs text-on-surface-variant font-medium">Nominal pembayaran *</label>
                   <div className="relative">
-                    <span className="absolute left-2.5 top-2 text-xs text-on-surface-variant">Rp</span>
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-on-surface-variant font-medium">Rp</span>
                     <input
-                      type="number"
-                      value={payDebtAmount}
-                      onChange={e => setPayDebtAmount(e.target.value)}
-                      max={Number(selectedCustomerDetail.current_debt)}
-                      className="w-full bg-surface-dim border border-outline-variant rounded-lg px-2.5 py-2 pl-8 text-sm font-mono focus:border-primary outline-none transition-colors"
+                      id="admin-pay-debt-amount"
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="Contoh: 50.000"
+                      value={formatCurrencyInput(payDebtAmount)}
+                      onChange={e => setPayDebtAmount(stripNonDigits(e.target.value))}
+                      className="w-full bg-surface-dim border border-outline-variant rounded-lg px-2.5 py-2 pl-9 text-sm font-mono tabular-nums focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/50"
                       required
                       disabled={saving}
                     />
@@ -494,13 +527,14 @@ export default function CustomersTab({ onToast }: CustomersTabProps) {
                 </div>
 
                 <div className="flex flex-col gap-1">
-                  <label className="text-xs text-on-surface-variant font-medium">Catatan</label>
+                  <label htmlFor="admin-pay-debt-note" className="text-xs text-on-surface-variant font-medium">Catatan</label>
                   <input
+                    id="admin-pay-debt-note"
                     type="text"
                     placeholder="Misal: Bayar tunai di kasir"
                     value={payDebtNote}
                     onChange={e => setPayDebtNote(e.target.value)}
-                    className="w-full bg-surface-dim border border-outline-variant rounded-lg px-2.5 py-2 text-sm focus:border-primary outline-none transition-colors"
+                    className="w-full bg-surface-dim border border-outline-variant rounded-lg px-2.5 py-2 text-sm focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/50"
                     disabled={saving}
                   />
                 </div>
@@ -581,6 +615,7 @@ export default function CustomersTab({ onToast }: CustomersTabProps) {
         open={showCustomerForm}
         onClose={() => { if (!saving) setShowCustomerForm(false); }}
         title={editingCustomer ? 'Edit Pelanggan' : 'Tambah Pelanggan Baru'}
+        subtitle={editingCustomer ? 'Perbarui data kontak dan batas kredit pelanggan' : 'Daftarkan pelanggan tetap untuk pencatatan transaksi bon'}
         icon={<User size={18} aria-hidden="true" />}
         dismissible={!saving}
         maxWidth="28rem"
@@ -598,7 +633,7 @@ export default function CustomersTab({ onToast }: CustomersTabProps) {
               type="submit"
               form="admin-customer-form"
               disabled={saving}
-              className="bg-primary hover:bg-primary-hover text-on-primary text-xs font-bold rounded-lg px-5 py-2.5 flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+              className="bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold rounded-lg px-5 py-2.5 flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
             >
               {saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
               Simpan
@@ -608,55 +643,117 @@ export default function CustomersTab({ onToast }: CustomersTabProps) {
       >
         <form id="admin-customer-form" onSubmit={handleSubmitCustomerForm} className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="admin-customer-name" className="text-xs font-semibold text-on-surface-variant">Nama Pelanggan *</label>
+            <label htmlFor="admin-customer-name" className="text-xs font-medium text-on-surface-variant">Nama pelanggan *</label>
             <input
               id="admin-customer-name"
               type="text"
+              autoFocus
+              autoComplete="name"
+              placeholder="Contoh: Ibu Siti Rahayu"
               value={customerName}
               onChange={e => setCustomerName(e.target.value)}
-              className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-primary outline-none transition-colors"
+              className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/50"
               required
               disabled={saving}
             />
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="admin-customer-phone" className="text-xs font-semibold text-on-surface-variant">No. Telp / WA</label>
+            <label htmlFor="admin-customer-phone" className="text-xs font-medium text-on-surface-variant">No. telp / WhatsApp</label>
             <input
               id="admin-customer-phone"
               type="tel"
               inputMode="tel"
-              placeholder="Misal: 08123456789"
+              autoComplete="tel"
+              placeholder="Contoh: 0812-3456-7890"
               value={customerPhone}
               onChange={e => setCustomerPhone(e.target.value)}
-              className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-primary outline-none transition-colors"
+              className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/50"
               disabled={saving}
             />
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="admin-customer-address" className="text-xs font-semibold text-on-surface-variant">Alamat</label>
+            <label htmlFor="admin-customer-address" className="text-xs font-medium text-on-surface-variant">Alamat</label>
             <textarea
               id="admin-customer-address"
+              autoComplete="street-address"
+              placeholder="Contoh: Jl. Melati No. 12, RT 02/RW 04"
               value={customerAddress}
               onChange={e => setCustomerAddress(e.target.value)}
-              className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-primary outline-none transition-colors h-20 resize-y"
+              className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-primary outline-none transition-colors h-20 resize-y placeholder:text-on-surface-variant/50"
               disabled={saving}
             />
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="admin-customer-limit" className="text-xs font-semibold text-on-surface-variant">Batas Limit Kredit (Rp) *</label>
-            <input
-              id="admin-customer-limit"
-              type="number"
-              inputMode="numeric"
-              value={customerCreditLimit}
-              onChange={e => setCustomerCreditLimit(e.target.value)}
-              className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-primary outline-none transition-colors"
-              required
-              disabled={saving}
-            />
+            <label htmlFor="admin-customer-limit" className="text-xs font-medium text-on-surface-variant">Batas limit kredit (Rp) *</label>
+            <div className="flex items-stretch gap-1.5">
+              <div className="relative flex-1 min-w-0">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-on-surface-variant select-none">
+                  Rp
+                </span>
+                <input
+                  id="admin-customer-limit"
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="500.000"
+                  aria-describedby="admin-customer-limit-hint"
+                  value={formatCurrencyInput(customerCreditLimit)}
+                  onChange={e => setCustomerCreditLimit(stripNonDigits(e.target.value))}
+                  onKeyDown={handleCreditLimitKeyDown}
+                  className="w-full bg-surface-dim border border-outline-variant rounded-lg pl-9 pr-3 py-2.5 text-on-surface text-sm font-mono font-semibold tabular-nums focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/50"
+                  required
+                  disabled={saving}
+                />
+              </div>
+              <button
+                id="btn-admin-customer-limit-dec"
+                type="button"
+                onClick={() => handleStepCreditLimit(-1)}
+                disabled={saving || parseCurrencyDigits(customerCreditLimit) <= 0}
+                aria-label="Kurangi limit Rp 50.000"
+                title="Kurangi Rp 50.000"
+                className="w-10 shrink-0 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Minus size={15} aria-hidden="true" />
+              </button>
+              <button
+                id="btn-admin-customer-limit-inc"
+                type="button"
+                onClick={() => handleStepCreditLimit(1)}
+                disabled={saving}
+                aria-label="Tambah limit Rp 50.000"
+                title="Tambah Rp 50.000"
+                className="w-10 shrink-0 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Plus size={15} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {CREDIT_LIMIT_PRESETS_IDR.map(preset => {
+                const isSelected = parseCurrencyDigits(customerCreditLimit) === preset.value && customerCreditLimit !== '';
+                return (
+                  <button
+                    key={preset.value}
+                    type="button"
+                    disabled={saving}
+                    onClick={() => setCustomerCreditLimit(String(preset.value))}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-mono transition-colors cursor-pointer border ${
+                      isSelected
+                        ? 'bg-surface-container-highest border-outline text-on-surface font-semibold'
+                        : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p id="admin-customer-limit-hint" className="text-[11px] text-on-surface-variant">
+              Tombol −/+ dan panah naik/turun mengubah kelipatan Rp 50.000 (Shift + panah: Rp 100.000).
+            </p>
           </div>
 
           {customerFormError && (

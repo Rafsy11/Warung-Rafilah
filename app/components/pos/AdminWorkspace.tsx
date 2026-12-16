@@ -24,7 +24,6 @@ import type { PricingTier } from '@/types/api';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import ModalDialog from '@/components/ui/ModalDialog';
 import { SkeletonWorkspaceTab } from '@/components/ui/Skeleton';
-import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 
 const PRODUCTS_FETCH_LIMIT = 1000;
 
@@ -72,10 +71,6 @@ const SessionsTab = dynamic(
   () => import('./admin/SessionsFloatTabs').then(m => m.SessionsTab),
   { ssr: false, loading: () => <TabLoader label="Memuat rekonsiliasi shift..." /> }
 );
-const FloatTab = dynamic(
-  () => import('./admin/SessionsFloatTabs').then(m => m.FloatTab),
-  { ssr: false, loading: () => <TabLoader label="Memuat saldo agen..." /> }
-);
 const StockAdjustTab = dynamic(
   () => import('./admin/StockAuditTabs').then(m => m.StockAdjustTab),
   { ssr: false, loading: () => <TabLoader label="Memuat penyesuaian stok..." /> }
@@ -122,7 +117,6 @@ type AdminTab =
   | 'convert'
   | 'customers'
   | 'sessions'
-  | 'float'
   | 'consignment'
   | 'procurement'
   | 'discounts'
@@ -158,8 +152,6 @@ export default function AdminWorkspace({
   scannedBarcode,
   initialTab = 'products',
 }: AdminWorkspaceProps) {
-  const { settings: storeSettings } = useStoreSettings();
-  const ppobEnabled = storeSettings.ppob_enabled;
   const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
 
   useDeferredEffect(() => {
@@ -167,12 +159,6 @@ export default function AdminWorkspace({
       setActiveTab(initialTab);
     }
   }, [initialTab]);
-
-  useDeferredEffect(() => {
-    if (!ppobEnabled && activeTab === 'float') {
-      setActiveTab('products');
-    }
-  }, [ppobEnabled, activeTab]);
 
   // Shared product catalog state (used by ProductManagementTab & ProductConversionTab)
   const [products, setProducts] = useState<Product[]>([]);
@@ -305,13 +291,18 @@ export default function AdminWorkspace({
     { id: 'consignment', label: 'Barang Konsinyasi', icon: <Truck size={16} /> },
   ];
 
-  const financeStoreNav: NavItem[] = [
+  const financeTeamNav: NavItem[] = [
     { id: 'accounting', label: 'Laba Rugi & Neraca', icon: <TrendingUp size={16} /> },
     { id: 'sessions', label: 'Rekonsiliasi Shift', icon: <Wallet size={16} /> },
     { id: 'staff', label: 'Karyawan & Akses', icon: <UserCog size={16} />, buttonId: 'btn-admin-tab-staff' },
-    { id: 'settings', label: 'Pengaturan Toko', icon: <Settings size={16} />, buttonId: 'btn-admin-tab-settings' },
-    ...(ppobEnabled ? [{ id: 'float' as AdminTab, label: 'Kelola Saldo Agen', icon: <Wallet size={16} /> }] : []),
   ];
+
+  const settingsNavItem: NavItem = {
+    id: 'settings',
+    label: 'Pengaturan Toko',
+    icon: <Settings size={16} />,
+    buttonId: 'btn-admin-tab-settings',
+  };
 
   const renderNavButton = (item: NavItem) => (
     <button
@@ -357,9 +348,13 @@ export default function AdminWorkspace({
         {partnerNav.map(renderNavButton)}
 
         <span className="hidden lg:block font-semibold text-xs text-on-surface-variant px-3 pt-3.5 pb-1 select-none shrink-0">
-          Keuangan &amp; Toko
+          Keuangan &amp; Tim
         </span>
-        {financeStoreNav.map(renderNavButton)}
+        {financeTeamNav.map(renderNavButton)}
+
+        <div className="shrink-0 flex lg:flex-col lg:mt-auto lg:pt-2 lg:border-t lg:border-outline-variant">
+          {renderNavButton(settingsNavItem)}
+        </div>
       </nav>
 
       {/* Lazy-Loaded Tab Contents */}
@@ -406,8 +401,6 @@ export default function AdminWorkspace({
         {activeTab === 'sessions' && <SessionsTab onToast={onToast} />}
 
         {activeTab === 'history' && <StockHistoryTab onToast={onToast} />}
-
-        {activeTab === 'float' && ppobEnabled && <FloatTab onToast={onToast} />}
 
         {activeTab === 'consignment' && <ConsignmentTab onToast={onToast} />}
 

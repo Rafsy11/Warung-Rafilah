@@ -10,7 +10,6 @@ export interface StoreSettings {
   receipt_footer: string;
   print_mode: PrintMode;
   auto_print_receipt: boolean;
-  ppob_enabled: boolean;
   onboarding_dismissed: boolean;
   updated_at?: string;
 }
@@ -34,7 +33,6 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   receipt_footer: 'Terima kasih telah berbelanja!',
   print_mode: 'browser',
   auto_print_receipt: false,
-  ppob_enabled: false,
   onboarding_dismissed: false,
 };
 
@@ -134,13 +132,6 @@ export function sanitizeStoreSettingsPatch(raw: unknown): StoreSettingsValidatio
     patch.auto_print_receipt = input.auto_print_receipt;
   }
 
-  if ('ppob_enabled' in input) {
-    if (typeof input.ppob_enabled !== 'boolean') {
-      return { valid: false, patch: {}, error: 'Format ppob_enabled harus boolean.' };
-    }
-    patch.ppob_enabled = input.ppob_enabled;
-  }
-
   if ('onboarding_dismissed' in input) {
     if (typeof input.onboarding_dismissed !== 'boolean') {
       return { valid: false, patch: {}, error: 'Format onboarding_dismissed harus boolean.' };
@@ -181,7 +172,6 @@ export function normalizeStoreSettings(row: Partial<StoreSettings> | null | unde
     receipt_footer: typeof row.receipt_footer === 'string' && row.receipt_footer.trim() ? row.receipt_footer.trim() : DEFAULT_STORE_SETTINGS.receipt_footer,
     print_mode: printMode,
     auto_print_receipt: Boolean(row.auto_print_receipt),
-    ppob_enabled: Boolean(row.ppob_enabled),
     onboarding_dismissed: Boolean(row.onboarding_dismissed),
     updated_at: typeof row.updated_at === 'string' ? row.updated_at : undefined,
   };

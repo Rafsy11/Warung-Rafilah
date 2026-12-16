@@ -1,6 +1,6 @@
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { Zap, X, ScanBarcode, Plus, Minus, Trash2, AlertCircle, Camera, LayoutGrid, PauseCircle, PlayCircle, Clock, Tag } from 'lucide-react';
+import { X, ScanBarcode, Plus, Minus, Trash2, AlertCircle, Camera, LayoutGrid, PauseCircle, PlayCircle, Clock, Tag } from 'lucide-react';
 import type { CartItem } from '@/types/pos';
 import type { HeldCart } from '@/lib/pos/held-carts';
 import { resolveProductStock } from '@/lib/pos/cart-stock';
@@ -81,17 +81,8 @@ function CartQtyInput({
   );
 }
 
-const SERVICES = [
-  { type: 'e_wallet_topup',  label: 'E-Wallet Topup',  adminFee: 1000, commission: 1500 },
-  { type: 'bill_payment',    label: 'Bayar Tagihan',    adminFee: 2500, commission: 2000 },
-  { type: 'qris_deposit',    label: 'QRIS Deposit',     adminFee: 0,    commission: 500  },
-  { type: 'cash_withdrawal', label: 'Tarik Tunai',      adminFee: 5000, commission: 3000 },
-  { type: 'transfer',        label: 'Transfer Dana',    adminFee: 3000, commission: 2500 },
-] as const;
-
 export default function CartTable({
   items,
-  ppobEnabled = false,
   heldCarts = [],
   onHoldCart,
   onRestoreHeldCart,
@@ -100,10 +91,9 @@ export default function CartTable({
   onRemove,
   onBulkRemove,
   onChangeQty,
-  onAddDigitalItem,
+  onAddManualItem,
 }: {
   items: CartItem[];
-  ppobEnabled?: boolean;
   heldCarts?: HeldCart[];
   onHoldCart?: () => void;
   onRestoreHeldCart?: (id: string) => void;
@@ -112,7 +102,7 @@ export default function CartTable({
   onRemove: (id: string) => void;
   onBulkRemove?: (ids: string[]) => void;
   onChangeQty?: (id: string, newQty: number) => void;
-  onAddDigitalItem?: (item: CartItem) => void;
+  onAddManualItem?: (item: CartItem) => void;
   onOpenCatalog?: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -153,13 +143,6 @@ export default function CartTable({
   useEffect(() => {
     if (window.matchMedia('(pointer: fine)').matches) inputRef.current?.focus();
   }, [items.length]);
-
-  // Layanan Digital states (opt-in PPOB)
-  const [showDigitalModal, setShowDigitalModal] = useState(false);
-  const [selectedService, setSelectedService] = useState<typeof SERVICES[number]>(SERVICES[0]);
-  const [digitalPhone, setDigitalPhone] = useState('');
-  const [digitalAmountStr, setDigitalAmountStr] = useState('');
-  const [digitalError, setDigitalError] = useState('');
 
   // Item Non-Barcode states
   const [showCustomModal, setShowCustomModal] = useState(false);
@@ -273,9 +256,7 @@ export default function CartTable({
   const inCartById = useMemo(() => {
     const map = new Map<string, number>();
     for (const item of items) {
-      if (!item.isAgent) {
-        map.set(item.id, (map.get(item.id) ?? 0) + item.qty);
-      }
+      map.set(item.id, (map.get(item.id) ?? 0) + item.qty);
     }
     return map;
   }, [items]);
@@ -401,7 +382,7 @@ export default function CartTable({
             ) : null}
           </form>
 
-          {onAddDigitalItem && (
+          {onAddManualItem && (
             <div className="flex gap-1.5 w-full sm:w-auto shrink-0 flex-wrap">
               <button
                 id="btn-open-camera-scanner"
@@ -480,18 +461,6 @@ export default function CartTable({
                   <span>Antrean ({heldCarts.length})</span>
                 </button>
               )}
-              {ppobEnabled && (
-                <button
-                  id="btn-open-digital-modal"
-                  type="button"
-                  onClick={() => setShowDigitalModal(true)}
-                  className="flex-1 sm:flex-initial bg-surface-container hover:bg-surface-container-high text-on-surface rounded-lg px-2.5 py-2 flex items-center justify-center gap-1 font-medium text-xs border border-outline-variant cursor-pointer transition-colors"
-                  aria-label="Buka Tambah Layanan Digital"
-                >
-                  <Zap size={14} className="shrink-0 text-on-surface-variant" aria-hidden="true" />
-                  <span>Digital</span>
-                </button>
-              )}
             </div>
           )}
         </div>
@@ -538,7 +507,7 @@ export default function CartTable({
         ) : (
           items.map((item, idx) => {
             const isSelected = selectedCartIds.includes(item.id);
-            const hasStockCap = typeof item.maxStock === 'number' && !item.isAgent;
+            const hasStockCap = typeof item.maxStock === 'number';
             const maxStock = hasStockCap ? item.maxStock : undefined;
             const isOutOfStock = hasStockCap && (item.maxStock as number) <= 0;
             const isAtMax = hasStockCap && item.qty >= (item.maxStock as number);
@@ -564,9 +533,6 @@ export default function CartTable({
                     <div className="flex flex-col min-w-0 pr-2">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="font-semibold text-sm text-on-surface leading-snug">{item.name}</span>
-                        {item.isAgent && (
-                          <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-surface-container-high text-on-surface-variant border border-outline-variant shrink-0">Agen</span>
-                        )}
                         {item.appliedTierName && (
                           <span className="inline-flex items-center gap-1 text-xs text-success font-medium">
                             <Tag size={11} aria-hidden="true" />
@@ -606,7 +572,7 @@ export default function CartTable({
                       Rp {item.price.toLocaleString('id-ID')}
                     </span>
                     <div className="flex items-center gap-3">
-                      {onChangeQty && !item.isAgent ? (
+                      {onChangeQty ? (
                         <div className="flex items-center bg-surface-container border border-outline-variant rounded-lg p-0.5">
                           <button
                             type="button"
@@ -680,9 +646,6 @@ export default function CartTable({
                   </div>
                   <div className="col-span-2 min-w-0 font-mono text-xs text-on-surface-variant truncate flex items-center gap-1.5">
                     <span className="truncate">{item.barcode}</span>
-                    {item.isAgent && (
-                      <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-surface-container-high text-on-surface-variant border border-outline-variant shrink-0">Agen</span>
-                    )}
                   </div>
                   <div className="col-span-3 min-w-0 text-on-surface flex flex-col">
                     <span className="truncate font-semibold text-xs sm:text-sm">{item.name}</span>
@@ -710,7 +673,7 @@ export default function CartTable({
                     </div>
                   </div>
                   <div className="col-span-2 flex items-center justify-center gap-1">
-                    {onChangeQty && !item.isAgent ? (
+                    {onChangeQty ? (
                       <div className="fahinex-input-group flex items-center bg-surface-container-low border border-outline-variant rounded-lg p-0.5">
                         <button
                           id={`btn-decrease-qty-${item.id}`}
@@ -786,155 +749,6 @@ export default function CartTable({
         )}
       </div>
 
-      {/* Add Digital Service Modal (Opt-in PPOB) */}
-      {ppobEnabled && (
-        <ModalDialog
-          id="digital-service-modal-dialog"
-          open={showDigitalModal}
-          onClose={() => {
-            setShowDigitalModal(false);
-            setDigitalError('');
-          }}
-          title="Tambah Layanan Digital"
-          icon={<Zap size={18} aria-hidden="true" />}
-          maxWidth="25rem"
-          footer={
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowDigitalModal(false);
-                  setDigitalError('');
-                }}
-                className="flex-1 bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface text-xs rounded-lg py-2.5 transition-colors cursor-pointer font-semibold"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const amount = parseInt(digitalAmountStr.replace(/\D/g, ''), 10) || 0;
-                  if (amount <= 0) {
-                    setDigitalError('Nominal harus lebih dari 0.');
-                    return;
-                  }
-                  if (!onAddDigitalItem) return;
-
-                  const totalCharge = amount + selectedService.adminFee;
-                  const timestamp = Date.now();
-
-                  const newItem: CartItem = {
-                    id: `digital-${timestamp}`,
-                    barcode: `DIGITAL-${selectedService.type.toUpperCase()}`,
-                    name: `${selectedService.label} (${digitalPhone.trim() || 'No HP'})`,
-                    qty: 1,
-                    price: totalCharge,
-                    subtotal: totalCharge,
-                    isAgent: true,
-                    modal_price: amount,
-                    digitalDetails: {
-                      service_type: selectedService.type,
-                      customer_phone: digitalPhone.trim() || undefined,
-                      amount: amount,
-                      admin_fee: selectedService.adminFee,
-                      agent_commission: selectedService.commission
-                    }
-                  };
-
-                  onAddDigitalItem(newItem);
-                  setDigitalPhone('');
-                  setDigitalAmountStr('');
-                  setDigitalError('');
-                  setShowDigitalModal(false);
-                }}
-                className="flex-1 bg-primary hover:bg-primary-hover text-on-primary text-xs rounded-lg py-2.5 transition-colors font-semibold cursor-pointer"
-              >
-                Tambahkan
-              </button>
-            </>
-          }
-        >
-          <div id="digital-service-modal-card" className="flex flex-col gap-4">
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="select-digital-service" className="text-xs text-on-surface-variant font-semibold">Pilih Layanan</label>
-              <select
-                id="select-digital-service"
-                value={selectedService.type}
-                onChange={e => {
-                  const s = SERVICES.find(x => x.type === e.target.value);
-                  if (s) setSelectedService(s);
-                }}
-                className="fahinex-select rounded-xl px-3 py-2.5 text-sm w-full"
-              >
-                {SERVICES.map(s => (
-                  <option key={s.type} value={s.type}>{s.label}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="input-digital-phone" className="text-xs text-on-surface-variant font-semibold">No. HP Pelanggan</label>
-              <input
-                id="input-digital-phone"
-                type="tel"
-                inputMode="tel"
-                value={digitalPhone}
-                onChange={e => setDigitalPhone(e.target.value)}
-                placeholder="0812xxxxxxxx"
-                className="fahinex-select rounded-xl px-3 py-2.5 text-sm w-full"
-              />
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="input-digital-amount" className="text-xs text-on-surface-variant font-semibold">Nominal Transaksi *</label>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-sm font-bold">Rp</span>
-                <input
-                  id="input-digital-amount"
-                  type="text"
-                  inputMode="numeric"
-                  placeholder="0"
-                  value={digitalAmountStr ? Number(digitalAmountStr.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
-                  onChange={e => setDigitalAmountStr(e.target.value.replace(/[^0-9]/g, ''))}
-                  className="w-full bg-surface-dim border border-outline-variant rounded-xl px-3 py-2.5 pl-10 text-on-surface text-sm focus:border-primary outline-none transition-all font-mono font-bold"
-                  required
-                />
-              </div>
-            </div>
-
-            {parseInt(digitalAmountStr, 10) > 0 && (
-              <div className="bg-surface-dim rounded-xl border border-outline-variant p-3.5 flex flex-col gap-2">
-                <div className="flex justify-between text-xs text-on-surface-variant">
-                  <span>Modal Layanan</span>
-                  <span className="text-on-surface font-mono font-semibold">Rp {parseInt(digitalAmountStr, 10).toLocaleString('id-ID')}</span>
-                </div>
-                <div className="flex justify-between text-xs text-on-surface-variant">
-                  <span>Biaya Admin</span>
-                  <span className="text-on-surface font-mono font-semibold">Rp {selectedService.adminFee.toLocaleString('id-ID')}</span>
-                </div>
-                <div className="border-t border-outline-variant pt-2 flex justify-between text-sm">
-                  <span className="text-on-surface-variant font-medium">Total Ditagih</span>
-                  <span className="text-on-surface font-bold font-mono text-base tabular-nums">
-                    Rp {(parseInt(digitalAmountStr, 10) + selectedService.adminFee).toLocaleString('id-ID')}
-                  </span>
-                </div>
-                <div className="flex justify-between text-xs">
-                  <span className="text-on-surface-variant">Komisi Agen</span>
-                  <span className="text-success font-bold font-mono">+ Rp {selectedService.commission.toLocaleString('id-ID')}</span>
-                </div>
-              </div>
-            )}
-
-            {digitalError && (
-              <div role="alert" className="flex items-center gap-2 bg-error-container text-on-error-container rounded-xl p-3 text-xs border border-error/25">
-                <AlertCircle size={16} className="shrink-0" />
-                <span>{digitalError}</span>
-              </div>
-            )}
-          </div>
-        </ModalDialog>
-      )}
-
       {/* Add Custom / Non-Barcode Item Modal */}
       <ModalDialog
         id="custom-item-modal-dialog"
@@ -987,7 +801,7 @@ export default function CartTable({
               setCustomError('Kuantitas harus minimal 1.');
               return;
             }
-            if (!onAddDigitalItem) return;
+            if (!onAddManualItem) return;
 
             const timestamp = Date.now();
             const newItem: CartItem = {
@@ -997,10 +811,9 @@ export default function CartTable({
               qty: qty,
               price: price,
               subtotal: price * qty,
-              isAgent: false,
             };
 
-            onAddDigitalItem(newItem);
+            onAddManualItem(newItem);
             setCustomName('');
             setCustomPriceStr('');
             setCustomQtyStr('1');

@@ -77,13 +77,13 @@ Semua frame induk wajib menggunakan `figma.createAutoLayout()` dengan sizing `HU
 
 1. **`Brand/FahinexLogo`** (`Variant=Horizontal | Mark | PrintSafe`, `Theme=Dark | Light`)
 2. **`Control/Button`** (`Hierarchy=Primary | Secondary | Destructive | Ghost`, `Size=MD (40px) | LG (48px)`, `State=Default | Hover | Disabled | Loading | Focus` — `State=Focus` memakai outer ring offset `2px` terikat `focus/ring`)
-3. **`Control/Input & Select`** (`Kind=Text | Numeric | Select | CompositeGroup`, `State=Default | Focus | Error | Autofill` — **Single-Border Focus Contract**: `State=Focus` wajib memakai tepat 1 stroke `strokeAlign = 'INSIDE'`, `strokeWeight = 2` terikat `focus/ring` tanpa drop-shadow/outer-ring; `State=Error` memakai stroke `2px` terikat `status/error`)
+3. **`Control/Input & Select`** (`Kind=Text | Numeric | CurrencyStepper | Select | CompositeGroup`, `State=Default | Focus | Error | Autofill` — **Single-Border Focus Contract**: `State=Focus` wajib memakai tepat 1 stroke `strokeAlign = 'INSIDE'`, `strokeWeight = 2` terikat `focus/ring` tanpa drop-shadow/outer-ring; `State=Error` memakai stroke `2px` terikat `status/error`; **`CurrencyStepper`** memakai `Rp` prefix + pemisah ribuan titik `id-ID` + tombol `−` / `+` kelipatan `Rp 50.000` + chip preset cepat, tanpa `<input type="number">` `±1`)
 4. **`Feedback/Toast`** (`Tone=Info | Success | Warning | Error`)
 5. **`Feedback/Skeleton`** (`Kind=StatCard | TableRow | WorkspaceTab`)
 6. **`Navigation/TabItem`** (`Selected=False | True` — wajib menyertakan garis bawah `2.5px` `brand/signal-teal` untuk WCAG 1.4.1)
-7. **`Overlay/ModalDialog` & `Overlay/BottomSheet`** (`Device=Desktop | Mobile` — bare muted header icon, radius `12px` modal / `14px` sheet, zero `backdrop-filter: blur`)
+7. **`Overlay/ModalDialog` & `Overlay/BottomSheet`** (`Device=Desktop | Mobile` — bare muted header icon, radius `12px` modal / `14px` sheet, zero `backdrop-filter: blur`; dipakai seragam untuk Tambah Produk, Tambah Diskon, Tambah Pelanggan, Karyawan, dan Status Kas)
 8. **`Commerce/QrisCard`** (`Variant=Direct | CashChange | Split` — hanya frame QR image memakai fill `#FFFFFF` quiet-zone; seluruh container luar terikat `surface/dim`, nominal memakai `text/primary`)
-9. **`Analytics/MetricStrip` & `Analytics/PaymentMixBar`** (flat Stripe-style icon-free horizontal KPI strip dengan divider `1px border/subtle`, stack bar `Tunai / QRIS / Transfer` + legend monospace `tabular-nums`)
+9. **`Analytics/MetricStrip`, `Analytics/PaymentMixBar`, & `Analytics/AccountingPnL`** (flat Stripe-style 3-column KPI strip tanpa PPOB, stack bar `Tunai / QRIS / Transfer`, serta tabel Laba Rugi single-rail gaya Xero dengan alignment `Δ = 0.00px`, subtotal band `-mx-2.5 px-2.5`, double-border total, dan memo konsinyasi terpisah di bawah total)
 10. **`Illustration/LoginMerchant`** (`Theme=Dark | Light`, impor via `figma.createNodeFromSvg()` dengan grup semantik `#login-art-character` sebagai Mask Group `isMask = true`)
 
 ## 4. Target Figma Pages & Screens (`1440×900` Desktop & `390×844` Mobile)
@@ -91,5 +91,5 @@ Semua frame induk wajib menggunakan `figma.createAutoLayout()` dengan sizing `HU
 - **Page 1 — `00 Foundations`**: Swatch matrix (`Dark` + `Light`), typography specimen, elevation/border discipline.
 - **Page 2 — `01 Components`**: Semua 10 `COMPONENT_SET` di atas.
 - **Page 3 — `02 Auth & Resilience`**: `/login` (60/40 split), `loading.tsx`, `error.tsx`, `not-found.tsx`.
-- **Page 4 — `03 POS Counter`**: `/` Desktop (`CartTable` + `PaymentPanel` + `Velo AI`), `/` Mobile (`BottomNav` native sheet + 44px touch qty), `QrisPaymentModal`.
-- **Page 5 — `04 Admin & Reports`**: `AdminWorkspace` (3 domain + mobile edge-fade scroller), `/pos/reports` (`PaymentMixBar`, `MarginBar`, `@media print` frame), `/mobile`.
+- **Page 4 — `03 POS Counter`**: `/` Desktop (`CartTable` ritel murni tanpa Agen/PPOB + `PaymentPanel` + `Velo AI`), `/` Mobile (`BottomNav` native sheet + 44px touch qty), `QrisPaymentModal`.
+- **Page 5 — `04 Admin & Reports`**: `AdminWorkspace` (3 domain + `Pengaturan Toko` dipin di footer terbawah sidebar dengan `border-t`; `DiscountsTab` modal-driven; `StockAdjustTab` 7:5 two-column workspace dengan Pratinjau Dampak Stok & Penyesuaian Terakhir), `/pos/reports` (`PaymentMixBar`, `MarginBar`, `@media print` frame, 100% ritel), `/mobile`.

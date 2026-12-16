@@ -5,7 +5,6 @@ import {
   Store,
   Printer,
   QrCode,
-  SlidersHorizontal,
   Save,
   Loader2,
   CheckCircle2,
@@ -111,7 +110,6 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
   const [receiptFooter, setReceiptFooter] = useState(settings.receipt_footer);
   const [printMode, setPrintMode] = useState<PrintMode>(settings.print_mode);
   const [autoPrintReceipt, setAutoPrintReceipt] = useState(settings.auto_print_receipt);
-  const [ppobEnabled, setPpobEnabled] = useState(settings.ppob_enabled);
 
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
@@ -127,7 +125,6 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
     setReceiptFooter(settings.receipt_footer);
     setPrintMode(settings.print_mode);
     setAutoPrintReceipt(settings.auto_print_receipt);
-    setPpobEnabled(settings.ppob_enabled);
   }, [settings]);
 
   const handleQrisFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -196,7 +193,6 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
         receipt_footer: receiptFooter.trim(),
         print_mode: printMode,
         auto_print_receipt: autoPrintReceipt,
-        ppob_enabled: ppobEnabled,
       });
 
       if (!result.ok) {
@@ -225,7 +221,7 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
               Pengaturan Toko &amp; Operasional
             </h2>
             <p className="text-xs text-on-surface-variant mt-0.5">
-              Identitas usaha, mode printer struk, gambar QRIS statis, dan modul opsional.
+              Identitas usaha, mode printer struk, dan gambar QRIS statis.
             </p>
           </div>
           {loading && <Loader2 size={16} className="animate-spin text-on-surface-variant shrink-0 mt-1" />}
@@ -497,34 +493,6 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
                 <Printer size={14} className="text-on-surface-variant" aria-hidden="true" />
                 <span>Uji Cetak Struk</span>
               </button>
-            </div>
-          </fieldset>
-
-          {/* Optional Modules Fieldset */}
-          <fieldset className="bg-surface-container-lowest border border-outline-variant rounded-xl p-4 sm:p-5 flex flex-col gap-3">
-            <legend className="px-2 text-xs font-semibold text-on-surface flex items-center gap-1.5">
-              <SlidersHorizontal size={14} className="text-on-surface-variant" aria-hidden="true" />
-              Modul tambahan (opsional)
-            </legend>
-
-            <div className="flex items-start gap-3">
-              <input
-                id="settings-ppob-enabled"
-                name="ppob_enabled"
-                type="checkbox"
-                checked={ppobEnabled}
-                onChange={e => { setPpobEnabled(e.target.checked); setSavedNotice(false); }}
-                disabled={saving}
-                className="mt-0.5 w-5 h-5 accent-primary rounded cursor-pointer shrink-0"
-              />
-              <label htmlFor="settings-ppob-enabled" className="flex flex-col cursor-pointer">
-                <span className="text-xs font-semibold text-on-surface">
-                  Aktifkan Modul Layanan Digital / Agen PPOB
-                </span>
-                <span className="text-[11px] text-on-surface-variant mt-0.5">
-                  Menampilkan tombol + Digital di kasir, tab Saldo Agen, serta laporan komisi &amp; tutup kas PPOB.
-                </span>
-              </label>
             </div>
           </fieldset>
 

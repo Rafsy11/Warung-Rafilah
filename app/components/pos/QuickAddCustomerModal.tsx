@@ -1,8 +1,18 @@
 "use client";
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { Loader2, UserPlus } from 'lucide-react';
+import { Loader2, Minus, Plus, UserPlus } from 'lucide-react';
 import type { Customer } from '@/components/pos/PaymentPanel';
+import {
+  CREDIT_LIMIT_DEFAULT_IDR,
+  CREDIT_LIMIT_LARGE_STEP_IDR,
+  CREDIT_LIMIT_PRESETS_IDR,
+  CREDIT_LIMIT_STEP_IDR,
+  formatCurrencyInput,
+  parseCurrencyDigits,
+  stepCurrencyAmount,
+  stripNonDigits,
+} from '@/lib/format-currency-input';
 import ModalDialog from '@/components/ui/ModalDialog';
 
 interface QuickAddCustomerModalProps {
@@ -11,8 +21,6 @@ interface QuickAddCustomerModalProps {
   onClose: () => void;
 }
 
-const DEFAULT_CREDIT_LIMIT = 500_000;
-
 /**
  * Quick Add Customer Modal — triggered from PaymentPanel when customer search
  * returns empty results during DEBT checkout.
@@ -20,7 +28,7 @@ const DEFAULT_CREDIT_LIMIT = 500_000;
 export default function QuickAddCustomerModal({ initialName, onSaved, onClose }: QuickAddCustomerModalProps) {
   const [name, setName]                     = useState(initialName);
   const [phone, setPhone]                   = useState('');
-  const [creditLimitStr, setCreditLimitStr] = useState(DEFAULT_CREDIT_LIMIT.toLocaleString('id-ID'));
+  const [creditLimitDigits, setCreditLimitDigits] = useState(String(CREDIT_LIMIT_DEFAULT_IDR));
   const [saving, setSaving]                 = useState(false);
   const [error, setError]                   = useState('');
   const nameRef = useRef<HTMLInputElement>(null);
@@ -35,8 +43,25 @@ export default function QuickAddCustomerModal({ initialName, onSaved, onClose }:
     return () => clearTimeout(timer);
   }, [name.length]);
 
-  const creditLimit = parseInt(creditLimitStr.replace(/\D/g, ''), 10) || DEFAULT_CREDIT_LIMIT;
+  const creditLimit = creditLimitDigits === ''
+    ? CREDIT_LIMIT_DEFAULT_IDR
+    : parseCurrencyDigits(creditLimitDigits);
   const canSubmit = name.trim().length > 0 && !saving;
+
+  const handleStepCreditLimit = (direction: 1 | -1, step = CREDIT_LIMIT_STEP_IDR) => {
+    const current = parseCurrencyDigits(creditLimitDigits);
+    setCreditLimitDigits(String(stepCurrencyAmount(current, direction, step)));
+  };
+
+  const handleCreditLimitKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      handleStepCreditLimit(1, e.shiftKey ? CREDIT_LIMIT_LARGE_STEP_IDR : CREDIT_LIMIT_STEP_IDR);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      handleStepCreditLimit(-1, e.shiftKey ? CREDIT_LIMIT_LARGE_STEP_IDR : CREDIT_LIMIT_STEP_IDR);
+    }
+  };
 
   const handleSubmit = useCallback(async (e: React.FormEvent) => {
     e.preventDefault();
@@ -148,20 +173,63 @@ export default function QuickAddCustomerModal({ initialName, onSaved, onClose }:
           <label htmlFor="input-quick-add-customer-limit" className="text-xs font-semibold text-on-surface-variant">
             Limit Kredit <span className="font-normal text-on-surface-variant/70">(default Rp 500.000)</span>
           </label>
-          <div className="relative">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-sm font-semibold">
-              Rp
-            </span>
-            <input
-              id="input-quick-add-customer-limit"
-              type="text"
-              inputMode="numeric"
-              value={creditLimitStr ? Number(creditLimitStr.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
-              onChange={e => setCreditLimitStr(e.target.value.replace(/[^0-9]/g, ''))}
-              placeholder="500.000"
-              className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 pl-10 text-on-surface font-mono text-sm font-bold focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/40"
+          <div className="flex items-stretch gap-1.5">
+            <div className="relative flex-1 min-w-0">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-sm font-semibold select-none">
+                Rp
+              </span>
+              <input
+                id="input-quick-add-customer-limit"
+                type="text"
+                inputMode="numeric"
+                value={formatCurrencyInput(creditLimitDigits)}
+                onChange={e => setCreditLimitDigits(stripNonDigits(e.target.value))}
+                onKeyDown={handleCreditLimitKeyDown}
+                placeholder="500.000"
+                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 pl-10 text-on-surface font-mono text-sm font-bold tabular-nums focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/40"
+                disabled={saving}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => handleStepCreditLimit(-1)}
+              disabled={saving || parseCurrencyDigits(creditLimitDigits) <= 0}
+              aria-label="Kurangi limit Rp 50.000"
+              title="Kurangi Rp 50.000"
+              className="w-10 shrink-0 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <Minus size={15} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleStepCreditLimit(1)}
               disabled={saving}
-            />
+              aria-label="Tambah limit Rp 50.000"
+              title="Tambah Rp 50.000"
+              className="w-10 shrink-0 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <Plus size={15} aria-hidden="true" />
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-1.5 pt-0.5">
+            {CREDIT_LIMIT_PRESETS_IDR.map(preset => {
+              const isSelected = parseCurrencyDigits(creditLimitDigits) === preset.value && creditLimitDigits !== '';
+              return (
+                <button
+                  key={preset.value}
+                  type="button"
+                  disabled={saving}
+                  onClick={() => setCreditLimitDigits(String(preset.value))}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-mono transition-colors cursor-pointer border ${
+                    isSelected
+                      ? 'bg-surface-container-highest border-outline text-on-surface font-semibold'
+                      : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
           </div>
         </div>
 

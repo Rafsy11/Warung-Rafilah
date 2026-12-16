@@ -50,37 +50,6 @@ export async function POST(req: NextRequest) {
         [saleId]
       );
 
-      // 2. Find associated agent transactions (where provider_ref_id is the POS transaction_code)
-      const agentTxRes = await client.query(
-        "SELECT id, amount, agent_commission, status FROM agent.transactions WHERE provider_ref_id = $1 AND status = 'pending' FOR UPDATE",
-        [sale.transaction_code]
-      );
-
-      for (const tx of agentTxRes.rows) {
-        const commission = Number(tx.agent_commission);
-        if (commission > 0) {
-          // Fetch last float ledger balance
-          const ledgerResult = await client.query(
-            'SELECT balance_after FROM agent.float_ledger ORDER BY id DESC LIMIT 1 FOR UPDATE'
-          );
-          let currentFloat = ledgerResult.rows.length > 0 ? Number(ledgerResult.rows[0].balance_after) : 0;
-          currentFloat += commission;
-
-          // Add commission to float ledger
-          await client.query(
-            `INSERT INTO agent.float_ledger (entry_type, amount, balance_after, reference_id, note)
-             VALUES ($1, $2, $3, $4, $5)`,
-            ['commission_earned', commission, currentFloat, tx.id, `Penerimaan komisi layanan (Laba Warung) via Konfirmasi Manual POS ${sale.transaction_code}`]
-          );
-        }
-
-        // Set associated transaction status to success and set settled_at
-        await client.query(
-          "UPDATE agent.transactions SET status = 'success', settled_at = now() WHERE id = $1",
-          [tx.id]
-        );
-      }
-
       await client.query('COMMIT');
       return NextResponse.json({ success: true, message: 'Sale confirmed manually.' });
 

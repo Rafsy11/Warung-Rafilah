@@ -18,7 +18,6 @@ const SELECT_STORE_SETTINGS_SQL = `
     receipt_footer,
     print_mode,
     auto_print_receipt,
-    ppob_enabled,
     onboarding_dismissed,
     updated_at::text AS updated_at
   FROM core.store_settings
@@ -94,7 +93,6 @@ export async function updateStoreSettings(patch: StoreSettingsPatch): Promise<St
        receipt_footer,
        print_mode,
        auto_print_receipt,
-       ppob_enabled,
        onboarding_dismissed,
        updated_at::text AS updated_at`,
     values

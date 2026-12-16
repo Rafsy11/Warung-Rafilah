@@ -155,7 +155,7 @@ export default function MobileWorkspace() {
           <section className="mobile-section" aria-labelledby="mobile-summary-title">
             <div className="mobile-section-heading"><h2 id="mobile-summary-title">Penjualan hari ini</h2><button onClick={() => changeTab('sales')}>Rincian <ArrowRight size={16} /></button></div>
             {summary ? <dl className="mobile-summary"><div><dt>Total penjualan selesai</dt><dd>{rupiah(summary.gross_revenue)}</dd></div><div><dt>Transaksi selesai</dt><dd>{summary.transaction_count}</dd></div></dl> : <p className="mobile-muted">{loading ? 'Memuat penjualan hari ini…' : 'Ringkasan belum tersedia.'}</p>}
-            <p className="mobile-caption">Tanggal mengikuti waktu Jakarta.{storeSettings.ppob_enabled ? ' Transaksi agen dicatat terpisah.' : ''}</p>
+            <p className="mobile-caption">Tanggal mengikuti waktu Jakarta.</p>
           </section>
           <section className="mobile-section" aria-labelledby="mobile-app-title">
             <h2 id="mobile-app-title">Aplikasi di HP</h2>

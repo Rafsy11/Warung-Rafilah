@@ -84,7 +84,6 @@ const QUICK_PROMPTS_BASE = [
 ] as const;
 
 const QUICK_PROMPT_SHIFT = { label: 'Status sesi kasir aktif', prompt: 'status shift kasir saat ini?' } as const;
-const QUICK_PROMPT_PPOB = { label: 'Saldo float agen & sesi kasir', prompt: 'saldo float agen berapa?' } as const;
 
 function buildWelcomeText(storeName: string): string {
   return `Halo, Owner. Saya *Velo*, asisten operasional Fahinex untuk ${storeName}.\n\nPilih pintasan di bawah atau ketik perintah langsung (mis. *"tambah stok beras 10 pcs"* atau *"transaksi QRIS hari ini"*).`;
@@ -92,7 +91,7 @@ function buildWelcomeText(storeName: string): string {
 
 export default function AIAssistant({ userRole, userId, isOpen = false, onClose }: AIAssistantProps) {
   const { settings: storeSettings } = useStoreSettings();
-  const quickPrompts = [...QUICK_PROMPTS_BASE, storeSettings.ppob_enabled ? QUICK_PROMPT_PPOB : QUICK_PROMPT_SHIFT];
+  const quickPrompts = [...QUICK_PROMPTS_BASE, QUICK_PROMPT_SHIFT];
   const welcomeText = buildWelcomeText(storeSettings.store_name);
   const [prompt, setPrompt] = useState('');
   const [messages, setMessages] = useState<Message[]>([

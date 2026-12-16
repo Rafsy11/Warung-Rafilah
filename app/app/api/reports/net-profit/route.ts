@@ -54,22 +54,7 @@ export async function GET(req: NextRequest) {
       [startDate, endDate]
     );
 
-    // 3. Agent PPOB Transactions & Commission
-    const commRes = await db.query(
-      `SELECT COALESCE(SUM(agent_commission), 0)::float as total_commission,
-              COALESCE(SUM(amount), 0)::float as total_volume,
-              COALESCE(COUNT(id), 0)::int as total_agent_tx
-       FROM agent.transactions
-       WHERE status = 'success'
-         AND date_trunc('day', created_at AT TIME ZONE 'Asia/Jakarta') >= $1::date
-         AND date_trunc('day', created_at AT TIME ZONE 'Asia/Jakarta') <= $2::date`,
-      [startDate, endDate]
-    );
-    const agentCommission = commRes.rows[0].total_commission;
-    const agentVolume = commRes.rows[0].total_volume;
-    const totalAgentTx = commRes.rows[0].total_agent_tx;
-
-    // 4. Shrinkage Loss (damaged, expired, stolen)
+    // 3. Shrinkage Loss (damaged, expired, stolen)
     const shrinkRes = await db.query(
       `SELECT COALESCE(SUM(ABS(sm.qty_change) * sm.cost_price_snapshot), 0)::float as shrinkage_loss, COUNT(*) FILTER (WHERE sm.cost_price_snapshot IS NULL)::int as unknown_cost_count,
               json_agg(json_build_object(
@@ -100,15 +85,10 @@ export async function GET(req: NextRequest) {
     );
     const consignmentCost = consignRes.rows[0].consignment_cost;
 
-    // 6. Net Profit Calculation
-    const netProfit = grossMargin + agentCommission - shrinkageLoss;
+    // 5. Net Profit Calculation
+    const netProfit = grossMargin - shrinkageLoss;
 
-    // 7. Balance Sheet / Asset Valuation Snapshot
-    const floatRes = await db.query(
-      'SELECT balance_after::float FROM agent.float_ledger ORDER BY id DESC LIMIT 1'
-    );
-    const currentFloat = floatRes.rows.length > 0 ? Number(floatRes.rows[0].balance_after) : 0;
-
+    // 6. Balance Sheet / Asset Valuation Snapshot
     const debtRes = await db.query(
       'SELECT COALESCE(SUM(current_debt), 0)::float as total_receivable FROM warung.customers WHERE is_active = true'
     );
@@ -133,9 +113,6 @@ export async function GET(req: NextRequest) {
       gross_margin: grossMargin,
       total_discounts: totalDiscounts,
       total_transactions: totalTransactions,
-      agent_commission: agentCommission,
-      agent_volume: agentVolume,
-      total_agent_tx: totalAgentTx,
       shrinkage_loss: shrinkageLoss,
       shrinkage_details: shrinkageDetails,
       consignment_cost: consignmentCost,
@@ -145,12 +122,11 @@ export async function GET(req: NextRequest) {
 
       payment_methods: paymentMethodRes.rows,
       balance_sheet: {
-        current_float: currentFloat,
         total_receivable: totalReceivable,
         total_inventory_valuation: totalInventoryValuation,
         total_active_items: totalActiveItems,
         low_stock_count: lowStockCount,
-        total_store_wealth: currentFloat + totalReceivable + totalInventoryValuation
+        total_store_wealth: totalReceivable + totalInventoryValuation
       }
     });
   } catch (err) {

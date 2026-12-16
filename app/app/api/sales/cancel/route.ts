@@ -58,43 +58,15 @@ export async function POST(req: NextRequest) {
       for (const item of itemsRes.rows) {
         await client.query("INSERT INTO warung.stock_movements(product_id,movement_type,qty_change,reference_id,note,created_by) VALUES ($1,'void_return',$2,$3,$4,$5)", [item.product_id,Number(item.qty),saleId,'Pembatalan ' + sale.transaction_code,req.headers.get('x-user-id')]);
       }
-      // 2. Cancel and refund any agent transactions associated with this sale
-      const agentTxRes = await client.query(
-        "SELECT id, amount, status FROM agent.transactions WHERE provider_ref_id = $1 AND status = 'pending' FOR UPDATE",
-        [sale.transaction_code]
-      );
 
-      for (const tx of agentTxRes.rows) {
-        // Set transaction status to failed
-        await client.query(
-          "UPDATE agent.transactions SET status = 'failed' WHERE id = $1",
-          [tx.id]
-        );
-
-        // Fetch last float ledger balance
-        const ledgerResult = await client.query(
-          'SELECT balance_after FROM agent.float_ledger ORDER BY id DESC LIMIT 1 FOR UPDATE'
-        );
-        let currentFloat = ledgerResult.rows.length > 0 ? Number(ledgerResult.rows[0].balance_after) : 0;
-        const refundAmount = Number(tx.amount);
-        currentFloat += refundAmount;
-
-        // Refund float ledger
-        await client.query(
-          `INSERT INTO agent.float_ledger (entry_type, amount, balance_after, reference_id, note)
-           VALUES ($1, $2, $3, $4, $5)`,
-          ['deposit_in', refundAmount, currentFloat, tx.id, `Refund modal karena pembatalan transaksi POS ${sale.transaction_code}`]
-        );
-      }
-
-      // 3. Set sale status to 'voided'
+      // 2. Set sale status to 'voided'
       await client.query(
         "UPDATE warung.sales SET status = 'voided' WHERE id = $1",
         [saleId]
       );
 
       await client.query('COMMIT');
-      return NextResponse.json({ success: true, message: 'Sale cancelled successfully and stock/float restored.' });
+      return NextResponse.json({ success: true, message: 'Sale cancelled successfully and stock restored.' });
 
     } catch (txError) {
       await client.query('ROLLBACK');

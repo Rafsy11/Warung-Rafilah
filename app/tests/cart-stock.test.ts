@@ -112,7 +112,6 @@ test('cart stock helpers reject zero-stock items, floor decimal stock, allow aut
       qty: 1,
       price: 2000,
       subtotal: 2000,
-      isAgent: false,
     },
   ];
   const manualUp = updateCartQuantity(manualCart, 'custom-1710000000', 25);

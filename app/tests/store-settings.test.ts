@@ -14,12 +14,37 @@ import {
   sanitizeStoreSettingsPatch,
   slugifyStoreName,
 } from '../lib/store-settings-types';
+import {
+  CREDIT_LIMIT_LARGE_STEP_IDR,
+  formatCurrencyInput,
+  parseCurrencyDigits,
+  stepCurrencyAmount,
+  stripNonDigits,
+} from '../lib/format-currency-input';
 import { generateEscPosCommands } from '../lib/print/bluetooth';
 import { migrate } from '../scripts/migrate.mjs';
 import { db } from '../lib/db';
 import { GET as getStoreSettingsRoute, PATCH as patchStoreSettingsRoute } from '../app/api/store-settings/route';
 import { GET as getPublicStoreRoute } from '../app/api/store-settings/public/route';
-import { GET as getRebalanceStatusRoute } from '../app/api/agent/rebalance-status/route';
+import { GET as getCashStatusRoute } from '../app/api/cashier-sessions/cash-status/route';
+
+test('format-currency-input formats Indonesian thousand separators and steps by Rp 50.000 (never ±1)', () => {
+  assert.equal(formatCurrencyInput(500_000), '500.000');
+  assert.equal(formatCurrencyInput('1250000'), '1.250.000');
+  assert.equal(formatCurrencyInput(''), '');
+  assert.equal(formatCurrencyInput('0'), '0');
+  assert.equal(stripNonDigits('Rp 1.500.000'), '1500000');
+  assert.equal(parseCurrencyDigits('750.000'), 750_000);
+
+  // Fixed Rp 50.000 stepping & alignment
+  assert.equal(stepCurrencyAmount(500_000, 1), 550_000);
+  assert.equal(stepCurrencyAmount(500_000, -1), 450_000);
+  assert.equal(stepCurrencyAmount(520_000, 1), 550_000);
+  assert.equal(stepCurrencyAmount(520_000, -1), 500_000);
+  assert.equal(stepCurrencyAmount(25_000, -1), 0);
+  assert.equal(stepCurrencyAmount(0, -1), 0);
+  assert.equal(stepCurrencyAmount(500_000, 1, CREDIT_LIMIT_LARGE_STEP_IDR), 600_000);
+});
 
 test('sanitizeStoreSettingsPatch validates and normalizes store profile fields', () => {
   const empty = sanitizeStoreSettingsPatch({});
@@ -28,7 +53,7 @@ test('sanitizeStoreSettingsPatch validates and normalizes store profile fields',
   const shortName = sanitizeStoreSettingsPatch({ store_name: 'A' });
   assert.equal(shortName.valid, false);
 
-  const badBool = sanitizeStoreSettingsPatch({ ppob_enabled: 'yes' });
+  const badBool = sanitizeStoreSettingsPatch({ auto_print_receipt: 'yes' });
   assert.equal(badBool.valid, false);
 
   const valid = sanitizeStoreSettingsPatch({
@@ -39,13 +64,11 @@ test('sanitizeStoreSettingsPatch validates and normalizes store profile fields',
     qris_nmid: 'ID1020999888777',
     receipt_footer: 'Sampai jumpa lagi!',
     auto_print_receipt: true,
-    ppob_enabled: false,
     onboarding_dismissed: true,
   });
   assert.equal(valid.valid, true);
   assert.equal(valid.patch.store_name, 'Kopi Senja Nusantara');
   assert.equal(valid.patch.auto_print_receipt, true);
-  assert.equal(valid.patch.ppob_enabled, false);
   assert.equal(valid.patch.onboarding_dismissed, true);
 });
 
@@ -85,7 +108,7 @@ test('generateEscPosCommands prints dynamic store name, address, and footer with
   assert.doesNotMatch(decoded, /WARUNG RAFILAH/i);
 });
 
-test('store-settings API and PPOB-gated rebalance-status behave cleanly on fresh UMKM install', async () => {
+test('store-settings API and retail cash-status endpoint behave cleanly on fresh UMKM install', async () => {
   const pg = new PGlite({ extensions: { uuid_ossp, pgcrypto, pg_trgm } });
   const client = {
     async query(sql: string, params?: unknown[]) {
@@ -113,15 +136,16 @@ test('store-settings API and PPOB-gated rebalance-status behave cleanly on fresh
       [shiftId, ownerId]
     );
 
-    // 1. Fresh install has ppob_enabled = false -> zero PPOB critical alert even with 0 float
-    const healthyRes = await getRebalanceStatusRoute(
-      new NextRequest('http://localhost/api/agent/rebalance-status', {
+    // 1. Healthy retail cash drawer (>= Rp 100.000) returns zero alerts
+    const healthyRes = await getCashStatusRoute(
+      new NextRequest('http://localhost/api/cashier-sessions/cash-status', {
         headers: { 'x-user-id': ownerId, 'x-user-role': 'owner' },
       })
     );
     assert.equal(healthyRes.status, 200);
     const healthyBody = await healthyRes.json();
-    assert.equal(healthyBody.ppob_enabled, false);
+    assert.equal(healthyBody.active_session, true);
+    assert.equal(healthyBody.current_cash, 250_000);
     assert.equal(healthyBody.status, 'healthy');
     assert.equal(healthyBody.alerts.length, 0);
 
@@ -135,7 +159,7 @@ test('store-settings API and PPOB-gated rebalance-status behave cleanly on fresh
     );
     assert.equal(cashierPatch.status, 403);
 
-    // 3. Owner PATCHes store settings & enables PPOB
+    // 3. Owner PATCHes store settings cleanly
     const ownerPatch = await patchStoreSettingsRoute(
       new NextRequest('http://localhost/api/store-settings', {
         method: 'PATCH',
@@ -145,7 +169,6 @@ test('store-settings API and PPOB-gated rebalance-status behave cleanly on fresh
           store_subtitle: 'Sembako & Harian',
           qris_nmid: 'ID1020555444333',
           auto_print_receipt: true,
-          ppob_enabled: true,
         }),
       })
     );
@@ -153,7 +176,7 @@ test('store-settings API and PPOB-gated rebalance-status behave cleanly on fresh
     const patched = await ownerPatch.json();
     assert.equal(patched.store_name, 'Toko Sejahtera');
     assert.equal(patched.auto_print_receipt, true);
-    assert.equal(patched.ppob_enabled, true);
+    assert.equal('ppob_enabled' in patched, false);
 
     // 4. Public branding endpoint exposes only name & subtitle (never NMID or flags)
     const pubRes = await getPublicStoreRoute();
@@ -173,16 +196,17 @@ test('store-settings API and PPOB-gated rebalance-status behave cleanly on fresh
     const loaded = await getRes.json();
     assert.equal(loaded.qris_nmid, 'ID1020555444333');
 
-    // 6. With ppob_enabled = true and 0 float, rebalance-status now warns about PPOB float
-    const ppobRes = await getRebalanceStatusRoute(
-      new NextRequest('http://localhost/api/agent/rebalance-status', {
+    // 6. Low physical cash (< Rp 100.000) triggers retail drawer alert
+    await client.query(`UPDATE warung.cashier_sessions SET starting_cash = 50000 WHERE id = $1`, [shiftId]);
+    const lowCashRes = await getCashStatusRoute(
+      new NextRequest('http://localhost/api/cashier-sessions/cash-status', {
         headers: { 'x-user-id': ownerId, 'x-user-role': 'owner' },
       })
     );
-    const ppobBody = await ppobRes.json();
-    assert.equal(ppobBody.ppob_enabled, true);
-    assert.equal(ppobBody.status, 'critical');
-    assert.ok(ppobBody.alerts.some((a: string) => a.includes('SALDO FLOAT PPOB KRITIS')));
+    const lowCashBody = await lowCashRes.json();
+    assert.equal(lowCashBody.status, 'critical');
+    assert.equal(lowCashBody.current_cash, 50_000);
+    assert.ok(lowCashBody.alerts.some((a: string) => a.includes('KAS LACI FISIK KRITIS')));
   } finally {
     db.query = originalQuery;
     db.connect = originalConnect;

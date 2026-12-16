@@ -20,8 +20,6 @@ export interface Customer {
 
 type PaymentPanelProps = {
   warungTotal: number;
-  agentTotal:  number;
-  agentFee:    number;
   discount:    number;
   onDiscountChange: (discount: number) => void;
   grandTotal:  number;
@@ -50,8 +48,6 @@ function quickCashOptions(total: number): number[] {
 
 export default function PaymentPanel({
   warungTotal,
-  agentTotal,
-  agentFee,
   discount,
   onDiscountChange,
   grandTotal,
@@ -89,20 +85,17 @@ export default function PaymentPanel({
   const handleDiscountInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const raw = e.target.value.replace(/[^0-9]/g, '');
     const val = Number(raw) || 0;
-    const subtotal = warungTotal + agentTotal + agentFee;
-    const clampedVal = Math.min(subtotal, val);
+    const clampedVal = Math.min(warungTotal, val);
     onDiscountChange(clampedVal);
   };
 
   const handleApplyPresetNominal = (amount: number) => {
-    const subtotal = warungTotal + agentTotal + agentFee;
-    onDiscountChange(Math.min(subtotal, amount));
+    onDiscountChange(Math.min(warungTotal, amount));
   };
 
   const handleApplyPresetPercent = (percent: number) => {
-    const subtotal = warungTotal + agentTotal + agentFee;
-    const d = Math.round((subtotal * percent) / 100);
-    onDiscountChange(Math.min(subtotal, d));
+    const d = Math.round((warungTotal * percent) / 100);
+    onDiscountChange(Math.min(warungTotal, d));
   };
 
   const handleClearDiscount = () => {
@@ -325,18 +318,6 @@ export default function PaymentPanel({
               <span className="font-mono font-semibold text-on-surface">Rp {warungTotal.toLocaleString('id-ID')}</span>
             </div>
           )}
-          {agentTotal > 0 && (
-            <div className="flex justify-between items-center text-on-surface-variant text-xs border-b border-outline-variant/30 pb-1">
-              <span>Layanan Agen</span>
-              <span className="font-mono font-semibold text-on-surface">Rp {agentTotal.toLocaleString('id-ID')}</span>
-            </div>
-          )}
-          {agentFee > 0 && (
-            <div className="flex justify-between items-center text-on-surface-variant text-xs border-b border-outline-variant/30 pb-1">
-              <span>Admin Agen</span>
-              <span className="font-mono font-semibold text-on-surface">Rp {agentFee.toLocaleString('id-ID')}</span>
-            </div>
-          )}
           {discount > 0 && (
             <div className="flex justify-between items-center text-xs border-b border-outline-variant/30 pb-1">
               <span className="text-error font-medium">Diskon</span>
@@ -425,7 +406,7 @@ export default function PaymentPanel({
           {activeDiscounts && activeDiscounts.length > 0 && (
             <div className="flex flex-wrap gap-1.5 pt-1">
               {activeDiscounts.slice(0, 3).map((d) => {
-                const meetsMin = !d.min_purchase_amount || (warungTotal + agentTotal + agentFee) >= Number(d.min_purchase_amount);
+                const meetsMin = !d.min_purchase_amount || warungTotal >= Number(d.min_purchase_amount);
                 return (
                   <button
                     key={d.id}

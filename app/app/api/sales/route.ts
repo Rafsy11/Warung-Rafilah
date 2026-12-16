@@ -5,23 +5,13 @@ import { db } from '@/lib/db';
 import { z } from 'zod';
 import { requireRole, requireAuth } from '@/lib/rbac';
 
-const digitalDetailsSchema = z.object({
-  service_type: z.enum(['e_wallet_topup', 'bill_payment', 'qris_deposit', 'cash_withdrawal', 'transfer']),
-  customer_phone: z.string().optional(),
-  amount: z.number().positive(),
-  admin_fee: z.number().nonnegative(),
-  agent_commission: z.number().nonnegative(),
-});
-
 const saleItemSchema = z.object({
-  product_id: z.string().uuid().optional(),
+  product_id: z.string().uuid(),
   quantity:   z.number().int().positive(),
   unit_price: z.number().nonnegative(),
   subtotal:   z.number().nonnegative(),
-  is_agent:   z.boolean().optional(),
   barcode:    z.string().optional(),
   name:       z.string().optional(),
-  digital_details: digitalDetailsSchema.optional(),
 });
 
 const saleRequestSchema = z.object({
@@ -132,28 +122,21 @@ export async function POST(request: NextRequest) {
       const validatedPrices = new Map<string, number>();
       const receiptItems: { name: string; qty: number; unit_price: number; subtotal: number }[] = [];
       for (const item of items) {
-        if (item.is_agent) {
-          if (!item.digital_details || item.product_id || item.quantity !== 1) throw new Error('Detail layanan digital tidak valid.');
-          const unitPrice = item.digital_details.amount + item.digital_details.admin_fee;
-          total_amount += unitPrice;
-          receiptItems.push({ name: item.name || 'Layanan agen', qty: 1, unit_price: unitPrice, subtotal: unitPrice });
-        } else {
-          if (!item.product_id || item.digital_details || seen.has(item.product_id)) throw new Error('Produk kosong atau duplikat dalam keranjang.');
-          seen.add(item.product_id);
-          const product = await client.query('SELECT name, sell_price FROM warung.products WHERE id=$1 AND is_active=true FOR UPDATE', [item.product_id]);
-          if (!product.rows.length) throw new Error('Produk tidak tersedia.');
-          const tier = await client.query('SELECT tier_price FROM warung.product_pricing_tiers WHERE product_id=$1 AND min_qty <= $2 ORDER BY min_qty DESC LIMIT 1', [item.product_id, item.quantity]);
-          let unitPrice = Number(tier.rows[0]?.tier_price ?? product.rows[0].sell_price);
-          const promotion = await client.query("SELECT value_type,discount_value FROM warung.discounts WHERE product_id=$1 AND is_active=true ORDER BY created_at,id LIMIT 1", [item.product_id]);
-          if (promotion.rows.length) {
-            const promo = promotion.rows[0];
-            unitPrice = Math.round(Math.max(0, promo.value_type === 'percentage' ? unitPrice * (1 - Number(promo.discount_value) / 100) : unitPrice - Number(promo.discount_value)));
-          }
-          validatedPrices.set(item.product_id, unitPrice);
-          const subtotal = Math.round(unitPrice * item.quantity * 100) / 100;
-          total_amount += subtotal;
-          receiptItems.push({ name: product.rows[0].name, qty: item.quantity, unit_price: unitPrice, subtotal });
+        if (!item.product_id || seen.has(item.product_id)) throw new Error('Produk kosong atau duplikat dalam keranjang.');
+        seen.add(item.product_id);
+        const product = await client.query('SELECT name, sell_price FROM warung.products WHERE id=$1 AND is_active=true FOR UPDATE', [item.product_id]);
+        if (!product.rows.length) throw new Error('Produk tidak tersedia.');
+        const tier = await client.query('SELECT tier_price FROM warung.product_pricing_tiers WHERE product_id=$1 AND min_qty <= $2 ORDER BY min_qty DESC LIMIT 1', [item.product_id, item.quantity]);
+        let unitPrice = Number(tier.rows[0]?.tier_price ?? product.rows[0].sell_price);
+        const promotion = await client.query("SELECT value_type,discount_value FROM warung.discounts WHERE product_id=$1 AND is_active=true ORDER BY created_at,id LIMIT 1", [item.product_id]);
+        if (promotion.rows.length) {
+          const promo = promotion.rows[0];
+          unitPrice = Math.round(Math.max(0, promo.value_type === 'percentage' ? unitPrice * (1 - Number(promo.discount_value) / 100) : unitPrice - Number(promo.discount_value)));
         }
+        validatedPrices.set(item.product_id, unitPrice);
+        const subtotal = Math.round(unitPrice * item.quantity * 100) / 100;
+        total_amount += subtotal;
+        receiptItems.push({ name: product.rows[0].name, qty: item.quantity, unit_price: unitPrice, subtotal });
       }
       total_amount = Math.round(total_amount * 100) / 100;
       if (Math.abs(total_amount - submittedTotal) > 0.005 || receiptItems.some((row, i) => Math.abs(row.unit_price - items[i].unit_price) > 0.005)) {
@@ -185,15 +168,8 @@ export async function POST(request: NextRequest) {
       // Buat transaction_code unik
       const transaction_code = `WRG-${randomUUID().replaceAll('-', '').slice(0, 24)}`;
 
-      let finalAmount = total_amount - discount;
-      let qrisSuffix = 0;
-      let saleStatus = 'completed';
-
-      if (payment_method === 'QRIS' || payment_method === 'SPLIT') {
-        saleStatus = 'pending';
-        qrisSuffix = 0;
-        finalAmount = total_amount - discount;
-      }
+      const finalAmount = total_amount - discount;
+      const saleStatus = (payment_method === 'QRIS' || payment_method === 'SPLIT') ? 'pending' : 'completed';
 
       if (payment_method.toLowerCase() === 'debt') {
         if (!customer_id) {
@@ -274,39 +250,7 @@ export async function POST(request: NextRequest) {
       }
 
       for (const item of items) {
-        if (item.is_agent && item.digital_details) {
-          const { service_type, customer_phone, amount, admin_fee, agent_commission } = item.digital_details;
-
-          // 1. Generate unique AGT transaction code
-          const agtTxCode = `AGT-${randomUUID().replaceAll('-', '').slice(0, 24)}`;
-
-          // 2. Insert into agent.transactions
-          const txResult = await client.query(
-            `INSERT INTO agent.transactions 
-            (transaction_code, operator_id, service_type, customer_phone, amount, admin_fee, agent_commission, status, provider_ref_id) 
-            VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8) RETURNING id`,
-            [agtTxCode, cashier_id, service_type, customer_phone || null, amount, admin_fee, agent_commission, transaction_code]
-          );
-          const txId = txResult.rows[0].id;
-
-          // 3. Deduct float balance
-          const ledgerResult = await client.query(
-            'SELECT balance_after FROM agent.float_ledger ORDER BY id DESC LIMIT 1 FOR UPDATE'
-          );
-          let currentFloat = ledgerResult.rows.length > 0 ? parseFloat(ledgerResult.rows[0].balance_after) : 0;
-          
-          if (currentFloat < amount) {
-            throw new Error(`Saldo float agen tidak mencukupi untuk transaksi ${item.name}`);
-          }
-          currentFloat -= amount;
-
-          await client.query(
-            `INSERT INTO agent.float_ledger (entry_type, amount, balance_after, reference_id, note)
-             VALUES ($1, $2, $3, $4, $5)`,
-            ['deposit_out', amount, currentFloat, txId, `Pemotongan modal untuk ${item.name} via ${transaction_code}`]
-          );
-
-        } else if (item.product_id) {
+        if (item.product_id) {
           // Ambil detail produk (cost_price, sell_price, dan status konsinyasi)
           const prodResult = await client.query(
             'SELECT name, cost_price, sell_price, is_consignment, consignment_supplier_name, consignment_cost_share FROM warung.products WHERE id = $1 AND is_active = true',
