@@ -4,7 +4,6 @@ type HotkeysConfig = {
   onScan?:   (barcode: string) => void;
   onF1:      () => void;
   onF2?:     () => void;
-  onF3?:     () => void;
   onF4?:     () => void;
   onF6?:     () => void;
   onF7?:     () => void;
@@ -72,12 +71,6 @@ export function useGlobalHotkeys(config: HotkeysConfig) {
           if (config.onF2) {
             e.preventDefault();
             config.onF2();
-          }
-          return;
-        case 'F3':
-          if (config.onF3) {
-            e.preventDefault();
-            config.onF3();
           }
           return;
         case 'F4':

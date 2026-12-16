@@ -17,7 +17,7 @@ const SHORTCUT_COLUMNS = [
       icon: <Monitor className="w-4 h-4 text-on-surface-variant" aria-hidden="true" />,
       items: [
         { key: 'F1', desc: 'Pindah ke mode Kasir' },
-        { key: 'F3', desc: 'Pindah ke mode Admin (Khusus Pemilik) / Diskon (Kasir)' },
+        { key: 'F2', desc: 'Pindah ke mode Admin (Khusus Pemilik) / Diskon (Kasir)' },
       ],
     },
     {

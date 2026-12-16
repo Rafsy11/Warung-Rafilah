@@ -302,9 +302,9 @@ export default function PosDashboard() {
 
   // ── Mode switch ──────────────────────────────────────────────────────────────
   const handleF1 = useCallback(() => { handleModeChange('warung'); }, [handleModeChange]);
-  const handleF3 = useCallback(() => { 
-    if (userRole === 'owner') { 
-      handleModeChange('admin'); 
+  const handleF2 = useCallback(() => {
+    if (userRole === 'owner') {
+      handleModeChange('admin');
     } else if (mode === 'warung') {
       const discountInput = document.getElementById('input-discount') as HTMLInputElement | null;
       if (discountInput) {
@@ -655,7 +655,7 @@ export default function PosDashboard() {
 
   useGlobalHotkeys({
     onF1:     handleF1,
-    onF3:     handleF3,
+    onF2:     handleF2,
     onF4:     () => setShowKasDetail(prev => (cashStatus ? !prev : false)),
     onAltC:   () => setIsCalculatorOpen(prev => !prev),
     onF6:     () => { if (userRole === 'owner') setIsAiOpen(prev => !prev); },

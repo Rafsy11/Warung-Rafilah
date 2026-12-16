@@ -386,7 +386,7 @@ export default function AppShell({
                 }`}
               >
                 <kbd className="px-1.5 py-0.5 text-[11px] font-mono rounded bg-surface-dim text-on-surface-variant border border-outline-variant/60">
-                  F3
+                  F2
                 </kbd>
                 Admin
               </button>
