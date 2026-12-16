@@ -216,22 +216,17 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
     <section
       id="store-settings-tab"
       aria-labelledby="store-settings-heading"
-      className="flex-1 bg-surface-container-low rounded-2xl border border-outline-variant p-4 sm:p-6 overflow-y-auto h-full w-full"
+      className="flex-1 bg-surface-container-low rounded-xl border border-outline-variant p-4 sm:p-6 overflow-y-auto h-full w-full"
     >
       <div className="max-w-2xl mx-auto flex flex-col gap-5">
         <header className="flex items-start justify-between gap-3 border-b border-outline-variant pb-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-primary-container text-on-primary-container border border-signal-teal/30 flex items-center justify-center shrink-0">
-              <Store size={20} aria-hidden="true" />
-            </div>
-            <div>
-              <h2 id="store-settings-heading" className="font-heading text-lg font-bold text-on-surface">
-                Pengaturan Toko &amp; Operasional
-              </h2>
-              <p className="text-xs text-on-surface-variant mt-0.5">
-                Identitas usaha, mode printer struk, gambar QRIS statis, dan modul opsional.
-              </p>
-            </div>
+          <div>
+            <h2 id="store-settings-heading" className="font-heading text-base sm:text-lg font-semibold text-on-surface">
+              Pengaturan Toko &amp; Operasional
+            </h2>
+            <p className="text-xs text-on-surface-variant mt-0.5">
+              Identitas usaha, mode printer struk, gambar QRIS statis, dan modul opsional.
+            </p>
           </div>
           {loading && <Loader2 size={16} className="animate-spin text-on-surface-variant shrink-0 mt-1" />}
         </header>
@@ -253,9 +248,9 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
         <form onSubmit={handleSubmit} className="flex flex-col gap-6" noValidate>
           {/* Identity Fieldset */}
           <fieldset className="bg-surface-container-lowest border border-outline-variant rounded-xl p-4 sm:p-5 flex flex-col gap-4">
-            <legend className="px-2 text-xs font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
-              <Store size={14} className="text-primary" aria-hidden="true" />
-              Identitas Usaha
+            <legend className="px-2 text-xs font-semibold text-on-surface flex items-center gap-1.5">
+              <Store size={14} className="text-on-surface-variant" aria-hidden="true" />
+              Identitas usaha
             </legend>
 
             <div className="flex flex-col gap-1.5">
@@ -340,9 +335,9 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
 
           {/* QRIS Fieldset */}
           <fieldset className="bg-surface-container-lowest border border-outline-variant rounded-xl p-4 sm:p-5 flex flex-col gap-4">
-            <legend className="px-2 text-xs font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
-              <QrCode size={14} className="text-primary" aria-hidden="true" />
-              Pembayaran QRIS Merchant
+            <legend className="px-2 text-xs font-semibold text-on-surface flex items-center gap-1.5">
+              <QrCode size={14} className="text-on-surface-variant" aria-hidden="true" />
+              Pembayaran QRIS merchant
             </legend>
 
             <div className="flex flex-col gap-1.5">
@@ -421,9 +416,9 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
 
           {/* Printer & Receipt Fieldset */}
           <fieldset className="bg-surface-container-lowest border border-outline-variant rounded-xl p-4 sm:p-5 flex flex-col gap-4">
-            <legend className="px-2 text-xs font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
-              <Printer size={14} className="text-primary" aria-hidden="true" />
-              Printer &amp; Struk Belanja
+            <legend className="px-2 text-xs font-semibold text-on-surface flex items-center gap-1.5">
+              <Printer size={14} className="text-on-surface-variant" aria-hidden="true" />
+              Printer &amp; struk belanja
             </legend>
 
             <div className="flex flex-col gap-2" role="radiogroup" aria-label="Pilih mode printer struk">
@@ -434,7 +429,7 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
                   htmlFor={`print-mode-${opt.value}`}
                   className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
                     printMode === opt.value
-                      ? 'bg-primary-container/50 border-signal-teal text-on-surface'
+                      ? 'bg-surface-container-high border-outline text-on-surface'
                       : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:border-outline'
                   }`}
                 >
@@ -499,17 +494,17 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
                 onClick={handleTestPrint}
                 className="min-h-[40px] px-4 py-2 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-xs font-semibold text-on-surface inline-flex items-center gap-2 cursor-pointer transition-colors"
               >
-                <Printer size={14} className="text-primary" aria-hidden="true" />
-                <span>Test Cetak Struk</span>
+                <Printer size={14} className="text-on-surface-variant" aria-hidden="true" />
+                <span>Uji Cetak Struk</span>
               </button>
             </div>
           </fieldset>
 
           {/* Optional Modules Fieldset */}
           <fieldset className="bg-surface-container-lowest border border-outline-variant rounded-xl p-4 sm:p-5 flex flex-col gap-3">
-            <legend className="px-2 text-xs font-bold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
-              <SlidersHorizontal size={14} className="text-primary" aria-hidden="true" />
-              Modul Tambahan (Opsional)
+            <legend className="px-2 text-xs font-semibold text-on-surface flex items-center gap-1.5">
+              <SlidersHorizontal size={14} className="text-on-surface-variant" aria-hidden="true" />
+              Modul tambahan (opsional)
             </legend>
 
             <div className="flex items-start gap-3">
@@ -537,7 +532,7 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
             <button
               type="submit"
               disabled={saving}
-              className="min-h-[44px] px-6 py-2.5 rounded-xl bg-primary hover:bg-primary-hover text-on-primary font-bold text-sm transition-colors cursor-pointer flex items-center gap-2 disabled:opacity-50"
+              className="min-h-[44px] px-6 py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-on-primary font-semibold text-sm transition-colors cursor-pointer flex items-center gap-2 disabled:opacity-50"
             >
               {saving ? (
                 <>

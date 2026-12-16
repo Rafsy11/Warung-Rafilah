@@ -101,7 +101,6 @@ export default function CartTable({
   onBulkRemove,
   onChangeQty,
   onAddDigitalItem,
-  onOpenCatalog,
 }: {
   items: CartItem[];
   ppobEnabled?: boolean;
@@ -294,11 +293,11 @@ export default function CartTable({
   };
 
   return (
-    <section id="cart-table-section" aria-label="Tabel Keranjang Belanja" className="flex-1 flex flex-col bg-surface-container border border-outline-variant/50 rounded-2xl overflow-hidden shadow-md transition-all duration-200">
-      <div id="cart-table-footer" className={`p-2.5 sm:p-3 bg-surface-container-low border-t border-outline-variant/50 flex flex-col gap-2 shrink-0 transition-all ${items.length > 0 ? 'pb-16 md:pb-3' : ''}`}>
+    <section id="cart-table-section" aria-label="Tabel Keranjang Belanja" className="flex-1 flex flex-col bg-surface-container border border-outline-variant rounded-xl overflow-hidden">
+      <div id="cart-table-footer" className="p-2.5 sm:p-3 bg-surface-container-low border-b border-outline-variant flex flex-col gap-2 shrink-0">
         <div id="barcode-input-container" className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 relative">
           <form id="barcode-scan-form" onSubmit={(e) => e.preventDefault()} className="flex-1 relative w-full">
-            <ScanBarcode size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-on-surface-variant/60" />
+            <ScanBarcode size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant" aria-hidden="true" />
             <input
               id="input-barcode-scan"
               ref={inputRef}
@@ -307,7 +306,7 @@ export default function CartTable({
               onChange={e => setInputValue(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder="Scan barcode atau ketik nama barang..."
-              className="w-full bg-surface-container border border-outline-variant/60 rounded-xl pl-10 pr-10 py-2.5 text-on-surface font-label-md text-label-md focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/40 font-mono font-semibold"
+              className="w-full bg-surface-container border border-outline-variant rounded-lg pl-9 pr-9 py-2 text-on-surface text-sm focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/70 font-mono font-medium"
               aria-label="Scan atau Cari Barcode Produk"
             />
             {inputValue && (
@@ -331,12 +330,12 @@ export default function CartTable({
 
             {/* Fast Autocomplete Dropdown */}
             {searchResults.length > 0 ? (
-              <div id="barcode-search-results-dropdown" role="listbox" className="absolute left-0 top-full mt-2 w-full bg-surface-container-lowest border border-outline-variant rounded-xl overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-150">
-                <div className="px-3 py-1.5 bg-surface-container-low text-xs font-semibold text-on-surface-variant flex justify-between items-center border-b border-outline-variant/40">
-                  <span>Hasil Pencarian ({searchResults.length})</span>
+              <div id="barcode-search-results-dropdown" role="listbox" className="absolute left-0 top-full mt-1.5 w-full bg-surface-container-lowest border border-outline-variant rounded-lg overflow-hidden z-50">
+                <div className="px-3 py-1.5 bg-surface-container-low text-xs font-medium text-on-surface-variant flex justify-between items-center border-b border-outline-variant">
+                  <span>Hasil pencarian ({searchResults.length})</span>
                   <span className="text-[11px] text-on-surface-variant">Gunakan ↑↓ &amp; Enter</span>
                 </div>
-                <div className="max-h-48 overflow-y-auto divide-y divide-outline-variant/20">
+                <div className="max-h-48 overflow-y-auto divide-y divide-outline-variant/40">
                   {searchResults.map((p, index) => {
                     const isSelected = index === selectedIndex;
                     const stockInfo = resolveProductStock(p);
@@ -353,20 +352,20 @@ export default function CartTable({
                         onClick={() => handleSelectProduct(p.barcode)}
                         className={`px-3 py-2 cursor-pointer transition-colors flex justify-between items-center ${
                           isSelected
-                            ? 'bg-primary text-white'
+                            ? 'bg-primary text-on-primary'
                             : 'hover:bg-surface-container-high text-on-surface'
-                        } ${unavailable && !isSelected ? 'opacity-60' : ''}`}
+                        } ${unavailable && !isSelected ? 'opacity-65' : ''}`}
                       >
                         <div className="flex flex-col min-w-0">
                           <span className="font-semibold text-xs truncate">{p.name}</span>
-                          <span className={`font-mono text-[10px] ${
+                          <span className={`font-mono text-[11px] ${
                             isSelected
-                              ? 'text-white/85'
+                              ? 'text-on-primary/90'
                               : unavailable
-                              ? 'text-error font-semibold'
+                              ? 'text-error font-medium'
                               : 'text-on-surface-variant'
                           }`}>
-                            {p.barcode} •{' '}
+                            {p.barcode} ·{' '}
                             {stockInfo.maxStock <= 0
                               ? 'Stok habis'
                               : remaining <= 0
@@ -374,7 +373,7 @@ export default function CartTable({
                               : `Sisa: ${remaining}${stockInfo.autoConvertStock > 0 ? ` (+${stockInfo.autoConvertStock} pecah)` : ''}`}
                           </span>
                         </div>
-                        <span className={`font-mono font-bold text-xs shrink-0 ${isSelected ? 'text-white' : 'text-primary'}`}>
+                        <span className={`font-mono font-semibold text-xs shrink-0 tabular-nums ${isSelected ? 'text-on-primary' : 'text-on-surface'}`}>
                           Rp {Number(p.sell_price).toLocaleString('id-ID')}
                         </span>
                       </div>
@@ -383,36 +382,36 @@ export default function CartTable({
                 </div>
               </div>
             ) : inputValue.trim().length >= 2 ? (
-              <div id="barcode-no-results-dropdown" className="absolute left-0 top-full mt-2 w-full bg-surface-container-lowest border border-outline-variant rounded-xl p-2 z-50 animate-in fade-in duration-150">
+              <div id="barcode-no-results-dropdown" className="absolute left-0 top-full mt-1.5 w-full bg-surface-container-lowest border border-outline-variant rounded-lg p-1.5 z-50">
                 <button
                   type="button"
                   onClick={() => {
                     setCustomName(inputValue.trim());
                     setShowCustomModal(true);
                   }}
-                  className="w-full text-left p-2.5 bg-primary/10 hover:bg-primary hover:text-white rounded-lg transition-colors flex items-center justify-between cursor-pointer"
+                  className="w-full text-left px-3 py-2 bg-surface-container-low hover:bg-surface-container-high text-on-surface rounded-md transition-colors flex items-center justify-between cursor-pointer"
                 >
                   <div className="flex flex-col">
-                    <span className="font-bold text-xs">Produk &quot;{inputValue.trim()}&quot; Tidak Ditemukan</span>
-                    <span className="text-[10px] opacity-80">Klik untuk tambah sebagai Item Manual</span>
+                    <span className="font-semibold text-xs">Produk &quot;{inputValue.trim()}&quot; tidak ditemukan</span>
+                    <span className="text-[11px] text-on-surface-variant">Klik untuk tambah sebagai item manual</span>
                   </div>
-                  <Plus size={16} />
+                  <Plus size={15} className="text-on-surface-variant" aria-hidden="true" />
                 </button>
               </div>
             ) : null}
           </form>
 
           {onAddDigitalItem && (
-            <div className="flex gap-2 w-full sm:w-auto shrink-0 flex-wrap">
+            <div className="flex gap-1.5 w-full sm:w-auto shrink-0 flex-wrap">
               <button
                 id="btn-open-camera-scanner"
                 type="button"
                 onClick={() => setShowCameraScanner(true)}
-                className="flex-1 sm:flex-initial bg-primary text-on-primary hover:bg-primary-hover rounded-xl px-3 py-2 flex md:hidden items-center justify-center gap-1.5 font-bold text-xs shrink-0 cursor-pointer active:scale-95 border border-primary/30"
+                className="flex-1 sm:flex-initial bg-surface-container hover:bg-surface-container-high text-on-surface border border-outline-variant rounded-lg px-3 py-2 flex md:hidden items-center justify-center gap-1.5 font-medium text-xs shrink-0 cursor-pointer transition-colors"
                 title="Buka Kamera HP untuk Scan Barcode"
                 aria-label="Scan Barcode Kamera HP"
               >
-                <Camera size={15} />
+                <Camera size={14} className="text-on-surface-variant" aria-hidden="true" />
                 <span>Scan Kamera</span>
               </button>
               <button
@@ -420,10 +419,10 @@ export default function CartTable({
                 type="button"
                 aria-pressed={showQuickPick}
                 onClick={toggleQuickPick}
-                className={`flex-1 sm:flex-initial rounded-xl px-3 py-2 flex items-center justify-center gap-1.5 font-semibold text-xs border cursor-pointer active:scale-95 transition-colors ${
+                className={`flex-1 sm:flex-initial rounded-lg px-3 py-2 flex items-center justify-center gap-1.5 font-medium text-xs border cursor-pointer transition-colors ${
                   showQuickPick
-                    ? 'bg-primary text-on-primary border-primary'
-                    : 'bg-surface-container hover:bg-surface-container-high text-on-surface border-outline-variant'
+                    ? 'bg-surface-container-highest text-on-surface border-outline font-semibold'
+                    : 'bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface border-outline-variant'
                 }`}
                 title="Tampilkan / sembunyikan grid produk cepat tanpa barcode"
               >
@@ -437,11 +436,11 @@ export default function CartTable({
                   setCustomName(inputValue.trim());
                   setShowCustomModal(true);
                 }}
-                className="flex-1 sm:flex-initial bg-primary-container hover:bg-primary hover:text-on-primary text-on-primary-container rounded-xl px-3 py-2 flex items-center justify-center gap-1.5 font-semibold text-xs border border-signal-teal/30 cursor-pointer active:scale-95 transition-colors"
+                className="flex-1 sm:flex-initial bg-surface-container hover:bg-surface-container-high text-on-surface rounded-lg px-3 py-2 flex items-center justify-center gap-1.5 font-medium text-xs border border-outline-variant cursor-pointer transition-colors"
                 title="Tambah barang tanpa barcode / item manual [Alt+N]"
                 aria-label="Tambah Item Manual"
               >
-                <Plus size={14} className="shrink-0" />
+                <Plus size={14} className="shrink-0 text-on-surface-variant" aria-hidden="true" />
                 <span>Item Manual</span>
               </button>
               {items.length > 0 && onHoldCart && (
@@ -449,11 +448,24 @@ export default function CartTable({
                   id="btn-hold-cart"
                   type="button"
                   onClick={onHoldCart}
-                  className="bg-surface-container hover:bg-surface-container-high text-on-surface border border-outline-variant rounded-xl px-2.5 py-2 flex items-center justify-center gap-1 font-semibold text-xs cursor-pointer transition-colors"
+                  className="bg-surface-container hover:bg-surface-container-high text-on-surface border border-outline-variant rounded-lg px-2.5 py-2 flex items-center justify-center gap-1.5 font-medium text-xs cursor-pointer transition-colors"
                   title="Tahan / parkir transaksi sementara"
                 >
-                  <PauseCircle size={14} className="text-warning shrink-0" aria-hidden="true" />
+                  <PauseCircle size={14} className="text-on-surface-variant shrink-0" aria-hidden="true" />
                   <span>Tahan</span>
+                </button>
+              )}
+              {selectedCartIds.length > 0 && onBulkRemove && (
+                <button
+                  id="btn-bulk-remove-cart"
+                  type="button"
+                  onClick={handleBulkRemoveClick}
+                  className="bg-error-container hover:bg-error text-on-error-container hover:text-on-error border border-error/30 rounded-lg px-2.5 py-2 flex items-center justify-center gap-1.5 font-semibold text-xs cursor-pointer transition-colors"
+                  title="Hapus item terpilih"
+                  aria-label="Hapus Item Terpilih"
+                >
+                  <Trash2 size={13} aria-hidden="true" />
+                  <span>Hapus ({selectedCartIds.length})</span>
                 </button>
               )}
               {heldCarts.length > 0 && (
@@ -461,7 +473,7 @@ export default function CartTable({
                   id="btn-open-held-carts"
                   type="button"
                   onClick={() => setShowHeldModal(true)}
-                  className="bg-warning-container hover:bg-warning/25 text-on-warning-container border border-warning/35 rounded-xl px-2.5 py-2 flex items-center justify-center gap-1.5 font-bold text-xs cursor-pointer transition-colors"
+                  className="bg-warning-container hover:bg-warning/20 text-on-warning-container border border-warning/35 rounded-lg px-2.5 py-2 flex items-center justify-center gap-1.5 font-semibold text-xs cursor-pointer transition-colors"
                   title="Lihat & pulihkan antrean transaksi yang ditahan"
                 >
                   <Clock size={13} className="shrink-0" aria-hidden="true" />
@@ -473,11 +485,11 @@ export default function CartTable({
                   id="btn-open-digital-modal"
                   type="button"
                   onClick={() => setShowDigitalModal(true)}
-                  className="flex-1 sm:flex-initial bg-secondary-container hover:bg-secondary hover:text-on-secondary text-on-secondary-container rounded-xl px-2.5 py-2 flex items-center justify-center gap-1 font-bold text-xs border border-secondary/25 cursor-pointer active:scale-95 transition-colors"
+                  className="flex-1 sm:flex-initial bg-surface-container hover:bg-surface-container-high text-on-surface rounded-lg px-2.5 py-2 flex items-center justify-center gap-1 font-medium text-xs border border-outline-variant cursor-pointer transition-colors"
                   aria-label="Buka Tambah Layanan Digital"
                 >
-                  <Zap size={14} className="shrink-0" />
-                  <span>+ Digital</span>
+                  <Zap size={14} className="shrink-0 text-on-surface-variant" aria-hidden="true" />
+                  <span>Digital</span>
                 </button>
               )}
             </div>
@@ -489,7 +501,7 @@ export default function CartTable({
       {showQuickPick && <QuickPickPanel onSelectProduct={onScan} cartItems={items} />}
 
       {/* Cart Header (Desktop/Tablet >= 640px) */}
-      <header id="cart-table-header" className="hidden sm:grid grid-cols-12 gap-2 p-3 px-5 border-b border-outline-variant/40 bg-surface-container-low text-xs text-on-surface-variant items-center">
+      <header id="cart-table-header" className="hidden sm:grid grid-cols-12 gap-2 py-2.5 px-4 border-b border-outline-variant bg-surface-container-low text-xs text-on-surface-variant items-center">
         <div className="col-span-1 text-center flex items-center justify-center">
           {items.length > 0 && onBulkRemove && (
             <input
@@ -497,69 +509,31 @@ export default function CartTable({
               type="checkbox"
               checked={selectedCartIds.length === items.length}
               onChange={handleToggleSelectAll}
-              className="w-4.5 h-4.5 accent-primary rounded-md cursor-pointer transition-all hover:scale-105"
+              className="w-4 h-4 accent-primary rounded cursor-pointer"
               aria-label="Pilih Semua Baris Keranjang"
             />
           )}
         </div>
-        <div className="col-span-2 min-w-0 font-semibold">Barcode</div>
-        <div className="col-span-3 min-w-0 font-semibold">Nama Item</div>
-        <div className="col-span-2 text-center min-w-0 font-semibold">Qty</div>
-        <div className="col-span-2 text-right min-w-0 font-mono font-semibold">Harga</div>
-        <div className="col-span-2 text-right min-w-0 flex justify-between items-center pr-2 font-mono font-semibold">
-          <span>Subtotal</span>
-          {selectedCartIds.length > 0 && onBulkRemove && (
-            <button
-              id="btn-bulk-remove-cart"
-              type="button"
-              onClick={handleBulkRemoveClick}
-              className="bg-error-container hover:bg-error text-on-error-container hover:text-on-error p-1.5 rounded-lg transition-colors cursor-pointer active:scale-95 shadow-sm"
-              title="Hapus Terpilih"
-              aria-label="Hapus Item Terpilih"
-            >
-              <Trash2 size={13} />
-            </button>
-          )}
-        </div>
+        <div className="col-span-2 min-w-0 font-medium">Barcode</div>
+        <div className="col-span-3 min-w-0 font-medium">Nama item</div>
+        <div className="col-span-2 text-center min-w-0 font-medium">Qty</div>
+        <div className="col-span-2 text-right min-w-0 font-mono font-medium">Harga</div>
+        <div className="col-span-2 text-right min-w-0 pr-9 font-mono font-medium">Subtotal</div>
       </header>
 
       {/* Cart Item Scroll List */}
-      <div id="cart-item-list" role="region" aria-label="Daftar Barang Kasir" className="flex-1 overflow-y-auto bg-surface-dim/40 divide-y divide-outline-variant/30">
+      <div id="cart-item-list" role="region" aria-label="Daftar Barang Kasir" className={`flex-1 overflow-y-auto bg-surface-dim/40 divide-y divide-outline-variant/40 ${items.length > 0 ? 'pb-20 md:pb-0' : ''}`}>
         {items.length === 0 ? (
-          <div id="cart-empty-state" className="flex flex-col items-center justify-center h-full text-on-surface-variant gap-4 p-6 select-none animate-in fade-in duration-300">
-            <div className="w-14 h-14 rounded-2xl bg-surface-container-low border border-outline-variant flex items-center justify-center text-primary">
-              <ScanBarcode size={28} className="stroke-[1.5]" />
-            </div>
-            <div className="text-center max-w-sm">
-              <p className="text-base sm:text-lg font-heading font-bold text-on-surface">Siap Melayani Pelanggan</p>
-              <p className="text-xs sm:text-sm text-on-surface-variant mt-1.5 leading-relaxed">
-                Scan barcode barang, ketik nama produk (<kbd className="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant font-mono text-[11px] text-on-surface">F7</kbd>), atau tambah item manual (<kbd className="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant font-mono text-[11px] text-on-surface">Alt+N</kbd>).
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-              {onAddDigitalItem && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCustomName(inputValue.trim());
-                    setShowCustomModal(true);
-                  }}
-                  className="px-3.5 py-2 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-xs font-semibold text-on-surface transition-colors cursor-pointer flex items-center gap-1.5"
-                >
-                  <Plus size={14} className="text-primary" />
-                  <span>Tambah Item Manual</span>
-                </button>
-              )}
-              {onOpenCatalog && (
-                <button
-                  type="button"
-                  onClick={onOpenCatalog}
-                  className="px-3.5 py-2 rounded-lg bg-primary-container hover:bg-primary text-on-primary-container hover:text-on-primary border border-signal-teal/30 text-xs font-semibold transition-colors cursor-pointer"
-                >
-                  Kelola Katalog Produk
-                </button>
-              )}
-            </div>
+          <div id="cart-empty-state" className="flex flex-col items-center justify-center h-full text-on-surface-variant gap-2.5 p-6 select-none">
+            <ScanBarcode size={20} className="text-on-surface-variant stroke-[1.5]" aria-hidden="true" />
+            <p className="text-sm font-medium text-on-surface-variant text-center">
+              Scan barcode atau ketik nama barang untuk mulai
+            </p>
+            <p className="hidden sm:flex items-center gap-2 text-xs text-on-surface-variant">
+              <span>Cari <kbd className="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant font-mono text-[11px] text-on-surface">F7</kbd></span>
+              <span aria-hidden="true">·</span>
+              <span>Item manual <kbd className="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant font-mono text-[11px] text-on-surface">Alt+N</kbd></span>
+            </p>
           </div>
         ) : (
           items.map((item, idx) => {
@@ -583,28 +557,28 @@ export default function CartTable({
             return (
               <React.Fragment key={item.id}>
                 {/* Mobile Touch Card View (<640px) */}
-                <article className={`sm:hidden flex flex-col p-3 px-4 gap-2 border-b border-outline-variant/30 transition-colors ${
-                  isSelected ? 'bg-primary/15 ring-1 ring-inset ring-primary/40' : 'bg-surface-container-low/40'
+                <article className={`sm:hidden flex flex-col p-3 px-4 gap-2 border-b border-outline-variant/40 transition-colors ${
+                  isSelected ? 'bg-surface-container-high' : 'bg-surface-container-low/40'
                 }`}>
                   <div className="flex justify-between items-start">
                     <div className="flex flex-col min-w-0 pr-2">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="font-bold text-sm text-on-surface leading-snug">{item.name}</span>
+                        <span className="font-semibold text-sm text-on-surface leading-snug">{item.name}</span>
                         {item.isAgent && (
-                          <span className="px-1.5 py-0.5 rounded text-xs font-bold bg-secondary/15 text-secondary border border-secondary/25 shrink-0">AGEN</span>
+                          <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-surface-container-high text-on-surface-variant border border-outline-variant shrink-0">Agen</span>
                         )}
                         {item.appliedTierName && (
-                          <span className="inline-flex items-center gap-1 text-xs text-success font-semibold">
+                          <span className="inline-flex items-center gap-1 text-xs text-success font-medium">
                             <Tag size={11} aria-hidden="true" />
                             <span>{item.appliedTierName}</span>
                           </span>
                         )}
                       </div>
                       <div className="flex items-center gap-2 flex-wrap mt-0.5">
-                        <span className="font-mono text-xs text-on-surface-variant/70">{item.barcode}</span>
+                        <span className="font-mono text-xs text-on-surface-variant">{item.barcode}</span>
                         {stockHintText && (
                           <span
-                            className={`font-mono text-[11px] font-semibold ${
+                            className={`font-mono text-[11px] font-medium ${
                               isOutOfStock
                                 ? 'text-error'
                                 : isAtMax
@@ -612,7 +586,7 @@ export default function CartTable({
                                 : 'text-on-surface-variant'
                             }`}
                           >
-                            • {stockHintText}
+                            · {stockHintText}
                           </span>
                         )}
                       </div>
@@ -620,27 +594,27 @@ export default function CartTable({
                     <button
                       type="button"
                       onClick={() => onRemove(item.id)}
-                      className="p-1.5 text-error/80 hover:text-error hover:bg-error-container/20 rounded-lg shrink-0 transition-colors cursor-pointer"
+                      className="p-1.5 text-on-surface-variant hover:text-error hover:bg-error-container/30 rounded-lg shrink-0 transition-colors cursor-pointer"
                       title="Hapus item"
                       aria-label={`Hapus ${item.name}`}
                     >
-                      <Trash2 size={16} />
+                      <Trash2 size={15} />
                     </button>
                   </div>
-                  <div className="flex justify-between items-center mt-1 pt-1 border-t border-outline-variant/20">
-                    <span className="font-mono text-xs text-on-surface-variant font-semibold">
+                  <div className="flex justify-between items-center mt-1 pt-1.5 border-t border-outline-variant/30">
+                    <span className="font-mono text-xs text-on-surface-variant font-medium tabular-nums">
                       Rp {item.price.toLocaleString('id-ID')}
                     </span>
                     <div className="flex items-center gap-3">
                       {onChangeQty && !item.isAgent ? (
-                        <div className="flex items-center bg-surface-container border border-outline-variant rounded-xl p-0.5">
+                        <div className="flex items-center bg-surface-container border border-outline-variant rounded-lg p-0.5">
                           <button
                             type="button"
                             aria-disabled={isAtMin}
                             onClick={() => {
                               if (!isAtMin) onChangeQty(item.id, item.qty - 1);
                             }}
-                            className={`min-w-11 min-h-11 rounded-lg flex items-center justify-center text-on-surface transition-colors ${
+                            className={`min-w-11 min-h-11 rounded-md flex items-center justify-center text-on-surface transition-colors ${
                               isAtMin
                                 ? 'opacity-40 cursor-not-allowed'
                                 : 'hover:bg-surface-container-high cursor-pointer'
@@ -649,7 +623,7 @@ export default function CartTable({
                           >
                             <Minus size={15} />
                           </button>
-                          <span className="min-w-8 text-center font-mono font-bold text-sm text-on-surface">{item.qty}</span>
+                          <span className="min-w-8 text-center font-mono font-semibold text-sm text-on-surface tabular-nums">{item.qty}</span>
                           <button
                             type="button"
                             aria-disabled={isAtMax}
@@ -661,7 +635,7 @@ export default function CartTable({
                                 : 'Tambah Qty'
                             }
                             onClick={() => onChangeQty(item.id, item.qty + 1)}
-                            className={`min-w-11 min-h-11 rounded-lg flex items-center justify-center text-on-surface transition-colors ${
+                            className={`min-w-11 min-h-11 rounded-md flex items-center justify-center text-on-surface transition-colors ${
                               isAtMax
                                 ? 'opacity-40 cursor-not-allowed'
                                 : 'hover:bg-surface-container-high cursor-pointer'
@@ -672,9 +646,9 @@ export default function CartTable({
                           </button>
                         </div>
                       ) : (
-                        <span className="font-mono font-bold text-on-surface bg-surface-container-high px-2 py-0.5 rounded-md text-xs">{item.qty}</span>
+                        <span className="font-mono font-semibold text-on-surface bg-surface-container-high px-2 py-0.5 rounded-md text-xs tabular-nums">{item.qty}</span>
                       )}
-                      <span className="font-mono font-extrabold text-sm text-primary min-w-[70px] text-right">
+                      <span className="font-mono font-bold text-sm text-on-surface min-w-[74px] text-right tabular-nums">
                         Rp {item.subtotal.toLocaleString('id-ID')}
                       </span>
                     </div>
@@ -684,12 +658,12 @@ export default function CartTable({
                 {/* Desktop Grid Row View (>=640px) */}
                 <article
                   id={`cart-item-${item.id}`}
-                  className={`hidden sm:grid grid-cols-12 gap-2 p-3 px-5 items-center transition-colors font-body-md text-body-md ${
+                  className={`hidden sm:grid grid-cols-12 gap-2 py-2.5 px-4 items-center transition-colors text-sm ${
                     isSelected
-                      ? 'bg-primary/15 ring-1 ring-inset ring-primary/40'
+                      ? 'bg-surface-container-high'
                       : idx % 2 === 0
-                      ? 'bg-surface-container-low/40 hover:bg-surface-container-high/40'
-                      : 'bg-surface-container/20 hover:bg-surface-container-high/40'
+                      ? 'bg-surface-container-low/40 hover:bg-surface-container-high/50'
+                      : 'bg-surface-container/20 hover:bg-surface-container-high/50'
                   }`}
                 >
                   <div className="col-span-1 text-center flex items-center justify-center">
@@ -699,22 +673,22 @@ export default function CartTable({
                         type="checkbox"
                         checked={isSelected}
                         onChange={() => handleToggleSelect(item.id)}
-                        className="w-4 h-4 accent-primary rounded cursor-pointer transition-all"
+                        className="w-4 h-4 accent-primary rounded cursor-pointer"
                         aria-label={`Pilih item ${item.name}`}
                       />
                     )}
                   </div>
-                  <div className="col-span-2 min-w-0 font-mono text-xs text-on-surface-variant/70 truncate flex items-center gap-1.5">
+                  <div className="col-span-2 min-w-0 font-mono text-xs text-on-surface-variant truncate flex items-center gap-1.5">
                     <span className="truncate">{item.barcode}</span>
                     {item.isAgent && (
-                      <span className="px-1.5 py-0.5 rounded text-xs font-bold bg-secondary/15 text-secondary border border-secondary/25 shrink-0">AGEN</span>
+                      <span className="px-1.5 py-0.5 rounded text-[11px] font-medium bg-surface-container-high text-on-surface-variant border border-outline-variant shrink-0">Agen</span>
                     )}
                   </div>
-                  <div className="col-span-3 min-w-0 font-medium text-on-surface flex flex-col">
-                    <span className="truncate font-semibold">{item.name}</span>
+                  <div className="col-span-3 min-w-0 text-on-surface flex flex-col">
+                    <span className="truncate font-semibold text-xs sm:text-sm">{item.name}</span>
                     <div className="flex items-center gap-2 flex-wrap">
                       {item.appliedTierName && (
-                        <span className="inline-flex items-center gap-1 text-xs text-success font-semibold">
+                        <span className="inline-flex items-center gap-1 text-xs text-success font-medium">
                           <Tag size={11} aria-hidden="true" />
                           <span>{item.appliedTierName}</span>
                         </span>
@@ -724,9 +698,9 @@ export default function CartTable({
                           id={stockHintId}
                           className={`font-mono text-[11px] ${
                             isOutOfStock
-                              ? 'text-error font-bold'
+                              ? 'text-error font-semibold'
                               : isAtMax
-                              ? 'text-warning font-semibold'
+                              ? 'text-warning font-medium'
                               : 'text-on-surface-variant'
                           }`}
                         >
@@ -737,7 +711,7 @@ export default function CartTable({
                   </div>
                   <div className="col-span-2 flex items-center justify-center gap-1">
                     {onChangeQty && !item.isAgent ? (
-                      <div className="fahinex-input-group flex items-center bg-surface-container-low border border-outline-variant/60 rounded-lg p-0.5">
+                      <div className="fahinex-input-group flex items-center bg-surface-container-low border border-outline-variant rounded-lg p-0.5">
                         <button
                           id={`btn-decrease-qty-${item.id}`}
                           type="button"
@@ -786,23 +760,23 @@ export default function CartTable({
                         </button>
                       </div>
                     ) : (
-                      <span className="font-mono font-bold text-on-surface bg-surface-container-high px-2 py-0.5 rounded-md text-xs">{item.qty}</span>
+                      <span className="font-mono font-semibold text-on-surface bg-surface-container-high px-2 py-0.5 rounded-md text-xs tabular-nums">{item.qty}</span>
                     )}
                   </div>
-                  <div className="col-span-2 text-right font-mono text-on-surface-variant text-xs font-semibold">
+                  <div className="col-span-2 text-right font-mono text-on-surface-variant text-xs font-medium tabular-nums">
                     Rp {item.price.toLocaleString('id-ID')}
                   </div>
-                  <div className="col-span-2 text-right font-mono font-bold text-primary flex items-center justify-between pr-2">
-                    <span className="w-full text-right">Rp {item.subtotal.toLocaleString('id-ID')}</span>
+                  <div className="col-span-2 text-right font-mono font-semibold text-xs sm:text-sm text-on-surface flex items-center justify-end gap-2 tabular-nums">
+                    <span className="truncate">Rp {item.subtotal.toLocaleString('id-ID')}</span>
                     <button
                       id={`btn-remove-item-${item.id}`}
                       type="button"
                       onClick={() => onRemove(item.id)}
-                      className="text-on-surface-variant/40 hover:text-error transition-colors p-1 rounded-lg hover:bg-error-container/30 cursor-pointer ml-2 shrink-0"
+                      className="w-7 h-7 flex items-center justify-center text-on-surface-variant hover:text-error transition-colors rounded-md hover:bg-error-container/30 cursor-pointer shrink-0"
                       title="Hapus barang"
                       aria-label={`Hapus item ${item.name}`}
                     >
-                      <Trash2 size={15} />
+                      <Trash2 size={14} />
                     </button>
                   </div>
                 </article>
@@ -832,7 +806,7 @@ export default function CartTable({
                   setShowDigitalModal(false);
                   setDigitalError('');
                 }}
-                className="flex-1 bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface text-xs rounded-xl py-2.5 transition-all cursor-pointer font-semibold"
+                className="flex-1 bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface text-xs rounded-lg py-2.5 transition-colors cursor-pointer font-semibold"
               >
                 Batal
               </button>
@@ -873,7 +847,7 @@ export default function CartTable({
                   setDigitalError('');
                   setShowDigitalModal(false);
                 }}
-                className="flex-1 bg-primary hover:bg-primary-hover text-on-primary text-xs rounded-xl py-2.5 transition-all font-bold cursor-pointer"
+                className="flex-1 bg-primary hover:bg-primary-hover text-on-primary text-xs rounded-lg py-2.5 transition-colors font-semibold cursor-pointer"
               >
                 Tambahkan
               </button>
@@ -940,7 +914,7 @@ export default function CartTable({
                 </div>
                 <div className="border-t border-outline-variant pt-2 flex justify-between text-sm">
                   <span className="text-on-surface-variant font-medium">Total Ditagih</span>
-                  <span className="text-primary font-bold font-mono text-base">
+                  <span className="text-on-surface font-bold font-mono text-base tabular-nums">
                     Rp {(parseInt(digitalAmountStr, 10) + selectedService.adminFee).toLocaleString('id-ID')}
                   </span>
                 </div>
@@ -981,14 +955,14 @@ export default function CartTable({
                 setShowCustomModal(false);
                 setCustomError('');
               }}
-              className="flex-1 bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface text-xs rounded-xl py-2.5 transition-all cursor-pointer font-semibold"
+              className="flex-1 bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface text-xs rounded-lg py-2.5 transition-colors cursor-pointer font-semibold"
             >
               Batal
             </button>
             <button
               type="submit"
               form="custom-item-form"
-              className="flex-1 bg-primary hover:bg-primary-hover text-on-primary text-xs rounded-xl py-2.5 transition-all font-bold cursor-pointer"
+              className="flex-1 bg-primary hover:bg-primary-hover text-on-primary text-xs rounded-lg py-2.5 transition-colors font-semibold cursor-pointer"
             >
               Tambah ke Keranjang
             </button>
@@ -1124,8 +1098,8 @@ export default function CartTable({
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-on-surface truncate">{entry.label}</div>
                   <div className="text-[11px] text-on-surface-variant mt-0.5 truncate">
-                    {entry.items.reduce((sum, i) => sum + i.qty, 0)} item •{' '}
-                    <span className="font-mono font-bold text-primary">
+                    {entry.items.reduce((sum, i) => sum + i.qty, 0)} item ·{' '}
+                    <span className="font-mono font-semibold text-on-surface tabular-nums">
                       Rp {entry.total.toLocaleString('id-ID')}
                     </span>
                   </div>

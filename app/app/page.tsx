@@ -406,7 +406,7 @@ export default function PosDashboard() {
       },
     ]);
     void refreshProductCache(true);
-    showToast(`✓ "${product.name}" disimpan & ditambahkan ke keranjang`, 'success');
+    showToast(`"${product.name}" disimpan & ditambahkan ke keranjang.`, 'success');
   }, [applyCart, showToast]);
 
   // ── Barcode scan in Admin Mode ───────────────────────────────────────────────
@@ -552,7 +552,7 @@ export default function PosDashboard() {
         return;
       }
 
-      showToast(`✓ Sukses! Kode: ${data.transaction_code}`, 'success');
+      showToast(`Transaksi tersimpan (${data.transaction_code}).`, 'success');
 
       // Build receipt data and print
       const receiptData = serverReceipt;
@@ -607,7 +607,7 @@ export default function PosDashboard() {
     fetch('/api/cash-drawer', { method: 'POST' })
       .then(res => {
         if (res.ok) {
-          showToast('✓ Laci kasir terbuka', 'success');
+          showToast('Laci kasir terbuka.', 'success');
         } else {
           showToast('Gagal membuka laci', 'error');
         }
@@ -784,7 +784,7 @@ export default function PosDashboard() {
               )}
               {rebalanceStatus.recommendations.length > 0 && (
                 <div className="bg-surface-container-highest rounded-xl p-3">
-                  <p className="text-xs font-bold text-on-surface-variant uppercase tracking-wider mb-1">Rekomendasi</p>
+                  <p className="text-xs font-semibold text-on-surface-variant mb-1">Rekomendasi</p>
                   {rebalanceStatus.recommendations.map((r, i) => <p key={i} className="text-xs text-on-surface leading-snug">• {r}</p>)}
                 </div>
               )}
@@ -850,21 +850,22 @@ export default function PosDashboard() {
 
           {/* Mobile Sticky Checkout Action Bar (<640px) */}
           {mode === 'warung' && cart.length > 0 && (
-            <div className="sm:hidden fixed bottom-16 left-0 right-0 z-30 p-3 px-4 bg-surface-container/95 backdrop-blur-md border-t border-outline-variant/60 shadow-2xl flex items-center justify-between gap-3 animate-in slide-in-from-bottom-2 duration-200">
+            <div className="sm:hidden fixed bottom-16 left-0 right-0 z-30 p-3 px-4 bg-surface-container-lowest border-t border-outline-variant flex items-center justify-between gap-3">
               <div className="flex flex-col min-w-0">
-                <span className="text-[11px] font-semibold text-on-surface-variant uppercase tracking-wider">
-                  {cart.reduce((s, i) => s + i.qty, 0)} Item di Keranjang
+                <span className="text-xs font-medium text-on-surface-variant">
+                  {cart.reduce((s, i) => s + i.qty, 0)} item di keranjang
                 </span>
-                <span className="font-mono font-extrabold text-base text-primary truncate">
+                <span className="font-mono font-bold text-base text-on-surface truncate tabular-nums">
                   Rp {grandTotal.toLocaleString('id-ID')}
                 </span>
               </div>
               <button
+                type="button"
                 onClick={() => setIsPaymentDrawerOpen(true)}
-                className="bg-primary hover:bg-primary/90 text-on-primary font-bold text-sm px-5 py-2.5 rounded-xl shadow-lg shadow-primary/25 active:scale-95 transition-all flex items-center gap-2 cursor-pointer shrink-0"
+                className="bg-primary hover:bg-primary-hover text-on-primary font-semibold text-sm px-5 py-2.5 rounded-lg transition-colors flex items-center gap-2 cursor-pointer shrink-0"
               >
-                <span>BAYAR SEKARANG</span>
-                <Banknote size={18} />
+                <span>Bayar Sekarang</span>
+                <Banknote size={17} aria-hidden="true" />
               </button>
             </div>
           )}
@@ -885,7 +886,7 @@ export default function PosDashboard() {
         <QrisPaymentModal
           sale={pendingQrisSale}
           onSuccess={() => {
-            showToast('✓ Sukses! Pembayaran QRIS diterima.', 'success');
+            showToast('Pembayaran QRIS diterima.', 'success');
             
             const isSplit = pendingQrisSale.split_qris_amount !== undefined && pendingQrisSale.split_qris_amount > 0;
             const receiptData: WarungReceiptData = {

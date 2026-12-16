@@ -2,11 +2,11 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  BarChart3, TrendingUp, Wallet, ShoppingCart, ArrowLeft,
+  Wallet, ArrowLeft,
   RefreshCw, ChevronDown, ChevronUp, AlertCircle,
   Smartphone, FileText, QrCode, ArrowDownCircle, ArrowRightLeft,
-  DollarSign, PackageSearch, Download, History, Award, Banknote,
-  AlertTriangle, PackageX, ShieldAlert, TrendingDown, Package,
+  PackageSearch, Download,
+  AlertTriangle, PackageX, ShieldAlert, Package,
   Sun, Moon, Printer
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -117,6 +117,25 @@ const SERVICE_ICON: Record<string, React.ElementType> = {
   transfer:        ArrowRightLeft,
 };
 
+function formatPaymentMethod(method: string): string {
+  const map: Record<string, string> = {
+    cash: 'Tunai',
+    qris: 'QRIS',
+    split: 'Gabungan',
+    bon: 'Bon',
+  };
+  return map[method.toLowerCase()] ?? method;
+}
+
+function formatShrinkageType(type: string): string {
+  const map: Record<string, string> = {
+    damaged: 'Rusak',
+    expired: 'Kedaluwarsa',
+    stolen: 'Hilang',
+  };
+  return map[type.toLowerCase()] ?? type;
+}
+
 function formatRp(val: string | number): string {
   return `Rp ${Number(val).toLocaleString('id-ID')}`;
 }
@@ -186,36 +205,20 @@ function PaymentMixBar({
 }
 
 function StatCard({
-  label, value, sub, icon: Icon, accent = 'secondary',
+  label, value, sub, tone = 'default',
 }: {
   label: string;
   value: string;
   sub?: string;
-  icon: React.ElementType;
-  accent?: 'primary' | 'secondary' | 'accentGreen' | 'tertiary';
+  tone?: 'default' | 'success';
 }) {
-  const colors: Record<string, string> = {
-    primary:     'bg-surface-container-lowest border-outline-variant text-on-surface',
-    secondary:   'bg-surface-container-lowest border-outline-variant text-on-surface',
-    accentGreen: 'bg-surface-container-lowest border-signal-teal/40 text-on-surface',
-    tertiary:    'bg-surface-container-lowest border-outline-variant text-on-surface',
-  };
-  const iconColors: Record<string, string> = {
-    primary:     'bg-primary-container text-on-primary-container',
-    secondary:   'bg-secondary-container text-on-secondary-container',
-    accentGreen: 'bg-success-container text-on-success-container',
-    tertiary:    'bg-tertiary-container text-on-tertiary-container',
-  };
   return (
-    <div className={`rounded-xl border p-4 flex gap-3 items-start print-surface ${colors[accent]}`}>
-      <div className={`p-2 rounded-lg shrink-0 ${iconColors[accent]}`}>
-        <Icon size={18} aria-hidden="true" />
+    <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-4 flex flex-col gap-1 print-surface">
+      <div className="text-xs font-medium text-on-surface-variant truncate">{label}</div>
+      <div className={`font-mono text-lg sm:text-xl font-bold leading-tight tabular-nums mt-0.5 ${tone === 'success' ? 'text-success' : 'text-on-surface'}`}>
+        {value}
       </div>
-      <div className="min-w-0 flex-1">
-        <div className="text-xs font-medium text-on-surface-variant truncate">{label}</div>
-        <div className="font-mono text-lg sm:text-xl text-on-surface font-bold leading-tight mt-1">{value}</div>
-        {sub && <div className="text-xs text-on-surface-variant mt-1">{sub}</div>}
-      </div>
+      {sub && <div className="text-xs text-on-surface-variant mt-0.5">{sub}</div>}
     </div>
   );
 }
@@ -246,7 +249,6 @@ export default function ReportsPage() {
   const [loadingPerformance, setLoadingPerformance] = useState(false);
   const [loadingClosings, setLoadingClosings]       = useState(false);
   const [loadingNetProfit, setLoadingNetProfit]     = useState(false);
-  const [loadingExpiring, setLoadingExpiring]       = useState(false);
   
   const [showTxs, setShowTxs]               = useState(false);
   const [userRole, setUserRole]             = useState('');
@@ -356,16 +358,13 @@ export default function ReportsPage() {
   }, []);
 
   const fetchExpiringProducts = useCallback(async () => {
-    setLoadingExpiring(true);
     try {
       const res = await fetch('/api/products/expiring-soon?days=7');
       if (res.ok) {
         const data = await res.json();
         setExpiringProducts(data.items ?? []);
       }
-    } catch { /* silent */ } finally {
-      setLoadingExpiring(false);
-    }
+    } catch { /* silent */ }
   }, []);
 
   const reload = useCallback((d: string) => {
@@ -466,14 +465,14 @@ export default function ReportsPage() {
   if (userRole && userRole !== 'owner') return null; // guarded by auth check redirect
 
   return (
-    <div className="bg-background text-on-background min-h-[100dvh] w-full flex flex-col font-body-md select-none">
+    <div className="bg-background text-on-background min-h-[100dvh] w-full flex flex-col text-sm select-none">
 
       {/* Header */}
       <header className="bg-surface-container flex flex-wrap items-center gap-2.5 sm:gap-4 px-3 sm:px-6 py-2.5 min-h-14 border-b border-outline-variant shrink-0 z-50 print-hidden">
         <button
           type="button"
           onClick={() => router.push('/')}
-          className="p-2 hover:bg-surface-container-highest rounded-lg text-on-surface-variant hover:text-primary transition-colors cursor-pointer"
+          className="p-2 hover:bg-surface-container-highest rounded-lg text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer"
           aria-label="Kembali ke Kasir"
         >
           <ArrowLeft size={18} />
@@ -481,8 +480,7 @@ export default function ReportsPage() {
         <div className="flex items-center gap-2.5 min-w-0">
           <FahinexLogo variant="mark" tone="auto" size="xs" />
           <div className="h-5 w-px bg-outline-variant" aria-hidden="true" />
-          <BarChart3 size={18} className="text-primary shrink-0" aria-hidden="true" />
-          <h1 className="font-heading text-base sm:text-lg font-bold text-on-surface truncate">Laporan Detail · {storeSettings.store_name}</h1>
+          <h1 className="font-heading text-base sm:text-lg font-semibold text-on-surface truncate">Laporan Detail · {storeSettings.store_name}</h1>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <input
@@ -491,7 +489,7 @@ export default function ReportsPage() {
             value={date}
             max={todayISO()}
             onChange={e => setDate(e.target.value)}
-            className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-1.5 text-on-surface font-mono text-xs font-medium focus:border-signal-teal outline-none transition-colors"
+            className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-1.5 text-on-surface font-mono text-xs font-medium focus:border-primary outline-none transition-colors"
           />
           <button
             type="button"
@@ -510,7 +508,7 @@ export default function ReportsPage() {
             aria-label={dark ? 'Gunakan mode terang' : 'Gunakan mode gelap'}
             title={dark ? 'Mode Terang' : 'Mode Gelap'}
           >
-            {dark ? <Sun size={16} className="text-warning" /> : <Moon size={16} className="text-secondary" />}
+            {dark ? <Sun size={16} /> : <Moon size={16} />}
           </button>
           <button
             type="button"
@@ -581,70 +579,56 @@ export default function ReportsPage() {
           <>
             {/* ── WARUNG SECTION ────────────────────────────────────────────── */}
             <section className="flex flex-col gap-3">
-              <div className="flex items-center gap-2">
-                <ShoppingCart size={16} className="text-primary" aria-hidden="true" />
-                <h2 className="font-heading text-sm font-bold text-on-surface">Penjualan Ritel</h2>
-              </div>
+              <h2 className="font-heading text-sm font-semibold text-on-surface">Penjualan Ritel</h2>
 
               {loadingWarung ? (
                 <SkeletonCardGrid count={6} label="Memuat ringkasan penjualan..." />
               ) : !warung || Number(warung.transaction_count) === 0 ? (
                 <div className="bg-surface-container-lowest rounded-xl border border-outline-variant p-6 flex items-center gap-3 text-on-surface-variant">
-                  <PackageSearch size={20} aria-hidden="true" />
+                  <PackageSearch size={18} aria-hidden="true" />
                   <span className="text-sm">Tidak ada transaksi penjualan pada tanggal ini.</span>
                 </div>
               ) : (
                 <div className="flex flex-col gap-3">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <StatCard
-                        label="Total Transaksi"
-                        value={String(warung.transaction_count)}
-                        icon={ShoppingCart}
-                        accent="secondary"
-                      />
-                      <StatCard
-                        label="Omzet Kotor (Gross)"
-                        value={formatRp(warung.gross_revenue)}
-                        icon={TrendingUp}
-                        accent="secondary"
-                      />
-                      <StatCard
-                        label="Laba Kotor (Margin)"
-                        value={formatRp(warung.gross_margin)}
-                        sub={
-                          Number(warung.gross_revenue) > 0
-                            ? `${((Number(warung.gross_margin) / Number(warung.gross_revenue)) * 100).toFixed(1)}% profitabilitas`
-                            : undefined
-                        }
-                        icon={DollarSign}
-                        accent="tertiary"
-                      />
-                    </div>
-                    <PaymentMixBar
-                      cash={Number(warung.cash_revenue || 0)}
-                      qris={Number(warung.qris_revenue || 0)}
-                      transfer={Number(warung.transfer_revenue || 0)}
+                    <StatCard
+                      label="Total transaksi"
+                      value={String(warung.transaction_count)}
                     />
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <StatCard
-                        label="Pendapatan Tunai (Cash)"
-                        value={formatRp(warung.cash_revenue || 0)}
-                        icon={Banknote}
-                        accent="primary"
-                      />
-                      <StatCard
-                        label="Pendapatan QRIS"
-                        value={formatRp(warung.qris_revenue || 0)}
-                        icon={QrCode}
-                        accent="accentGreen"
-                      />
-                      <StatCard
-                        label="Pendapatan Transfer"
-                        value={formatRp(warung.transfer_revenue || 0)}
-                        icon={ArrowRightLeft}
-                        accent="primary"
-                      />
-                    </div>
+                    <StatCard
+                      label="Omzet kotor"
+                      value={formatRp(warung.gross_revenue)}
+                    />
+                    <StatCard
+                      label="Laba kotor"
+                      value={formatRp(warung.gross_margin)}
+                      tone="success"
+                      sub={
+                        Number(warung.gross_revenue) > 0
+                          ? `${((Number(warung.gross_margin) / Number(warung.gross_revenue)) * 100).toFixed(1)}% margin`
+                          : undefined
+                      }
+                    />
+                  </div>
+                  <PaymentMixBar
+                    cash={Number(warung.cash_revenue || 0)}
+                    qris={Number(warung.qris_revenue || 0)}
+                    transfer={Number(warung.transfer_revenue || 0)}
+                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <StatCard
+                      label="Pendapatan tunai"
+                      value={formatRp(warung.cash_revenue || 0)}
+                    />
+                    <StatCard
+                      label="Pendapatan QRIS"
+                      value={formatRp(warung.qris_revenue || 0)}
+                    />
+                    <StatCard
+                      label="Pendapatan transfer"
+                      value={formatRp(warung.transfer_revenue || 0)}
+                    />
+                  </div>
                 </div>
               )}
 
@@ -668,31 +652,25 @@ export default function ReportsPage() {
                         <div className="p-4 text-on-surface-variant text-sm text-center">Tidak ada data.</div>
                       ) : (
                         <table className="w-full text-left border-collapse text-xs sm:text-sm">
-                          <thead className="bg-surface-container-low text-on-surface-variant text-xs font-semibold">
+                          <thead className="bg-surface-container-low text-on-surface-variant text-xs font-medium">
                             <tr>
-                              <th className="p-3 pl-4">Kode Transaksi</th>
+                              <th className="p-3 pl-4">Kode transaksi</th>
                               <th className="p-3 text-right">Total</th>
                               <th className="p-3 text-center">Metode</th>
                               <th className="p-3 text-right">Waktu</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-outline-variant/20 bg-surface-dim">
+                          <tbody className="divide-y divide-outline-variant/40 bg-surface-dim">
                             {transactions.map(tx => (
-                              <tr key={tx.id} className="hover:bg-surface-container-high/40 transition-colors">
+                              <tr key={tx.id} className="hover:bg-surface-container-high/50 transition-colors">
                                 <td className="p-3 pl-4 font-mono text-[11px] text-on-surface-variant">{tx.transaction_code}</td>
-                                <td className="p-3 text-right font-semibold">{formatRp(tx.total_amount)}</td>
+                                <td className="p-3 text-right font-mono font-semibold tabular-nums">{formatRp(tx.total_amount)}</td>
                                 <td className="p-3 text-center">
-                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                                    tx.payment_method === 'cash'
-                                      ? 'bg-secondary-container/60 text-on-secondary-container'
-                                      : tx.payment_method === 'split'
-                                      ? 'bg-tertiary-container/60 text-on-tertiary-container border border-tertiary/20'
-                                      : 'bg-primary-container/60 text-on-primary-container'
-                                  }`}>
-                                    {tx.payment_method}
+                                  <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface-container-high text-on-surface border border-outline-variant">
+                                    {formatPaymentMethod(tx.payment_method)}
                                   </span>
                                 </td>
-                                <td className="p-3 text-right text-on-surface-variant text-[11px] font-mono">
+                                <td className="p-3 text-right text-on-surface-variant text-[11px] font-mono tabular-nums">
                                   {new Date(tx.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
                                 </td>
                               </tr>
@@ -710,15 +688,14 @@ export default function ReportsPage() {
             {ppobEnabled && (
             <section className="flex flex-col gap-3">
               <div className="flex items-center gap-2">
-                <Wallet size={16} className="text-primary" />
-                <h2 className="font-heading text-sm font-bold text-on-surface">Layanan Agen</h2>
+                <h2 className="font-heading text-sm font-semibold text-on-surface">Layanan Agen</h2>
                 {agent?.closing && (
-                  <span className={`ml-2 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                  <span className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
                     agent.closing.status === 'closed'
-                      ? 'bg-secondary-container text-on-secondary-container'
-                      : 'bg-warning-container text-on-warning-container border border-warning/25'
+                      ? 'bg-surface-container-high text-on-surface border-outline-variant'
+                      : 'bg-warning-container text-on-warning-container border-warning/25'
                   }`}>
-                    KAS {agent.closing.status === 'closed' ? 'SUDAH DITUTUP' : 'OPEN'}
+                    {agent.closing.status === 'closed' ? 'Kas ditutup' : 'Kas buka'}
                   </span>
                 )}
               </div>
@@ -727,60 +704,53 @@ export default function ReportsPage() {
                 <SkeletonCardGrid count={4} columnsClassName="grid-cols-1 sm:grid-cols-2 lg:grid-cols-4" label="Memuat data agen..." />
               ) : !agent || agent.transaction_count === 0 ? (
                 <div className="bg-surface-container rounded-xl border border-outline-variant p-6 flex items-center gap-3 text-on-surface-variant">
-                  <PackageSearch size={20} />
-                  <span className="font-body-md text-body-md">Tidak ada transaksi agen pada tanggal ini.</span>
+                  <PackageSearch size={18} aria-hidden="true" />
+                  <span className="text-sm">Tidak ada transaksi agen pada tanggal ini.</span>
                 </div>
               ) : (
                 <>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <StatCard
-                      label="Total Transaksi"
+                      label="Total transaksi"
                       value={String(agent.transaction_count)}
-                      icon={BarChart3}
-                      accent="primary"
                     />
                     <StatCard
-                      label="Gross Volume"
+                      label="Volume bruto"
                       value={formatRp(agent.gross_volume)}
-                      icon={TrendingUp}
-                      accent="primary"
                     />
                     <StatCard
-                      label="Total Komisi"
+                      label="Total komisi"
                       value={formatRp(agent.total_commission)}
-                      icon={Award}
-                      accent="accentGreen"
+                      tone="success"
                     />
                     <StatCard
-                      label="Total Admin Fee"
+                      label="Total biaya admin"
                       value={formatRp(agent.total_admin_fee)}
-                      icon={Wallet}
-                      accent="secondary"
                     />
                   </div>
 
                   {/* Per-service breakdown */}
                   {agent.breakdown.length > 0 && (
                     <div className="bg-surface-container rounded-xl border border-outline-variant p-4">
-                      <div className="text-xs text-on-surface-variant mb-3 font-semibold">
-                        Rincian per Layanan Agen
+                      <div className="text-xs text-on-surface-variant mb-3 font-medium">
+                        Rincian per layanan agen
                       </div>
                       <div className="flex flex-col gap-2">
                         {agent.breakdown.map(b => {
                           const Icon = SERVICE_ICON[b.service_type] ?? Wallet;
                           return (
-                            <div key={b.service_type} className="flex items-center gap-3 bg-surface-dim border border-outline-variant/20 rounded-lg px-3 py-2">
-                              <Icon size={16} className="text-on-surface-variant shrink-0" />
-                              <span className="font-label-md text-label-md text-on-surface flex-1">
+                            <div key={b.service_type} className="flex items-center gap-3 bg-surface-dim border border-outline-variant/60 rounded-lg px-3 py-2 text-xs">
+                              <Icon size={15} className="text-on-surface-variant shrink-0" aria-hidden="true" />
+                              <span className="text-on-surface font-medium flex-1">
                                 {SERVICE_LABEL[b.service_type] ?? b.service_type}
                               </span>
-                              <span className="text-on-surface-variant font-label-sm text-label-sm text-[11px] font-semibold">
+                              <span className="text-on-surface-variant font-mono tabular-nums">
                                 {b.count}x
                               </span>
-                              <span className="font-label-md text-label-md text-on-surface font-semibold">
+                              <span className="text-on-surface font-mono font-semibold tabular-nums">
                                 {formatRp(b.volume)}
                               </span>
-                              <span className="text-success font-label-sm text-label-sm font-semibold text-[11px] font-mono">
+                              <span className="text-success font-semibold font-mono tabular-nums">
                                 +{formatRp(b.commission)}
                               </span>
                             </div>
@@ -822,12 +792,12 @@ export default function ReportsPage() {
                             <span className="text-on-surface-variant text-xs ml-2">({Number(p.stock_qty)} {p.unit})</span>
                           </div>
                         </div>
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                        <span className={`px-2 py-0.5 rounded text-[11px] font-medium border ${
                           p.days_until_expiry <= 0
-                            ? 'bg-error-container text-on-error-container border border-error/25'
-                            : 'bg-warning-container text-on-warning-container border border-warning/25'
+                            ? 'bg-error-container text-on-error-container border-error/25'
+                            : 'bg-warning-container text-on-warning-container border-warning/25'
                         }`}>
-                          {p.days_until_expiry <= 0 ? 'SUDAH EXPIRED' : `${p.days_until_expiry} hari lagi`}
+                          {p.days_until_expiry <= 0 ? 'Kedaluwarsa' : `${p.days_until_expiry} hari lagi`}
                         </span>
                       </div>
                     ))}
@@ -841,11 +811,8 @@ export default function ReportsPage() {
         {/* Tab Laba Produk */}
         {activeTab === 'profit' && (
           <section className="flex flex-col gap-4 bg-surface-container-lowest rounded-xl border border-outline-variant p-4 overflow-hidden print-surface">
-            <div className="flex justify-between items-center shrink-0 border-b border-outline-variant/40 pb-3">
-              <div className="flex items-center gap-2">
-                <DollarSign size={18} className="text-primary" aria-hidden="true" />
-                <h2 className="font-heading text-base text-on-surface font-bold">Analisis Kinerja &amp; Laba Produk</h2>
-              </div>
+            <div className="flex justify-between items-center shrink-0 border-b border-outline-variant pb-3">
+              <h2 className="font-heading text-base text-on-surface font-semibold">Analisis Kinerja &amp; Laba Produk</h2>
             </div>
 
             <div tabIndex={0} role="region" aria-label="Tabel rincian laporan" className="flex-1 responsive-table-region border border-outline-variant rounded-lg bg-surface-dim">
@@ -905,11 +872,8 @@ export default function ReportsPage() {
         {/* Tab Histori Tutup Kas (Opt-in PPOB Only) */}
         {ppobEnabled && activeTab === 'closings' && (
           <section className="flex flex-col gap-4 bg-surface-container-lowest rounded-xl border border-outline-variant p-4 overflow-hidden print-surface">
-            <div className="flex justify-between items-center shrink-0 border-b border-outline-variant/40 pb-3">
-              <div className="flex items-center gap-2">
-                <History size={18} className="text-primary" aria-hidden="true" />
-                <h2 className="font-heading text-base text-on-surface font-bold">Histori Tutup Kas Harian Agen</h2>
-              </div>
+            <div className="flex justify-between items-center shrink-0 border-b border-outline-variant pb-3">
+              <h2 className="font-heading text-base text-on-surface font-semibold">Histori Tutup Kas Harian Agen</h2>
             </div>
 
             <div tabIndex={0} role="region" aria-label="Tabel rincian laporan" className="flex-1 responsive-table-region border border-outline-variant rounded-lg bg-surface-dim">
@@ -956,10 +920,7 @@ export default function ReportsPage() {
         {/* Tab Laba Rugi Bersih */}
         {activeTab === 'net-profit' && (
           <section className="flex flex-col gap-4">
-            <div className="flex items-center gap-2">
-              <TrendingDown size={16} className="text-primary" aria-hidden="true" />
-              <h2 className="font-heading text-sm font-bold text-on-surface">Laporan Laba Rugi Bersih — {date}</h2>
-            </div>
+            <h2 className="font-heading text-sm font-semibold text-on-surface">Laporan Laba Rugi Bersih — {date}</h2>
 
             {loadingNetProfit ? (
               <SkeletonCardGrid count={2} columnsClassName="grid-cols-1 sm:grid-cols-2" label="Menghitung laba rugi bersih..." />
@@ -972,56 +933,47 @@ export default function ReportsPage() {
                 {/* Summary Cards */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <StatCard
-                    label="Omzet Ritel (Gross Revenue)"
+                    label="Omzet ritel"
                     value={formatRp(netProfit.gross_revenue)}
-                    icon={TrendingUp}
-                    accent="secondary"
                   />
                   <StatCard
-                    label="HPP (Harga Pokok Penjualan)"
+                    label="HPP (Harga pokok penjualan)"
                     value={formatRp(netProfit.total_cogs)}
                     sub={`Margin: ${netProfit.gross_revenue > 0 ? ((netProfit.gross_margin / netProfit.gross_revenue) * 100).toFixed(1) : 0}%`}
-                    icon={Package}
-                    accent="primary"
                   />
                 </div>
 
                 {/* Breakdown */}
                 <div className="bg-surface-container-lowest rounded-xl border border-outline-variant p-5 flex flex-col gap-4 print-surface">
-                  <h3 className="font-heading text-sm text-on-surface font-semibold border-b border-outline-variant/40 pb-2">Rincian Perhitungan</h3>
-                  
+                  <h3 className="font-heading text-sm text-on-surface font-semibold border-b border-outline-variant pb-2">Rincian Perhitungan</h3>
+
                   <div className="flex flex-col gap-2.5 text-sm">
                     <div className="flex justify-between items-center">
-                      <span className="text-on-surface-variant">Laba Kotor Ritel (Jual − Modal)</span>
-                      <span className="font-bold text-success font-mono">+ {formatRp(netProfit.gross_margin)}</span>
+                      <span className="text-on-surface-variant">Laba kotor ritel (jual − modal)</span>
+                      <span className="font-semibold text-success font-mono tabular-nums">+ {formatRp(netProfit.gross_margin)}</span>
                     </div>
                     {ppobEnabled && (
                       <div className="flex justify-between items-center">
-                        <span className="text-on-surface-variant">Komisi Agen PPOB</span>
-                        <span className="font-bold text-success font-mono">+ {formatRp(netProfit.agent_commission)}</span>
+                        <span className="text-on-surface-variant">Komisi agen PPOB</span>
+                        <span className="font-semibold text-success font-mono tabular-nums">+ {formatRp(netProfit.agent_commission)}</span>
                       </div>
                     )}
-                    <div className="h-px bg-outline-variant/40 my-1" />
+                    <div className="h-px bg-outline-variant/60 my-1" />
                     <div className="flex justify-between items-center">
                       <span className="text-on-surface-variant flex items-center gap-1.5">
-                        <PackageX size={15} className="text-error shrink-0" aria-hidden="true" /> Kerugian Penyusutan (Rusak/Expired/Hilang)
+                        <PackageX size={15} className="text-error shrink-0" aria-hidden="true" /> Kerugian penyusutan (rusak/kedaluwarsa/hilang)
                       </span>
-                      <span className="font-bold text-error font-mono">− {formatRp(netProfit.shrinkage_loss)}</span>
+                      <span className="font-semibold text-error font-mono tabular-nums">− {formatRp(netProfit.shrinkage_loss)}</span>
                     </div>
                     <div className="flex justify-between items-center">
                       <span className="text-on-surface-variant flex items-center gap-1.5">
-                        <Package size={15} className="text-warning shrink-0" aria-hidden="true" /> Biaya Setoran Konsinyasi
+                        <Package size={15} className="text-warning shrink-0" aria-hidden="true" /> Biaya setoran konsinyasi
                       </span>
-                      <span className="font-bold text-warning font-mono">− {formatRp(netProfit.consignment_cost)}</span>
+                      <span className="font-semibold text-warning font-mono tabular-nums">− {formatRp(netProfit.consignment_cost)}</span>
                     </div>
-                    <div className="h-px bg-outline-variant/40 my-1" />
-                    <div className={`flex justify-between items-center p-3.5 rounded-lg border ${
-                      netProfit.net_profit >= 0 
-                        ? 'bg-success-container border-success/30 text-on-success-container' 
-                        : 'bg-error-container border-error/30 text-on-error-container'
-                    }`}>
-                      <span className="font-heading font-bold text-base">Laba Bersih (Net Profit)</span>
-                      <span className="font-black text-lg font-mono">
+                    <div className="border-t-2 border-outline pt-3 mt-1 flex justify-between items-center">
+                      <span className="font-heading font-bold text-base text-on-surface">Laba bersih</span>
+                      <span className={`font-bold text-lg font-mono tabular-nums ${netProfit.net_profit >= 0 ? 'text-success' : 'text-error'}`}>
                         {netProfit.net_profit >= 0 ? '+' : ''}{formatRp(netProfit.net_profit)}
                       </span>
                     </div>
@@ -1032,21 +984,21 @@ export default function ReportsPage() {
                 {netProfit.shrinkage_details && netProfit.shrinkage_details.length > 0 && (
                   <div className="bg-surface-container-lowest rounded-xl border border-outline-variant p-4 print-surface">
                     <div className="text-xs text-on-surface font-semibold mb-3 flex items-center gap-1.5">
-                      <AlertTriangle size={14} className="text-warning" aria-hidden="true" /> Detail Kerugian Penyusutan Hari Ini
+                      <AlertTriangle size={14} className="text-warning" aria-hidden="true" /> Detail kerugian penyusutan hari ini
                     </div>
                     <div className="flex flex-col gap-1.5">
                       {netProfit.shrinkage_details.map((d, i) => (
-                        <div key={i} className="flex items-center justify-between bg-surface-dim border border-outline-variant/20 rounded-lg px-3 py-2 text-sm">
+                        <div key={i} className="flex items-center justify-between bg-surface-dim border border-outline-variant/60 rounded-lg px-3 py-2 text-sm">
                           <div className="flex items-center gap-2">
-                            <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
-                              d.type === 'expired' ? 'bg-warning-container text-on-warning-container border border-warning/25'
-                              : d.type === 'stolen' ? 'bg-error-container text-on-error-container border border-error/25'
-                              : 'bg-warning-container text-on-warning-container border border-warning/25'
-                            }`}>{d.type}</span>
+                            <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium border ${
+                              d.type === 'expired' ? 'bg-warning-container text-on-warning-container border-warning/25'
+                              : d.type === 'stolen' ? 'bg-error-container text-on-error-container border-error/25'
+                              : 'bg-warning-container text-on-warning-container border-warning/25'
+                            }`}>{formatShrinkageType(d.type)}</span>
                             <span className="text-on-surface font-medium">{d.product_name}</span>
                             <span className="text-on-surface-variant text-xs">({d.qty} unit)</span>
                           </div>
-                          <span className="text-error font-bold font-mono text-xs">−{formatRp(d.loss)}</span>
+                          <span className="text-error font-semibold font-mono text-xs tabular-nums">−{formatRp(d.loss)}</span>
                         </div>
                       ))}
                     </div>

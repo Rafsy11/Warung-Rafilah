@@ -369,23 +369,23 @@ export default function AIAssistant({ userRole, userId, isOpen = false, onClose 
         aria-label="Asisten Operasional Velo"
         className="w-full h-full flex flex-col overflow-hidden bg-surface-container-lowest"
       >
-        {/* Header — Obsidian Black in Dark Mode / Deep Petroleum in Light Mode */}
-        <header id="ai-assistant-header" className="bg-[#044A4D] dark:bg-[#050507] dark:border-b dark:border-outline-variant text-white px-4 py-3 flex items-center justify-between shrink-0">
+        {/* Header — Flat Semantic Surface */}
+        <header id="ai-assistant-header" className="bg-surface-container border-b border-outline-variant text-on-surface px-4 py-3 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
-            <FahinexLogo variant="mark" tone="reversed" size="xs" />
+            <FahinexLogo variant="mark" tone="auto" size="xs" />
             <div className="flex flex-col">
-              <h3 id="ai-assistant-title" className="font-heading font-bold text-sm leading-tight text-white">
+              <h3 id="ai-assistant-title" className="font-heading font-semibold text-sm leading-tight text-on-surface">
                 Velo · Asisten Operasional
               </h3>
-              <span className="text-[10px] text-[#CCFBF1]/80 leading-none mt-0.5">
-                by Fahinex
+              <span className="text-[11px] text-on-surface-variant leading-none mt-0.5">
+                Fahinex
               </span>
             </div>
           </div>
           <button
             id="btn-close-ai-assistant"
             onClick={onClose}
-            className="text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer p-1.5 rounded-lg"
+            className="text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer p-1.5 rounded-lg"
             aria-label="Tutup Asisten Operasional Velo"
           >
             <X size={18} />
@@ -422,7 +422,7 @@ export default function AIAssistant({ userRole, userId, isOpen = false, onClose 
                       className="w-full flex items-center justify-between gap-2 text-left bg-surface-container-lowest hover:bg-primary-container text-on-surface hover:text-on-primary-container border border-outline-variant hover:border-signal-teal text-xs font-medium py-2 px-3 rounded-lg transition-colors cursor-pointer disabled:opacity-40"
                     >
                       <span>{qp.label}</span>
-                      <ArrowRight size={13} className="text-primary shrink-0" />
+                      <ArrowRight size={13} className="text-on-surface-variant shrink-0" />
                     </button>
                   ))}
                 </div>
@@ -476,7 +476,7 @@ export default function AIAssistant({ userRole, userId, isOpen = false, onClose 
                 </div>
               )}
 
-              <time className="text-[10px] font-mono text-on-surface-variant mt-1 px-1 block">
+              <time className="text-[11px] font-mono text-on-surface-variant mt-1 px-1 block">
                 {msg.timestamp.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
               </time>
             </article>

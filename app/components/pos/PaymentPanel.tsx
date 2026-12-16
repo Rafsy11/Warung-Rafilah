@@ -298,7 +298,7 @@ export default function PaymentPanel({
   }, [method, canPay, handlePay, grandTotal, paying, onPay]);
 
   const panelContent = (
-    <aside id="payment-panel-sidebar" aria-label="Panel Pembayaran dan Kasir" className="w-full sm:w-72 md:w-80 lg:w-96 shrink-0 flex flex-col h-full overflow-y-auto sm:overflow-hidden border border-outline-variant bg-surface-container-low p-2.5 sm:p-3 justify-between rounded-2xl transition-colors duration-150">
+    <aside id="payment-panel-sidebar" aria-label="Panel Pembayaran dan Kasir" className="w-full sm:w-72 md:w-80 lg:w-96 shrink-0 flex flex-col h-full overflow-y-auto sm:overflow-hidden border border-outline-variant bg-surface-container-lowest p-3 sm:p-4 rounded-xl transition-colors duration-150">
       {isMobileDrawer && (
         <header className="sm:hidden flex items-center justify-between pb-3 border-b border-outline-variant/40 mb-2 shrink-0">
 
@@ -344,8 +344,8 @@ export default function PaymentPanel({
             </div>
           )}
           <div className="pt-0.5 flex justify-between items-center">
-            <span className="text-xs text-on-surface-variant font-semibold tracking-wide uppercase">Total bayar</span>
-            <output id="grand-total-output" aria-live="polite" className="font-mono text-2xl text-primary font-bold tracking-tight">
+            <span className="text-xs text-on-surface-variant font-medium">Total bayar</span>
+            <output id="grand-total-output" aria-live="polite" className="font-mono text-2xl text-on-surface font-bold tracking-tight tabular-nums">
               {grandTotal > 0 ? `Rp ${grandTotal.toLocaleString('id-ID')}` : 'Rp 0'}
             </output>
           </div>
@@ -455,54 +455,58 @@ export default function PaymentPanel({
 
         {/* ── Payment Method ───────────────────────────────────────────────── */}
         <div className="pos-payment-group flex flex-col gap-1.5 shrink-0">
-          <div className="text-xs font-semibold text-on-surface-variant">Metode Pembayaran</div>
-          <div className="grid grid-cols-2 gap-1">
+          <div className="text-xs font-medium text-on-surface-variant">Metode pembayaran</div>
+          <div className="grid grid-cols-2 gap-1.5">
             <button
+              type="button"
               aria-pressed={method === 'CASH'}
               onClick={() => setMethod('CASH')}
-              className={`border rounded-lg py-1.5 px-2 flex items-center justify-center gap-1.5 text-xs font-bold transition-all cursor-pointer ${
+              className={`border rounded-lg py-1.5 px-2 flex items-center justify-center gap-1.5 text-xs transition-colors cursor-pointer ${
                 method === 'CASH'
-                  ? 'bg-primary-container text-on-primary-container border-primary'
-                  : 'bg-surface-container-low border-outline-variant text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
+                  ? 'bg-surface-container-high text-on-surface border-outline font-semibold'
+                  : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-medium'
               }`}
             >
-              <Banknote size={14} />
+              <Banknote size={14} aria-hidden="true" />
               Tunai
             </button>
             <button
+              type="button"
               aria-pressed={method === 'QRIS'}
               onClick={() => setMethod('QRIS')}
-              className={`border rounded-lg py-1.5 px-2 flex items-center justify-center gap-1.5 text-xs font-bold transition-all cursor-pointer ${
+              className={`border rounded-lg py-1.5 px-2 flex items-center justify-center gap-1.5 text-xs transition-colors cursor-pointer ${
                 method === 'QRIS'
-                  ? 'bg-primary-container text-on-primary-container border-primary'
-                  : 'bg-surface-container-low border-outline-variant text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
+                  ? 'bg-surface-container-high text-on-surface border-outline font-semibold'
+                  : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-medium'
               }`}
             >
-              <QrCode size={14} />
+              <QrCode size={14} aria-hidden="true" />
               QRIS
             </button>
             <button
+              type="button"
               aria-pressed={method === 'SPLIT'}
               onClick={() => setMethod('SPLIT')}
-              className={`border rounded-lg py-1.5 px-2 flex items-center justify-center gap-1.5 text-xs font-bold transition-all cursor-pointer ${
+              className={`border rounded-lg py-1.5 px-2 flex items-center justify-center gap-1.5 text-xs transition-colors cursor-pointer ${
                 method === 'SPLIT'
-                  ? 'bg-primary-container text-on-primary-container border-primary'
-                  : 'bg-surface-container-low border-outline-variant text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
+                  ? 'bg-surface-container-high text-on-surface border-outline font-semibold'
+                  : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-medium'
               }`}
             >
-              <Coins size={14} />
+              <Coins size={14} aria-hidden="true" />
               Gabungan
             </button>
             <button
+              type="button"
               aria-pressed={method === 'DEBT'}
               onClick={() => setMethod('DEBT')}
-              className={`border rounded-lg py-1.5 px-2 flex items-center justify-center gap-1.5 text-xs font-bold transition-all cursor-pointer ${
+              className={`border rounded-lg py-1.5 px-2 flex items-center justify-center gap-1.5 text-xs transition-colors cursor-pointer ${
                 method === 'DEBT'
-                  ? 'bg-primary-container text-on-primary-container border-primary'
-                  : 'bg-surface-container-low border-outline-variant text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
+                  ? 'bg-surface-container-high text-on-surface border-outline font-semibold'
+                  : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-medium'
               }`}
             >
-              <User size={14} />
+              <User size={14} aria-hidden="true" />
               Bon
             </button>
           </div>
@@ -569,24 +573,24 @@ export default function PaymentPanel({
                     const base = qrisReceived > 0 ? qrisReceived : grandTotal;
                     setQrisReceived(base + 10000);
                   }}
-                  className="bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface rounded py-1 cursor-pointer text-[10px] font-medium text-center"
+                  className="bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface rounded-lg py-1.5 cursor-pointer text-xs font-medium text-center"
                 >
                   +10k
                 </button>
               </div>
 
               {qrisReceived > grandTotal && (
-                <div className="bg-success-container border border-success/30 rounded-lg p-2 flex flex-col gap-0.5 animate-in fade-in duration-150">
+                <div className="bg-success-container border border-success/30 rounded-lg p-2.5 flex flex-col gap-0.5">
                   <div className="flex justify-between items-center">
-                    <span className="text-[11px] font-bold text-on-success-container uppercase tracking-wide inline-flex items-center gap-1">
-                      <Banknote size={12} aria-hidden="true" />
-                      Kembalian Tunai:
+                    <span className="text-xs font-semibold text-on-success-container inline-flex items-center gap-1">
+                      <Banknote size={13} aria-hidden="true" />
+                      Kembalian tunai
                     </span>
-                    <span className="font-mono text-sm font-extrabold text-success">
+                    <span className="font-mono text-sm font-bold text-success tabular-nums">
                       Rp {(qrisReceived - grandTotal).toLocaleString('id-ID')}
                     </span>
                   </div>
-                  <span className="text-[10px] text-on-success-container/85 font-medium">
+                  <span className="text-[11px] text-on-success-container font-medium">
                     Serahkan Rp {(qrisReceived - grandTotal).toLocaleString('id-ID')} uang tunai dari laci kasir ke pelanggan.
                   </span>
                 </div>
@@ -598,7 +602,7 @@ export default function PaymentPanel({
         {/* ── Cash Input (only when CASH method selected) ──────────────────── */}
         {method === 'CASH' && (
           <div className="pos-payment-group flex flex-col gap-1.5 shrink-0">
-            <div className="text-xs font-semibold text-on-surface-variant">Uang Diterima</div>
+            <div className="text-xs font-medium text-on-surface-variant">Uang diterima</div>
 
             <div className="relative">
               <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant text-xs font-medium">Rp</span>
@@ -613,21 +617,21 @@ export default function PaymentPanel({
                   setReceived(Number(raw) || 0);
                 }}
                 placeholder="0"
-                className="w-full bg-surface-container-low border border-outline-variant rounded-lg py-1 pl-8 pr-3 text-on-surface font-mono font-bold text-xs focus:border-primary focus:outline-none transition-colors"
+                className="w-full bg-surface-dim border border-outline-variant rounded-lg py-1 pl-8 pr-3 text-on-surface font-mono font-semibold text-xs focus:border-primary focus:outline-none transition-colors"
               />
             </div>
 
             {/* Quick cash presets */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
               {presets.map(amount => (
                 <button
                   key={amount}
                   type="button"
                   onClick={() => setReceived(amount)}
-                  className={`rounded-md py-1 text-[11px] font-semibold transition-colors border text-center cursor-pointer ${
+                  className={`rounded-md py-1.5 text-xs font-medium transition-colors border text-center cursor-pointer ${
                     received === amount
-                      ? 'bg-primary text-white border-primary'
-                      : 'bg-surface-container-low hover:bg-surface-container-high border-outline-variant text-on-surface'
+                      ? 'bg-surface-container-highest text-on-surface border-outline font-semibold'
+                      : 'bg-surface-dim hover:bg-surface-container-high border-outline-variant text-on-surface'
                   }`}
                 >
                   {amount === grandTotal
@@ -640,10 +644,14 @@ export default function PaymentPanel({
             </div>
 
             {/* Kembalian Display */}
-            <div className="flex justify-between items-center bg-surface-container-low border border-outline-variant rounded-lg px-2 py-1 mt-0.5">
+            <div className="flex justify-between items-center border-t border-outline-variant/60 pt-2 mt-1">
               <span className="text-xs text-on-surface-variant font-medium">Kembalian</span>
-              <span className={`font-mono text-sm font-bold ${
-                change > 0 ? 'text-emerald-600 dark:text-emerald-400' : change < 0 ? 'text-error' : 'text-on-surface-variant/50'
+              <span className={`font-mono text-sm font-semibold tabular-nums ${
+                received > 0 && change > 0
+                  ? 'text-success'
+                  : received > 0 && change < 0
+                  ? 'text-error'
+                  : 'text-on-surface-variant'
               }`}>
                 {received > 0 ? `Rp ${Math.max(0, change).toLocaleString('id-ID')}` : '—'}
               </span>
@@ -654,10 +662,10 @@ export default function PaymentPanel({
         {/* Split Input */}
         {method === 'SPLIT' && (
           <div className="pos-payment-group flex flex-col gap-1.5 shrink-0">
-            <span className="text-xs font-semibold text-on-surface-variant">Gabungan (Tunai + QRIS)</span>
+            <span className="text-xs font-medium text-on-surface-variant">Gabungan (Tunai + QRIS)</span>
             
-            <div className="flex flex-col gap-0.5">
-              <label className="text-[10px] text-on-surface-variant font-medium">Nominal Tunai</label>
+            <div className="flex flex-col gap-1">
+              <label className="text-xs text-on-surface-variant font-medium">Nominal tunai</label>
               <div className="relative">
                 <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant text-xs font-medium">Rp</span>
                 <input
@@ -671,14 +679,14 @@ export default function PaymentPanel({
                     setSplitQrisAmount(Math.max(0, grandTotal - clampedVal));
                   }}
                   placeholder="0"
-                  className="w-full bg-surface-container-low border border-outline-variant rounded-lg py-1 pl-8 pr-3 text-on-surface font-mono font-bold text-xs focus:border-primary focus:outline-none transition-colors"
+                  className="w-full bg-surface-dim border border-outline-variant rounded-lg py-1 pl-8 pr-3 text-on-surface font-mono font-semibold text-xs focus:border-primary focus:outline-none transition-colors"
                 />
               </div>
             </div>
 
-            <div className="flex justify-between items-center bg-surface-container-low border border-outline-variant rounded-lg p-1.5 text-xs">
-              <span className="text-on-surface-variant">Sisa QRIS:</span>
-              <span className="font-mono font-bold text-primary">Rp {splitQrisAmount.toLocaleString('id-ID')}</span>
+            <div className="flex justify-between items-center border-t border-outline-variant/60 pt-2 text-xs">
+              <span className="text-on-surface-variant">Sisa QRIS</span>
+              <span className="font-mono font-semibold text-on-surface tabular-nums">Rp {splitQrisAmount.toLocaleString('id-ID')}</span>
             </div>
           </div>
         )}
@@ -686,19 +694,20 @@ export default function PaymentPanel({
         {/* Debt Input */}
         {method === 'DEBT' && (
           <div className="pos-payment-group flex flex-col gap-1.5 shrink-0">
-            <span className="text-xs font-semibold text-on-surface-variant">Pilih Pelanggan (Bon)</span>
+            <span className="text-xs font-medium text-on-surface-variant">Pilih pelanggan (Bon)</span>
 
             {selectedCustomer ? (
-              <div className="flex justify-between items-center bg-surface-container-low border border-outline-variant rounded-lg p-1.5">
+              <div className="flex justify-between items-center bg-surface-dim border border-outline-variant rounded-lg p-2">
                 <div className="flex flex-col">
                   <span className="font-semibold text-on-surface text-xs">{selectedCustomer.name}</span>
-                  <span className="text-[10px] text-on-surface-variant font-mono">
-                    Sisa Limit: Rp {remainingLimit.toLocaleString('id-ID')}
+                  <span className="text-[11px] text-on-surface-variant font-mono">
+                    Sisa limit: Rp {remainingLimit.toLocaleString('id-ID')}
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setSelectedCustomer(null)}
+                  aria-label="Hapus pilihan pelanggan"
                   className="p-1 hover:bg-surface-container-high rounded text-on-surface-variant transition-colors cursor-pointer"
                 >
                   <X size={14} />
@@ -720,7 +729,7 @@ export default function PaymentPanel({
                       setCustomerSuggestions([]);
                     }
                   }}
-                  className="w-full bg-surface-container-low border border-outline-variant rounded-lg py-1 pl-8 pr-3 text-on-surface text-xs focus:border-primary focus:outline-none transition-colors"
+                  className="w-full bg-surface-dim border border-outline-variant rounded-lg py-1 pl-8 pr-3 text-on-surface text-xs focus:border-primary focus:outline-none transition-colors"
                 />
                 <Search size={13} className="absolute left-2.5 top-2 text-on-surface-variant" />
 
@@ -740,9 +749,9 @@ export default function PaymentPanel({
                         >
                           <div className="flex flex-col">
                             <span className="font-semibold text-on-surface">{c.name}</span>
-                            <span className="text-[10px] text-on-surface-variant font-mono">{c.phone || '-'}</span>
+                            <span className="text-[11px] text-on-surface-variant font-mono">{c.phone || '-'}</span>
                           </div>
-                          <span className="font-mono text-[10px] text-primary">Limit: Rp {remaining.toLocaleString('id-ID')}</span>
+                          <span className="font-mono text-[11px] text-accent-text">Limit: Rp {remaining.toLocaleString('id-ID')}</span>
                         </div>
                       );
                     })}
@@ -755,31 +764,45 @@ export default function PaymentPanel({
 
       </div>
 
-      {/* ── Fixed Pay Button at Bottom (Zero Scroll guaranteed) ──────────────── */}
+      {/* ── Fixed Pay Button at Bottom (Sole Core Teal Primary CTA) ──────────────── */}
       <div className="shrink-0 pt-1">
         {method === 'CASH' && received > 0 && received < grandTotal && grandTotal > 0 && (
-          <div className="mb-0.5 text-center text-xs text-error font-semibold">
+          <div className="mb-1 text-center text-xs text-error font-medium">
             Kurang Rp {(grandTotal - received).toLocaleString('id-ID')}
           </div>
         )}
         <button
           id="btn-pay"
+          type="button"
           onClick={handlePay}
           disabled={!canPay}
-          className="w-full bg-primary hover:bg-primary-hover text-on-primary font-bold text-sm rounded-xl py-2.5 flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          className="w-full bg-primary hover:bg-primary-hover text-on-primary font-semibold text-sm rounded-lg py-2.5 flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
         >
-          <MonitorSmartphone size={16} />
+          <MonitorSmartphone size={16} aria-hidden="true" />
           <span>
-            {paying 
-              ? 'Memproses...' 
-              : method === 'QRIS' 
-              ? 'Bayar QRIS [Enter]' 
-              : method === 'SPLIT' 
-              ? 'Bayar Gabungan [Enter]' 
-              : method === 'DEBT' 
-              ? 'Catat Bon [Enter]' 
-              : 'Proses Bayar [Enter]'}
+            {paying
+              ? 'Memproses...'
+              : method === 'QRIS'
+              ? grandTotal > 0
+                ? `Bayar QRIS · Rp ${grandTotal.toLocaleString('id-ID')}`
+                : 'Bayar QRIS'
+              : method === 'SPLIT'
+              ? grandTotal > 0
+                ? `Bayar Gabungan · Rp ${grandTotal.toLocaleString('id-ID')}`
+                : 'Bayar Gabungan'
+              : method === 'DEBT'
+              ? grandTotal > 0
+                ? `Catat Bon · Rp ${grandTotal.toLocaleString('id-ID')}`
+                : 'Catat Bon'
+              : grandTotal > 0
+              ? `Bayar Rp ${grandTotal.toLocaleString('id-ID')}`
+              : 'Proses Bayar'}
           </span>
+          {!paying && (
+            <kbd aria-hidden="true" className="hidden sm:inline-block px-1.5 py-0.5 text-[11px] font-mono rounded bg-black/15 text-current">
+              ↵
+            </kbd>
+          )}
         </button>
       </div>
 

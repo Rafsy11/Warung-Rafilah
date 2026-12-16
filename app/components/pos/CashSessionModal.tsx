@@ -156,21 +156,21 @@ export default function CashSessionModal({ mode, onSuccess, onClose }: CashSessi
 
           <dl className="flex flex-col gap-2.5 rounded-xl border border-outline-variant bg-surface-dim p-4">
             <div className="flex items-center justify-between gap-4 text-sm">
-              <dt className="text-on-surface-variant font-medium">Expected Cash</dt>
-              <dd className="font-mono font-bold tabular-nums text-on-surface">
+              <dt className="text-on-surface-variant font-medium">Kas Seharusnya</dt>
+              <dd className="font-mono font-semibold tabular-nums text-on-surface">
                 Rp {closedSummary.expectedCash.toLocaleString('id-ID')}
               </dd>
             </div>
             <div className="flex items-center justify-between gap-4 text-sm">
-              <dt className="text-on-surface-variant font-medium">Actual Cash</dt>
-              <dd className="font-mono font-bold tabular-nums text-on-surface">
+              <dt className="text-on-surface-variant font-medium">Kas Fisik Aktual</dt>
+              <dd className="font-mono font-semibold tabular-nums text-on-surface">
                 Rp {closedSummary.actualCash.toLocaleString('id-ID')}
               </dd>
             </div>
             <div className="border-t border-outline-variant pt-2.5 flex items-center justify-between gap-4 text-sm">
               <dt className="text-on-surface font-semibold">Selisih</dt>
               <dd
-                className={`font-mono font-extrabold tabular-nums ${
+                className={`font-mono font-bold tabular-nums ${
                   closedSummary.cashDifference === 0
                     ? 'text-success'
                     : closedSummary.cashDifference < 0
@@ -200,7 +200,7 @@ export default function CashSessionModal({ mode, onSuccess, onClose }: CashSessi
                   placeholder="Misal: 100.000"
                   value={amount ? Number(amount.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
                   onChange={e => setAmount(e.target.value.replace(/[^0-9]/g, ''))}
-                  className="w-full bg-surface-dim border border-outline-variant rounded-xl px-3.5 py-3 pl-10 text-on-surface text-sm font-mono focus:border-primary outline-none transition-all font-semibold"
+                  className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-2.5 pl-10 text-on-surface text-sm font-mono focus:border-primary outline-none transition-colors font-semibold"
                   autoFocus
                   required
                   disabled={loading}
@@ -225,7 +225,7 @@ export default function CashSessionModal({ mode, onSuccess, onClose }: CashSessi
                     placeholder="Hitung semua uang tunai saat ini"
                     value={amount ? Number(amount.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
                     onChange={e => setAmount(e.target.value.replace(/[^0-9]/g, ''))}
-                    className="w-full bg-surface-dim border border-outline-variant rounded-xl px-3.5 py-3 pl-10 text-on-surface text-sm font-mono focus:border-primary outline-none transition-all font-semibold"
+                    className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-2.5 pl-10 text-on-surface text-sm font-mono focus:border-primary outline-none transition-colors font-semibold"
                     autoFocus
                     required
                     disabled={loading}
@@ -245,7 +245,7 @@ export default function CashSessionModal({ mode, onSuccess, onClose }: CashSessi
                   placeholder="Opsional: Tulis alasan jika terjadi selisih kas..."
                   value={notes}
                   onChange={e => setNotes(e.target.value)}
-                  className="w-full bg-surface-dim border border-outline-variant rounded-xl px-3.5 py-2.5 text-on-surface text-sm focus:border-primary outline-none transition-all h-20 resize-y"
+                  className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-2.5 text-on-surface text-sm focus:border-primary outline-none transition-colors h-20 resize-y"
                   disabled={loading}
                 />
               </div>

@@ -28,7 +28,7 @@ export function InstallAppButton() {
       <button type="button" className="mobile-secondary" disabled={busy} onClick={async () => {
         if (!promptAvailable) { setShowHelp(true); return; }
         setBusy(true); const accepted = await requestInstall(); setBusy(false); setShowHelp(!accepted);
-      }}>{busy ? 'Membuka pemasangan…' : 'Pasang Warung POS di HP'}</button>
+      }}>{busy ? 'Membuka pemasangan…' : 'Pasang Fahinex POS di HP'}</button>
       {showHelp && <p className="mobile-caption" role="status">Di Chrome Android, buka menu ⋮ lalu pilih “Tambahkan ke layar utama” atau “Instal aplikasi”. Buka melalui domain HTTPS POS.</p>}
     </>}
   </div>;

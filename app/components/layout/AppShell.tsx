@@ -15,6 +15,7 @@ import {
   SlidersHorizontal,
   ChevronDown,
   ReceiptText,
+  Smartphone,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import BottomNav from '@/components/layout/BottomNav';
@@ -332,43 +333,40 @@ export default function AppShell({
     <div id="pos-main-layout" role="application" className="bg-background text-on-background h-[100dvh] w-[100dvw] overflow-hidden flex flex-col select-none">
 
       {/* Top Navigation Header */}
-      <header id="pos-header" role="banner" className="bg-surface-container flex justify-between items-center w-full px-3 sm:px-5 h-14 sm:h-16 border-b border-outline-variant shrink-0 z-50 transition-colors duration-150">
-        <div className="flex items-center gap-3 sm:gap-5 min-w-0">
+      <header id="pos-header" role="banner" className="bg-surface-container flex justify-between items-center w-full px-3 sm:px-5 h-14 border-b border-outline-variant shrink-0 z-50 transition-colors duration-150">
+        <div className="flex items-center gap-3 sm:gap-4 min-w-0">
           {/* Fahinex Brand Lockup + Merchant Context */}
-          <div id="brand-identity" className="flex items-center gap-2.5 sm:gap-3.5 shrink-0">
-            <FahinexLogo variant="horizontal" tone="auto" size="sm" className="hidden sm:inline-flex" />
-            <FahinexLogo variant="mark" tone="auto" size="sm" className="sm:hidden" />
+          <div id="brand-identity" className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+            <span className="hidden sm:inline-flex">
+              <FahinexLogo variant="horizontal" tone="auto" size="sm" />
+            </span>
+            <span className="inline-flex sm:hidden">
+              <FahinexLogo variant="mark" tone="auto" size="sm" />
+            </span>
 
-            <div className="h-6 w-px bg-outline-variant" aria-hidden="true" />
+            <div className="h-5 w-px bg-outline-variant" aria-hidden="true" />
 
-            <div className="flex flex-col min-w-0">
-              <h1 id="brand-title" className="font-heading text-xs sm:text-[13px] font-bold tracking-[-0.01em] text-on-surface leading-none whitespace-nowrap truncate max-w-[140px] sm:max-w-[200px]">
-                {storeSettings.store_name}
-              </h1>
-              <span className="text-[10px] text-on-surface-variant font-medium mt-0.5 leading-none truncate max-w-[140px] sm:max-w-[200px]">
-                {storeSettings.store_subtitle}
-              </span>
-            </div>
+            <h1 id="brand-title" className="font-heading text-xs sm:text-[13px] font-semibold tracking-[-0.01em] text-on-surface leading-snug whitespace-nowrap truncate max-w-[140px] sm:max-w-[200px]">
+              {storeSettings.store_name}
+            </h1>
           </div>
 
-          <div className="hidden sm:block h-6 w-px bg-outline-variant" aria-hidden="true" />
-
-          {/* Monochromatic Mode Switcher Tabs (Desktop/Tablet >= 640px) */}
-          <nav id="pos-mode-navigation" aria-label="Mode Aplikasi Kasir" className="hidden sm:flex bg-surface-container-low border border-outline-variant rounded-[10px] p-0.5 gap-1">
+          {/* Monochrome Mode Switcher Tabs (Desktop/Tablet >= 640px) */}
+          <nav id="pos-mode-navigation" aria-label="Mode Aplikasi Kasir" className="hidden sm:flex bg-surface-container-low border border-outline-variant rounded-lg p-0.5 gap-0.5">
             <button
               id="btn-mode-warung"
               type="button"
               aria-current={mode === 'warung' ? 'page' : undefined}
               aria-pressed={mode === 'warung'}
               onClick={() => onModeChange('warung')}
-              className={`px-3 py-1.5 rounded-lg flex items-center gap-2 text-xs font-semibold transition-colors cursor-pointer ${
+              className={`px-3 py-1 rounded-md flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
                 mode === 'warung'
-                  ? 'bg-primary text-on-primary'
-                  : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high'
+                  ? 'bg-surface-container-highest text-on-surface font-semibold'
+                  : 'text-on-surface-variant hover:text-on-surface'
               }`}
             >
               {userRole === 'owner' && (
-                <kbd className={`px-1.5 py-0.5 text-[10px] font-mono rounded ${mode === 'warung' ? 'bg-[#044A4D] text-white dark:bg-[#06181A] dark:text-[#5EEAD4]' : 'bg-surface-container-high text-on-surface-variant'}`}>
+                <kbd className="px-1.5 py-0.5 text-[11px] font-mono rounded bg-surface-dim text-on-surface-variant border border-outline-variant/60">
                   F1
                 </kbd>
               )}
@@ -381,13 +379,13 @@ export default function AppShell({
                 aria-current={mode === 'admin' ? 'page' : undefined}
                 aria-pressed={mode === 'admin'}
                 onClick={() => onModeChange('admin')}
-                className={`px-3 py-1.5 rounded-lg flex items-center gap-2 text-xs font-semibold transition-colors cursor-pointer ${
+                className={`px-3 py-1 rounded-md flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
                   mode === 'admin'
-                    ? 'bg-[#0F172A] text-white dark:bg-surface-container-highest dark:text-on-surface dark:ring-1 dark:ring-outline'
-                    : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high'
+                    ? 'bg-surface-container-highest text-on-surface font-semibold'
+                    : 'text-on-surface-variant hover:text-on-surface'
                 }`}
               >
-                <kbd className={`px-1.5 py-0.5 text-[10px] font-mono rounded ${mode === 'admin' ? 'bg-white/15 text-white' : 'bg-surface-container-high text-on-surface-variant'}`}>
+                <kbd className="px-1.5 py-0.5 text-[11px] font-mono rounded bg-surface-dim text-on-surface-variant border border-outline-variant/60">
                   F3
                 </kbd>
                 Admin
@@ -400,25 +398,23 @@ export default function AppShell({
         <div
           id="header-tools-actions"
           data-header-menu-open={showUtilityMenu || showUserDropdown ? 'true' : undefined}
-          className="flex items-center gap-2 sm:gap-2.5 shrink-0"
+          className="flex items-center gap-1.5 sm:gap-2 shrink-0"
         >
-          <time id="pos-header-clock" className="hidden md:block font-mono text-on-surface-variant text-xs font-medium bg-surface-dim px-2.5 py-1.5 rounded-lg border border-outline-variant">
+          <time id="pos-header-clock" className="hidden md:block font-mono text-on-surface-variant text-xs font-medium tabular-nums pr-2">
             {time}
           </time>
 
-          <div className="hidden md:block h-5 w-px bg-outline-variant" aria-hidden="true" />
-
-          {/* Direct Control 1: Velo AI (Owner-only) */}
+          {/* Direct Control 1: Velo Assistant (Owner-only) */}
           {userRole === 'owner' && onToggleAi && (
             <button
               id="btn-toggle-ai"
               type="button"
               onClick={onToggleAi}
               aria-pressed={isAiOpen}
-              className={`hidden sm:flex px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer items-center gap-1.5 border ${
+              className={`hidden sm:flex px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer items-center gap-1.5 border ${
                 isAiOpen
-                  ? 'bg-[#044A4D] text-white border-signal-teal'
-                  : 'bg-primary-container text-on-primary-container border-signal-teal/40 hover:border-signal-teal'
+                  ? 'bg-surface-container-highest text-on-surface border-outline font-semibold'
+                  : 'bg-transparent text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high border-transparent'
               }`}
               title="Velo — Asisten Operasional [F6]"
               aria-label="Buka Asisten Operasional Velo"
@@ -448,10 +444,10 @@ export default function AppShell({
               aria-controls="utility-menu-popover"
               aria-label="Alat dan Pengaturan"
               title="Alat & Pintasan"
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 border ${
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer flex items-center gap-1.5 border ${
                 showUtilityMenu
-                  ? 'bg-surface-container-highest text-on-surface border-signal-teal'
-                  : 'bg-surface-container-lowest text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high border-outline-variant'
+                  ? 'bg-surface-container-highest text-on-surface border-outline font-semibold'
+                  : 'bg-transparent text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high border-transparent'
               }`}
             >
               <SlidersHorizontal size={15} aria-hidden="true" />
@@ -485,9 +481,9 @@ export default function AppShell({
                 >
                   <span className="flex items-center gap-2.5">
                     {theme === 'dark' ? (
-                      <Sun size={15} className="text-warning" aria-hidden="true" />
+                      <Sun size={15} className="text-on-surface-variant" aria-hidden="true" />
                     ) : (
-                      <Moon size={15} className="text-secondary" aria-hidden="true" />
+                      <Moon size={15} className="text-on-surface-variant" aria-hidden="true" />
                     )}
                     <span>{theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}</span>
                   </span>
@@ -505,10 +501,10 @@ export default function AppShell({
                   className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-left text-sm text-on-surface hover:bg-surface-container-low transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <span className="flex items-center gap-2.5">
-                    <Printer size={15} className="text-primary" aria-hidden="true" />
+                    <Printer size={15} className="text-on-surface-variant" aria-hidden="true" />
                     <span>Cetak Struk</span>
                   </span>
-                  <kbd aria-hidden="true" className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-surface-container-high text-on-surface-variant">
+                  <kbd aria-hidden="true" className="px-1.5 py-0.5 text-[11px] font-mono rounded bg-surface-container-high text-on-surface-variant">
                     F10
                   </kbd>
                 </button>
@@ -525,7 +521,7 @@ export default function AppShell({
                     className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-left text-sm text-on-surface hover:bg-surface-container-low transition-colors cursor-pointer"
                   >
                     <span className="flex items-center gap-2.5">
-                      <ReceiptText size={15} className="text-primary" aria-hidden="true" />
+                      <ReceiptText size={15} className="text-on-surface-variant" aria-hidden="true" />
                       <span>Riwayat Transaksi</span>
                     </span>
                   </button>
@@ -537,10 +533,10 @@ export default function AppShell({
                     href="/pos/reports"
                     role="menuitem"
                     onClick={() => setShowUtilityMenu(false)}
-                    className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-sm text-on-surface hover:bg-surface-container-low transition-colors"
+                    className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-left text-sm text-on-surface hover:bg-surface-container-low transition-colors cursor-pointer"
                   >
                     <span className="flex items-center gap-2.5">
-                      <BarChart3 size={15} className="text-signal-teal" aria-hidden="true" />
+                      <BarChart3 size={15} className="text-on-surface-variant" aria-hidden="true" />
                       <span>Laporan Harian</span>
                     </span>
                   </Link>
@@ -557,15 +553,15 @@ export default function AppShell({
                     }}
                     className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-left text-sm transition-colors cursor-pointer ${
                       isCalculatorOpen
-                        ? 'bg-primary-container text-on-primary-container font-semibold'
+                        ? 'bg-surface-container-high text-on-surface font-semibold'
                         : 'text-on-surface hover:bg-surface-container-low'
                     }`}
                   >
                     <span className="flex items-center gap-2.5">
-                      <Calculator size={15} aria-hidden="true" />
+                      <Calculator size={15} className="text-on-surface-variant" aria-hidden="true" />
                       <span>Kalkulator</span>
                     </span>
-                    <kbd aria-hidden="true" className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-surface-container-high text-on-surface-variant">
+                    <kbd aria-hidden="true" className="px-1.5 py-0.5 text-[11px] font-mono rounded bg-surface-container-high text-on-surface-variant">
                       Alt+C
                     </kbd>
                   </button>
@@ -582,15 +578,15 @@ export default function AppShell({
                     }}
                     className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-left text-sm transition-colors cursor-pointer ${
                       isShortcutsOpen
-                        ? 'bg-primary-container text-on-primary-container font-semibold'
+                        ? 'bg-surface-container-high text-on-surface font-semibold'
                         : 'text-on-surface hover:bg-surface-container-low'
                     }`}
                   >
                     <span className="flex items-center gap-2.5">
-                      <Keyboard size={15} aria-hidden="true" />
-                      <span>Panduan Shortcut</span>
+                      <Keyboard size={15} className="text-on-surface-variant" aria-hidden="true" />
+                      <span>Pintasan Keyboard</span>
                     </span>
-                    <kbd aria-hidden="true" className="px-1.5 py-0.5 text-[10px] font-mono rounded bg-surface-container-high text-on-surface-variant">
+                    <kbd aria-hidden="true" className="px-1.5 py-0.5 text-[11px] font-mono rounded bg-surface-container-high text-on-surface-variant">
                       F8
                     </kbd>
                   </button>
@@ -606,7 +602,7 @@ export default function AppShell({
                   className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors cursor-pointer"
                 >
                   <RefreshCw size={15} aria-hidden="true" />
-                  <span>Refresh Halaman</span>
+                  <span>Muat Ulang Halaman</span>
                 </button>
               </div>
             )}
@@ -614,22 +610,19 @@ export default function AppShell({
 
           {/* Direct Control 2: Tutup Shift (Desktop/Tablet >= 640px; mobile uses BottomNav Menu) */}
           {activeSession && onCloseSession && (
-            <>
-              <div className="hidden sm:block h-5 w-px bg-outline-variant" aria-hidden="true" />
-              <button
-                id="btn-close-shift"
-                type="button"
-                onClick={onCloseSession}
-                className="hidden sm:flex px-3 py-1.5 bg-surface-container-lowest hover:bg-surface-container-high border border-outline-variant text-on-surface text-xs font-semibold rounded-lg items-center gap-1.5 transition-colors cursor-pointer"
-                title="Tutup Shift"
-              >
-                <LogOut size={14} aria-hidden="true" />
-                <span>Tutup Shift</span>
-              </button>
-            </>
+            <button
+              id="btn-close-shift"
+              type="button"
+              onClick={onCloseSession}
+              className="hidden sm:flex px-2.5 py-1.5 bg-transparent hover:bg-surface-container-high border border-outline-variant text-on-surface text-xs font-medium rounded-lg items-center gap-1.5 transition-colors cursor-pointer"
+              title="Tutup Shift"
+            >
+              <LogOut size={14} className="text-on-surface-variant" aria-hidden="true" />
+              <span>Tutup Shift</span>
+            </button>
           )}
 
-          <div className="hidden sm:block h-5 w-px bg-outline-variant" aria-hidden="true" />
+          <div className="hidden sm:block h-5 w-px bg-outline-variant mx-0.5" aria-hidden="true" />
 
           {/* Account Menu */}
           <div ref={userContainerRef} id="user-profile-menu" className="relative">
@@ -647,15 +640,15 @@ export default function AppShell({
                 setShowUserDropdown(prev => !prev);
               }}
               onKeyDown={(e) => handleTriggerKeyDown(e, 'user')}
-              className="flex items-center gap-2 bg-surface-dim border border-outline-variant rounded-full pl-1.5 pr-3 py-1 hover:border-signal-teal transition-colors cursor-pointer"
+              className="flex items-center gap-2 bg-surface-container-low border border-outline-variant rounded-full pl-1.5 pr-3 py-1 hover:bg-surface-container-high transition-colors cursor-pointer"
               aria-haspopup="menu"
               aria-expanded={showUserDropdown}
               aria-controls="user-dropdown-menu"
             >
-              <div className="w-6 h-6 rounded-full bg-primary text-on-primary flex items-center justify-center font-bold text-[10px]">
+              <div className="w-6 h-6 rounded-full bg-surface-container-highest text-on-surface flex items-center justify-center font-semibold text-[11px]">
                 {userRole === 'owner' ? 'OW' : 'CA'}
               </div>
-              <span className="font-semibold text-xs text-on-surface capitalize">{userRole || 'Cashier'}</span>
+              <span className="font-medium text-xs text-on-surface capitalize">{userRole || 'Cashier'}</span>
             </button>
 
             {showUserDropdown && (
@@ -666,25 +659,26 @@ export default function AppShell({
                 role="menu"
                 aria-labelledby="btn-user-dropdown-toggle"
                 onKeyDown={(e) => handleMenuKeyDown(e, 'user')}
-                className="fahinex-popover-menu w-48 z-50"
+                className="fahinex-popover-menu w-52 z-50"
               >
                 <Link
                   href="/mobile"
                   role="menuitem"
                   onClick={() => setShowUserDropdown(false)}
-                  className="block px-4 py-2.5 text-sm text-on-surface hover:bg-surface-container-low transition-colors"
+                  className="flex items-center gap-2.5 px-3.5 py-2.5 text-sm text-on-surface hover:bg-surface-container-low transition-colors"
                 >
-                  Operasional mobile
+                  <Smartphone size={14} className="text-on-surface-variant shrink-0" aria-hidden="true" />
+                  <span>Operasional mobile</span>
                 </Link>
                 <button
                   id="btn-logout"
                   type="button"
                   role="menuitem"
                   onClick={handleLogout}
-                  className="w-full flex items-center gap-2.5 px-4 py-2.5 text-left hover:bg-error-container hover:text-on-error-container text-on-surface-variant text-sm font-medium transition-colors cursor-pointer"
+                  className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left hover:bg-error-container hover:text-on-error-container text-on-surface-variant text-sm font-medium transition-colors cursor-pointer"
                 >
-                  <LogOut size={14} aria-hidden="true" />
-                  <span>Keluar (Logout)</span>
+                  <LogOut size={14} className="shrink-0" aria-hidden="true" />
+                  <span>Keluar</span>
                 </button>
               </div>
             )}
@@ -715,29 +709,28 @@ export default function AppShell({
       />
 
       {/* Footer Hotkey Status Bar (Desktop/Tablet >= 640px) */}
-      <footer id="pos-footer" role="contentinfo" aria-label="Status Pintasan Keyboard" className="hidden sm:flex bg-surface-container border-t border-outline-variant h-10 shrink-0 items-center justify-between px-4 z-50">
+      <footer id="pos-footer" role="contentinfo" aria-label="Status Pintasan Keyboard" className="hidden sm:flex bg-surface-container border-t border-outline-variant h-9 shrink-0 items-center justify-between px-4 z-50">
         <nav id="footer-shortcut-list" aria-label="Pintasan Tombol Cepat" className="flex items-center gap-5 text-on-surface-variant text-xs font-medium">
-          <button id="btn-footer-f1" type="button" onClick={() => onModeChange('warung')} className="hover:text-on-surface transition-colors flex items-center gap-1.5 cursor-pointer">
-            <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-bold text-on-surface text-[11px]">F1</kbd> Kasir
+          <button
+            id="btn-footer-f7"
+            type="button"
+            onClick={() => {
+              const target = document.getElementById(mode === 'admin' ? 'admin-product-search-input' : 'input-barcode-scan') as HTMLInputElement | null;
+              target?.focus();
+              target?.select();
+            }}
+            className="hover:text-on-surface transition-colors flex items-center gap-1.5 cursor-pointer"
+          >
+            <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-semibold text-on-surface text-[11px]">F7</kbd> Cari
           </button>
-          {userRole === 'owner' ? (
-            <button id="btn-footer-f3" type="button" onClick={() => onModeChange('admin')} className="hover:text-on-surface transition-colors flex items-center gap-1.5 cursor-pointer">
-              <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-bold text-on-surface text-[11px]">F3</kbd> Admin
-            </button>
-          ) : (
+          {mode === 'warung' && (
             <button
-              id="btn-footer-f3-discount"
+              id="btn-footer-altn"
               type="button"
-              onClick={() => {
-                const discountInput = document.getElementById('input-discount') as HTMLInputElement | null;
-                if (discountInput) {
-                  discountInput.focus();
-                  discountInput.select();
-                }
-              }}
+              onClick={() => window.dispatchEvent(new CustomEvent('hotkey-add-non-barcode'))}
               className="hover:text-on-surface transition-colors flex items-center gap-1.5 cursor-pointer"
             >
-              <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-bold text-on-surface text-[11px]">F3</kbd> Diskon
+              <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-semibold text-on-surface text-[11px]">Alt+N</kbd> Item Manual
             </button>
           )}
           <button
@@ -747,7 +740,7 @@ export default function AppShell({
             disabled={!onReprint}
             className="hover:text-on-surface transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-30"
           >
-            <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-bold text-on-surface text-[11px]">F10</kbd> Cetak Ulang
+            <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-semibold text-on-surface text-[11px]">F10</kbd> Cetak Ulang
           </button>
           <button
             id="btn-footer-esc"
@@ -756,10 +749,10 @@ export default function AppShell({
             disabled={!onCancel}
             className="hover:text-on-surface transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-30"
           >
-            <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-bold text-on-surface text-[11px]">ESC</kbd> Batal
+            <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-semibold text-on-surface text-[11px]">ESC</kbd> Batal
           </button>
         </nav>
-        <div id="app-version-indicator" className="font-mono text-[11px] text-outline">
+        <div id="app-version-indicator" className="font-mono text-[11px] text-on-surface-variant">
           Fahinex POS · v2.4.0
         </div>
       </footer>

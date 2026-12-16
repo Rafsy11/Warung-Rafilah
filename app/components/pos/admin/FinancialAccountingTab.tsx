@@ -1,11 +1,9 @@
 "use client";
 
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
-import React, { useState, useEffect, useCallback } from 'react';
-import { 
-  TrendingUp, TrendingDown, DollarSign, Wallet, FileText, 
-  Download, Printer, Calendar, RefreshCw, AlertTriangle, 
-  CheckCircle2, CreditCard, ShoppingBag, ShieldCheck, ArrowUpRight, ArrowDownRight
+import React, { useState, useCallback } from 'react';
+import {
+  Download, Calendar, RefreshCw, AlertTriangle,
 } from 'lucide-react';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import { slugifyStoreName } from '@/lib/store-settings-types';
@@ -96,6 +94,15 @@ export default function FinancialAccountingTab() {
   };
 
   const formatRp = (n: number) => `Rp ${Math.round(n || 0).toLocaleString('id-ID')}`;
+  const formatPaymentMethod = (method: string) => {
+    const map: Record<string, string> = {
+      cash: 'Tunai',
+      qris: 'QRIS',
+      split: 'Gabungan',
+      bon: 'Bon',
+    };
+    return map[method.toLowerCase()] ?? method;
+  };
 
   const exportToCsv = () => {
     if (!data) return;
@@ -136,86 +143,92 @@ export default function FinancialAccountingTab() {
     : '0.0';
 
   return (
-    <div className="flex flex-col gap-5 p-1 animate-in fade-in duration-200">
+    <div className="flex flex-col gap-4">
       {/* Header & Filter Controls */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 bg-surface-container border border-outline-variant/40 p-4 rounded-2xl shadow-sm">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-surface-container border border-outline-variant p-4 rounded-xl">
         <div>
-          <h2 className="text-lg font-black tracking-tight text-on-surface flex items-center gap-2">
-            <DollarSign className="text-primary" size={24} />
-            Laporan Akuntansi & Laba Rugi
+          <h2 className="text-base sm:text-lg font-heading font-semibold tracking-tight text-on-surface">
+            Laporan Akuntansi &amp; Laba Rugi
           </h2>
-          <p className="text-xs text-on-surface-variant font-medium">
-            Pembukuan keuangan riil, analisis margin keuntungan, dan neraca aset {storeSettings.store_name}
+          <p className="text-xs text-on-surface-variant mt-0.5">
+            Pembukuan keuangan riil, margin keuntungan, dan neraca aset {storeSettings.store_name}
           </p>
         </div>
 
         {/* Action Controls & Date Picker */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex bg-surface-container-high p-1 rounded-xl border border-outline-variant/30 text-xs font-semibold">
+          <div className="flex bg-surface-container-high p-0.5 rounded-lg border border-outline-variant text-xs">
             <button
+              type="button"
               onClick={() => handleRangeChange('today')}
-              className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                dateRangeType === 'today' ? 'bg-primary text-on-primary shadow-sm font-bold' : 'text-on-surface hover:text-primary'
+              className={`px-2.5 py-1.5 rounded-md transition-colors cursor-pointer ${
+                dateRangeType === 'today' ? 'bg-surface-container-lowest text-on-surface font-semibold border border-outline-variant' : 'text-on-surface-variant hover:text-on-surface font-medium border border-transparent'
               }`}
             >
               Hari Ini
             </button>
             <button
+              type="button"
               onClick={() => handleRangeChange('7days')}
-              className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                dateRangeType === '7days' ? 'bg-primary text-on-primary shadow-sm font-bold' : 'text-on-surface hover:text-primary'
+              className={`px-2.5 py-1.5 rounded-md transition-colors cursor-pointer ${
+                dateRangeType === '7days' ? 'bg-surface-container-lowest text-on-surface font-semibold border border-outline-variant' : 'text-on-surface-variant hover:text-on-surface font-medium border border-transparent'
               }`}
             >
               7 Hari
             </button>
             <button
+              type="button"
               onClick={() => handleRangeChange('month')}
-              className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                dateRangeType === 'month' ? 'bg-primary text-on-primary shadow-sm font-bold' : 'text-on-surface hover:text-primary'
+              className={`px-2.5 py-1.5 rounded-md transition-colors cursor-pointer ${
+                dateRangeType === 'month' ? 'bg-surface-container-lowest text-on-surface font-semibold border border-outline-variant' : 'text-on-surface-variant hover:text-on-surface font-medium border border-transparent'
               }`}
             >
               Bulan Ini
             </button>
           </div>
 
-          <div className="fahinex-input-group flex items-center gap-1.5 bg-surface-container-high px-2.5 py-1.5 rounded-xl border border-outline-variant/30 text-xs">
-            <Calendar size={14} className="text-on-surface-variant" />
+          <div className="fahinex-input-group flex items-center gap-1.5 bg-surface-container-low px-2.5 py-1.5 rounded-lg border border-outline-variant text-xs">
+            <Calendar size={14} className="text-on-surface-variant" aria-hidden="true" />
             <input
               type="date"
+              aria-label="Tanggal mulai"
               value={startDate}
               onChange={(e) => {
                 setDateRangeType('custom');
                 setStartDate(e.target.value);
               }}
-              className="bg-transparent text-on-surface outline-none font-mono text-[11px]"
+              className="bg-transparent text-on-surface outline-none font-mono text-xs"
             />
-            <span className="text-on-surface-variant text-[10px]">-</span>
+            <span className="text-on-surface-variant text-xs">–</span>
             <input
               type="date"
+              aria-label="Tanggal selesai"
               value={endDate}
               onChange={(e) => {
                 setDateRangeType('custom');
                 setEndDate(e.target.value);
               }}
-              className="bg-transparent text-on-surface outline-none font-mono text-[11px]"
+              className="bg-transparent text-on-surface outline-none font-mono text-xs"
             />
           </div>
 
           <button
+            type="button"
             onClick={() => fetchFinancialReport(startDate, endDate)}
-            className="p-2 bg-surface-container-high hover:bg-surface-container-highest text-on-surface rounded-xl border border-outline-variant/40 transition-colors cursor-pointer"
-            title="Refresh Data"
+            className="p-2 bg-surface-container-low hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface rounded-lg border border-outline-variant transition-colors cursor-pointer"
+            title="Muat ulang data"
+            aria-label="Muat ulang laporan keuangan"
           >
-            <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
+            <RefreshCw size={15} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
           </button>
 
           <button
             type="button"
             onClick={exportToCsv}
-            className="px-3.5 py-2 bg-primary hover:bg-primary-hover text-on-primary font-semibold text-xs rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer"
-            title="Export ke Excel (CSV)"
+            className="px-3.5 py-2 bg-primary hover:bg-primary-hover text-on-primary font-semibold text-xs rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
+            title="Ekspor ke Excel (CSV)"
           >
-            <Download size={15} aria-hidden="true" />
+            <Download size={14} aria-hidden="true" />
             <span>Ekspor CSV</span>
           </button>
         </div>
@@ -229,146 +242,132 @@ export default function FinancialAccountingTab() {
         />
       ) : data ? (
         <>
-          {/* Top KPI Metrics */}
-          <div className={`grid grid-cols-1 sm:grid-cols-2 ${ppobEnabled ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-3.5`}>
+          {/* Top KPI Metrics — Flat Stripe-style strip */}
+          <div className={`grid grid-cols-1 sm:grid-cols-2 ${ppobEnabled ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} bg-surface-container border border-outline-variant rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-outline-variant`}>
             {/* Omzet Penjualan */}
-            <div className="bg-surface-container border border-outline-variant/40 p-4 rounded-2xl shadow-sm flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">Omzet Penjualan</span>
-                <div className="p-2 bg-primary/10 text-primary rounded-xl">
-                  <ShoppingBag size={18} />
-                </div>
-              </div>
-              <div className="mt-3">
-                <div className="text-xl font-black text-on-surface font-mono tracking-tight">{formatRp(data.gross_revenue)}</div>
-                <div className="text-[11px] text-on-surface-variant font-medium mt-0.5">
+            <div className="p-4 flex flex-col justify-between gap-2">
+              <span className="text-xs font-medium text-on-surface-variant">Omzet penjualan</span>
+              <div>
+                <div className="text-xl font-bold text-on-surface font-mono tracking-tight tabular-nums">{formatRp(data.gross_revenue)}</div>
+                <div className="text-xs text-on-surface-variant mt-0.5 tabular-nums">
                   {data.total_transactions} transaksi kasir
                 </div>
               </div>
             </div>
 
             {/* Laba Bersih */}
-            <div className="bg-surface-container-lowest border border-signal-teal/40 p-4 rounded-xl flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-success uppercase tracking-wider">Laba Operasional Tercatat</span>
-                <div className="p-2 bg-success-container text-on-success-container rounded-lg">
-                  <TrendingUp size={18} />
+            <div className="p-4 flex flex-col justify-between gap-2">
+              <span className="text-xs font-medium text-on-surface-variant">Laba operasional</span>
+              <div>
+                <div className={`text-xl font-bold font-mono tracking-tight tabular-nums ${data.net_profit < 0 ? 'text-error' : 'text-success'}`}>
+                  {formatRp(data.net_profit)}
                 </div>
-              </div>
-              <div className="mt-3">
-                <div className="text-xl font-black text-success font-mono tracking-tight">{formatRp(data.net_profit)}</div>
-                <div className="flex items-center gap-1 text-[11px] text-on-surface-variant font-semibold mt-0.5">
-                  <span>Margin Profit:</span>
-                  <span className="font-bold font-mono text-success">{profitMarginPercent}%</span>
+                <div className="flex items-center gap-1.5 text-xs text-on-surface-variant mt-0.5 tabular-nums">
+                  <span>Margin:</span>
+                  <span className={`font-semibold font-mono ${data.net_profit < 0 ? 'text-error' : 'text-success'}`}>{profitMarginPercent}%</span>
                 </div>
               </div>
             </div>
 
             {/* Komisi Agen PPOB (Opt-in) */}
             {ppobEnabled && (
-              <div className="bg-surface-container border border-outline-variant/40 p-4 rounded-2xl shadow-sm flex flex-col justify-between">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">Profit Agen PPOB</span>
-                  <div className="p-2 bg-secondary/10 text-secondary rounded-xl">
-                    <Wallet size={18} />
-                  </div>
-                </div>
-                <div className="mt-3">
-                  <div className="text-xl font-black text-secondary font-mono tracking-tight">{formatRp(data.agent_commission)}</div>
-                  <div className="text-[11px] text-on-surface-variant font-medium mt-0.5">
-                    {data.total_agent_tx} transaksi • Vol: {formatRp(data.agent_volume)}
+              <div className="p-4 flex flex-col justify-between gap-2">
+                <span className="text-xs font-medium text-on-surface-variant">Profit agen PPOB</span>
+                <div>
+                  <div className="text-xl font-bold text-on-surface font-mono tracking-tight tabular-nums">{formatRp(data.agent_commission)}</div>
+                  <div className="text-xs text-on-surface-variant mt-0.5 tabular-nums">
+                    {data.total_agent_tx} transaksi · Vol: {formatRp(data.agent_volume)}
                   </div>
                 </div>
               </div>
             )}
 
             {/* Total Valuasi Aset */}
-            <div className="bg-surface-container border border-outline-variant/40 p-4 rounded-2xl shadow-sm flex flex-col justify-between">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-on-surface-variant uppercase tracking-wider">Total Aset Toko</span>
-                <div className="p-2 bg-warning-container text-on-warning-container rounded-lg">
-                  <ShieldCheck size={18} />
-                </div>
-              </div>
-              <div className="mt-3">
-                <div className="text-xl font-black text-warning font-mono tracking-tight">{formatRp(data.balance_sheet.total_store_wealth)}</div>
-                <div className="text-[11px] text-on-surface-variant font-medium mt-0.5">
-                  {ppobEnabled ? 'Inventori + Float + Piutang' : 'Inventori + Piutang Pelanggan'}
+            <div className="p-4 flex flex-col justify-between gap-2">
+              <span className="text-xs font-medium text-on-surface-variant">Total aset toko</span>
+              <div>
+                <div className="text-xl font-bold text-on-surface font-mono tracking-tight tabular-nums">{formatRp(data.balance_sheet.total_store_wealth)}</div>
+                <div className="text-xs text-on-surface-variant mt-0.5">
+                  {ppobEnabled ? 'Inventori + Float + Piutang' : 'Inventori + Piutang pelanggan'}
                 </div>
               </div>
             </div>
           </div>
 
           {/* Main 2-Column Content Layout */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             {/* Left Column: Laporan Laba Rugi Standar Akuntansi */}
-            <div className="lg:col-span-2 bg-surface-container border border-outline-variant/40 p-5 rounded-2xl shadow-sm flex flex-col justify-between">
+            <div className="lg:col-span-2 bg-surface-container border border-outline-variant p-4 sm:p-5 rounded-xl flex flex-col justify-between">
               <div>
-                <h3 className="font-extrabold text-sm text-on-surface flex items-center gap-2 pb-3 border-b border-outline-variant/30">
-                  <FileText size={18} className="text-primary" />
-                  Rincian Laba Rugi Operasional (P&L Income Statement)
+                <h3 className="font-semibold text-sm text-on-surface pb-3 border-b border-outline-variant">
+                  Rincian Laba Rugi Operasional
                 </h3>
 
-                <div className="divide-y divide-outline-variant/20 mt-3 text-xs">
+                <div className="divide-y divide-outline-variant/40 mt-2 text-xs">
                   {/* Pendapatan */}
-                  <div className="py-2.5 flex justify-between items-center">
-                    <span className="font-semibold text-on-surface">1. Total Penjualan Kotor (Gross Revenue)</span>
-                    <span className="font-mono font-bold text-on-surface">{formatRp(data.gross_revenue)}</span>
+                  <div className="py-2.5 flex justify-between items-center gap-3">
+                    <span className="font-medium text-on-surface">1. Penjualan kotor</span>
+                    <span className="font-mono font-semibold text-on-surface tabular-nums">{formatRp(data.gross_revenue)}</span>
                   </div>
 
                   {/* HPP */}
-                  <div className="py-2.5 flex justify-between items-center text-error">
-                    <span className="font-medium">2. Harga Pokok Penjualan (HPP / COGS)</span>
-                    <span className="font-mono font-semibold">- {formatRp(data.total_cogs)}</span>
+                  <div className="py-2.5 flex justify-between items-center gap-3">
+                    <span className="text-on-surface-variant">2. Harga pokok penjualan (HPP)</span>
+                    <span className="font-mono font-medium text-error tabular-nums">- {formatRp(data.total_cogs)}</span>
                   </div>
 
                   {/* Laba Kotor */}
-                  <div className="py-2.5 flex justify-between items-center bg-surface-container-low px-2.5 rounded-lg font-bold">
-                    <span className="text-on-surface">3. Laba Kotor Ritel (Gross Margin)</span>
-                    <span className="font-mono text-success">{formatRp(data.gross_margin)}</span>
+                  <div className="py-2.5 flex justify-between items-center gap-3 bg-surface-container-low px-2.5 rounded-lg font-semibold">
+                    <span className="text-on-surface">3. Laba kotor ritel</span>
+                    <span className="font-mono text-success tabular-nums">{formatRp(data.gross_margin)}</span>
                   </div>
 
                   {/* Komisi PPOB (Opt-in) */}
                   {ppobEnabled && (
-                    <div className="py-2.5 flex justify-between items-center text-success">
-                      <span className="font-medium">+ Pendapatan Komisi Layanan Agen PPOB</span>
-                      <span className="font-mono font-semibold">+ {formatRp(data.agent_commission)}</span>
+                    <div className="py-2.5 flex justify-between items-center gap-3">
+                      <span className="text-on-surface-variant">Komisi layanan agen PPOB</span>
+                      <span className="font-mono font-medium text-success tabular-nums">+ {formatRp(data.agent_commission)}</span>
                     </div>
                   )}
 
                   {/* Kerugian Shrinkage */}
-                  <div className="py-2.5 flex justify-between items-center text-error">
-                    <span className="font-medium">- Beban Kerugian Barang Rusak / Kadaluarsa / Hilang</span>
-                    <span className="font-mono font-semibold">- {formatRp(data.shrinkage_loss)}</span>
+                  <div className="py-2.5 flex justify-between items-center gap-3">
+                    <span className="text-on-surface-variant">Beban barang rusak / kedaluwarsa / hilang</span>
+                    <span className="font-mono font-medium text-error tabular-nums">- {formatRp(data.shrinkage_loss)}</span>
                   </div>
 
                   {/* Konsinyasi */}
-                  <div className="py-2.5 flex justify-between items-center text-error">
-                    <span className="font-medium">Setoran Konsinyasi (informasi arus kas)</span>
-                    <span className="font-mono font-semibold">{formatRp(data.consignment_cost)}</span>
+                  <div className="py-2.5 flex justify-between items-center gap-3">
+                    <span className="text-on-surface-variant">Setoran konsinyasi (informasi arus kas)</span>
+                    <span className="font-mono font-medium text-on-surface tabular-nums">{formatRp(data.consignment_cost)}</span>
                   </div>
+                </div>
 
-                  {/* LABA BERSIH TOTAL */}
-                  <div className="py-3.5 flex justify-between items-center bg-success-container border border-success/25 px-3 rounded-xl mt-2 font-black text-sm text-on-success-container">
-                    <span className="uppercase tracking-wide">Laba Operasional Tercatat</span>
-                    <span className="font-mono text-base">{formatRp(data.net_profit)}</span>
-                  </div>
+                {/* Accounting Net Profit Total Row */}
+                <div className="pt-3 mt-2 border-t-2 border-outline flex justify-between items-center gap-3 text-sm font-bold">
+                  <span className="text-on-surface">Laba operasional tercatat</span>
+                  <span className={`font-mono text-base tabular-nums ${data.net_profit < 0 ? 'text-error' : 'text-success'}`}>
+                    {formatRp(data.net_profit)}
+                  </span>
                 </div>
               </div>
 
-              <p className="text-body-sm text-on-surface-variant mt-4">Belum termasuk biaya umum seperti listrik dan sewa. {data.unknown_shrinkage_cost_count > 0 ? `Ada ${data.unknown_shrinkage_cost_count} mutasi kerugian lama tanpa catatan harga modal; nominalnya belum masuk perhitungan.` : ''}</p>
+              <p className="text-xs text-on-surface-variant mt-4 leading-relaxed">
+                Belum termasuk biaya umum seperti listrik dan sewa. {data.unknown_shrinkage_cost_count > 0 ? `Ada ${data.unknown_shrinkage_cost_count} mutasi kerugian lama tanpa catatan harga modal; nominalnya belum masuk perhitungan.` : ''}
+              </p>
+
               {/* Shrinkage Details Alert if any */}
               {data.shrinkage_details.length > 0 && (
-                <div className="mt-4 bg-error-container border border-error/25 rounded-xl p-3 text-xs text-on-error-container">
-                  <div className="font-bold mb-1 flex items-center gap-1.5">
-                    <AlertTriangle size={14} />
-                    Catatan Kerugian Barang ({data.shrinkage_details.length} item):
+                <div className="mt-4 bg-error-container border border-error/25 rounded-lg p-3 text-xs text-on-error-container">
+                  <div className="font-semibold mb-1.5 flex items-center gap-1.5">
+                    <AlertTriangle size={14} aria-hidden="true" />
+                    Catatan kerugian barang ({data.shrinkage_details.length} item)
                   </div>
-                  <div className="space-y-1 text-[11px] font-mono">
+                  <div className="space-y-1 text-xs font-mono tabular-nums">
                     {data.shrinkage_details.slice(0, 3).map((s, idx) => (
-                      <div key={idx} className="flex justify-between">
-                        <span>• {s.product_name} ({s.qty} unit - {s.type})</span>
-                        <span className="font-bold">-{formatRp(s.loss)}</span>
+                      <div key={idx} className="flex justify-between gap-2">
+                        <span className="truncate">{s.product_name} ({s.qty} unit · {s.type})</span>
+                        <span className="font-semibold shrink-0">-{formatRp(s.loss)}</span>
                       </div>
                     ))}
                   </div>
@@ -379,39 +378,39 @@ export default function FinancialAccountingTab() {
             {/* Right Column: Neraca Likuiditas & Breakdown Metode Pembayaran */}
             <div className="flex flex-col gap-4">
               {/* Neraca Aset Toko */}
-              <div className="bg-surface-container border border-outline-variant/40 p-4 rounded-2xl shadow-sm">
-                <h3 className="font-extrabold text-xs text-on-surface flex items-center gap-2 pb-2.5 border-b border-outline-variant/30 uppercase tracking-wider">
-                  <ShieldCheck size={16} className="text-amber-400" />
-                  Neraca Aset & Likuiditas Toko
+              <div className="bg-surface-container border border-outline-variant p-4 rounded-xl">
+                <h3 className="font-semibold text-sm text-on-surface pb-2.5 border-b border-outline-variant">
+                  Neraca Aset &amp; Likuiditas
                 </h3>
 
-                <div className="divide-y divide-outline-variant/20 mt-2 text-xs">
+                <div className="divide-y divide-outline-variant/40 mt-2 text-xs">
                   {ppobEnabled && (
-                    <div className="py-2 flex justify-between items-center">
-                      <span className="text-on-surface-variant">Saldo Float Digital PPOB:</span>
-                      <span className="font-mono font-bold text-on-surface">{formatRp(data.balance_sheet.current_float)}</span>
+                    <div className="py-2 flex justify-between items-center gap-2">
+                      <span className="text-on-surface-variant">Saldo float digital PPOB</span>
+                      <span className="font-mono font-semibold text-on-surface tabular-nums">{formatRp(data.balance_sheet.current_float)}</span>
                     </div>
                   )}
-                  <div className="py-2 flex justify-between items-center">
-                    <span className="text-on-surface-variant">Piutang Kasbon Pelanggan:</span>
-                    <span className="font-mono font-bold text-amber-400">{formatRp(data.balance_sheet.total_receivable)}</span>
+                  <div className="py-2 flex justify-between items-center gap-2">
+                    <span className="text-on-surface-variant">Piutang bon pelanggan</span>
+                    <span className={`font-mono font-semibold tabular-nums ${data.balance_sheet.total_receivable > 0 ? 'text-warning' : 'text-on-surface'}`}>
+                      {formatRp(data.balance_sheet.total_receivable)}
+                    </span>
                   </div>
-                  <div className="py-2 flex justify-between items-center">
-                    <span className="text-on-surface-variant">Valuasi Stok Barang Toko:</span>
-                    <span className="font-mono font-bold text-on-surface">{formatRp(data.balance_sheet.total_inventory_valuation)}</span>
+                  <div className="py-2 flex justify-between items-center gap-2">
+                    <span className="text-on-surface-variant">Valuasi stok barang</span>
+                    <span className="font-mono font-semibold text-on-surface tabular-nums">{formatRp(data.balance_sheet.total_inventory_valuation)}</span>
                   </div>
-                  <div className="pt-2.5 flex justify-between items-center font-bold text-amber-400">
-                    <span>Total Kekayaan Aset:</span>
-                    <span className="font-mono text-sm">{formatRp(data.balance_sheet.total_store_wealth)}</span>
+                  <div className="pt-2.5 flex justify-between items-center gap-2 font-semibold text-on-surface">
+                    <span>Total kekayaan aset</span>
+                    <span className="font-mono text-sm font-bold tabular-nums">{formatRp(data.balance_sheet.total_store_wealth)}</span>
                   </div>
                 </div>
               </div>
 
               {/* Breakdown Metode Pembayaran */}
-              <div className="bg-surface-container border border-outline-variant/40 p-4 rounded-2xl shadow-sm">
-                <h3 className="font-extrabold text-xs text-on-surface flex items-center gap-2 pb-2.5 border-b border-outline-variant/30 uppercase tracking-wider">
-                  <CreditCard size={16} className="text-secondary" />
-                  Penerimaan Berdasarkan Metode Bayar
+              <div className="bg-surface-container border border-outline-variant p-4 rounded-xl">
+                <h3 className="font-semibold text-sm text-on-surface pb-2.5 border-b border-outline-variant">
+                  Penerimaan per Metode Bayar
                 </h3>
 
                 <div className="space-y-2 mt-3">
@@ -419,12 +418,12 @@ export default function FinancialAccountingTab() {
                     <div className="text-center py-4 text-xs text-on-surface-variant">Belum ada transaksi pada periode ini.</div>
                   ) : (
                     data.payment_methods.map((pm, idx) => (
-                      <div key={idx} className="bg-surface-container-high/60 p-2.5 rounded-xl flex items-center justify-between text-xs">
+                      <div key={idx} className="bg-surface-container-low border border-outline-variant/60 px-3 py-2 rounded-lg flex items-center justify-between text-xs">
                         <div className="flex items-center gap-2">
-                          <span className="font-bold uppercase text-on-surface">{pm.payment_method}</span>
-                          <span className="text-[10px] text-on-surface-variant">({pm.count}x)</span>
+                          <span className="font-semibold text-on-surface">{formatPaymentMethod(pm.payment_method)}</span>
+                          <span className="text-xs text-on-surface-variant tabular-nums">({pm.count}x)</span>
                         </div>
-                        <span className="font-mono font-bold text-on-surface">{formatRp(pm.total_amount)}</span>
+                        <span className="font-mono font-semibold text-on-surface tabular-nums">{formatRp(pm.total_amount)}</span>
                       </div>
                     ))
                   )}

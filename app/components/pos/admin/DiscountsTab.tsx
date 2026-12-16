@@ -181,7 +181,7 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
       });
 
       if (res.ok) {
-        onToast(`✓ Diskon "${discountName}" berhasil ${editingDiscount ? 'diperbarui' : 'ditambahkan'}.`, 'success');
+        onToast(`Diskon "${discountName}" berhasil ${editingDiscount ? 'diperbarui' : 'ditambahkan'}.`, 'success');
         setShowDiscountForm(false);
         fetchDiscounts();
       } else {
@@ -201,7 +201,7 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
     try {
       const res = await fetch(`/api/discounts/${deleteTarget.id}`, { method: 'DELETE' });
       if (res.ok) {
-        onToast(`✓ Diskon "${deleteTarget.name}" berhasil dihapus.`, 'success');
+        onToast(`Diskon "${deleteTarget.name}" berhasil dihapus.`, 'success');
         fetchDiscounts();
       } else {
         onToast('Gagal menghapus diskon.', 'error');
@@ -222,7 +222,7 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
         body: JSON.stringify({ is_active: !d.is_active }),
       });
       if (res.ok) {
-        onToast('✓ Status diskon diubah.', 'success');
+        onToast('Status diskon diubah.', 'success');
         fetchDiscounts();
       }
     } catch {
@@ -236,115 +236,107 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
       <div className="flex-1 min-w-0 flex flex-col bg-surface-container-lowest rounded-xl border border-outline-variant p-4 sm:p-5 overflow-hidden">
         <div className="flex flex-wrap justify-between items-center gap-2 mb-4 shrink-0">
           <div className="flex items-center gap-2">
-            <Percent size={20} className="text-secondary" />
-            <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">Manajemen Diskon</h2>
+            <Percent size={18} className="text-on-surface-variant" aria-hidden="true" />
+            <h2 className="text-base sm:text-lg font-heading font-semibold text-on-surface">Manajemen Diskon</h2>
           </div>
           <div className="flex gap-2">
             <button
               type="button"
               onClick={fetchDiscounts}
               disabled={loadingDiscounts}
-              className="bg-surface-container-highest border border-outline-variant text-on-surface font-label-md text-label-md rounded-lg px-4 py-2 hover:bg-surface-container-high transition-colors disabled:opacity-40 cursor-pointer"
+              className="bg-surface-container-high border border-outline-variant text-on-surface text-xs font-semibold rounded-lg px-3.5 py-2 hover:bg-surface-container-highest transition-colors disabled:opacity-40 cursor-pointer"
             >
-              {loadingDiscounts ? 'Loading...' : 'Refresh'}
+              {loadingDiscounts ? 'Memuat...' : 'Muat Ulang'}
             </button>
             <button
               type="button"
               onClick={handleOpenAddDiscountForm}
-              className="bg-secondary-container hover:bg-secondary-container/80 text-on-secondary-container font-label-md text-label-md font-bold rounded-lg px-4 py-2 flex items-center gap-1.5 transition-all shadow-md shadow-secondary/10 border border-secondary/20 cursor-pointer"
+              className="bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold rounded-lg px-3.5 py-2 flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <Plus size={16} />
-              BUAT DISKON
+              <Plus size={15} aria-hidden="true" />
+              Tambah Diskon
             </button>
           </div>
         </div>
 
-        {/* Info Banner */}
-        <div className="bg-primary-container/10 border border-primary/20 rounded-xl p-3 mb-4 shrink-0 text-sm text-on-surface-variant leading-relaxed">
-          <p><span className="font-bold text-primary">Diskon Global</span> — berlaku untuk semua produk di transaksi ritel, dengan minimal pembelian opsional.</p>
-          <p className="mt-1"><span className="font-bold text-secondary">Diskon Per-Produk</span> — hanya berlaku untuk produk tertentu. Kasir bisa memilih diskon saat proses checkout.</p>
-        </div>
-
         <div tabIndex={0} role="region" aria-label="Tabel daftar diskon" className="flex-1 responsive-table-region border border-outline-variant rounded-lg bg-surface-dim">
           {loadingDiscounts ? (
-            <div className="flex items-center justify-center py-16 text-on-surface-variant">
-              <Loader2 size={24} className="animate-spin mr-2" /> Memuat diskon...
+            <div className="flex items-center justify-center py-16 text-on-surface-variant text-xs">
+              <Loader2 size={20} className="animate-spin mr-2" aria-hidden="true" /> Memuat diskon...
             </div>
           ) : discounts.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-on-surface-variant gap-2">
-              <Percent size={32} className="opacity-30" />
-              <p className="font-medium">Belum ada diskon yang dibuat.</p>
-              <p className="text-sm opacity-60">Klik &quot;Buat Diskon&quot; untuk menambahkan.</p>
+            <div className="flex flex-col items-center justify-center py-16 text-on-surface-variant gap-1.5">
+              <Percent size={22} aria-hidden="true" />
+              <p className="text-sm font-medium text-on-surface-variant">Belum ada diskon yang dibuat.</p>
+              <p className="text-xs text-on-surface-variant">Klik &quot;Tambah Diskon&quot; untuk menambahkan promo baru.</p>
             </div>
           ) : (
-            <table className="w-full text-left border-collapse font-label-md text-label-md">
+            <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="bg-surface-container border-b border-outline-variant font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider sticky top-0 z-10">
-                  <th className="p-3 pl-4">Nama Diskon</th>
+                <tr className="bg-surface-container border-b border-outline-variant text-xs font-medium text-on-surface-variant sticky top-0 z-10">
+                  <th className="p-3 pl-4">Nama diskon</th>
                   <th className="p-3">Tipe</th>
                   <th className="p-3">Nilai</th>
-                  <th className="p-3">Produk / Min. Beli</th>
+                  <th className="p-3">Produk / min. beli</th>
                   <th className="p-3 text-center">Status</th>
                   <th className="p-3 text-center">Aksi</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-outline-variant/20">
+              <tbody className="divide-y divide-outline-variant/40">
                 {discounts.map(d => (
-                  <tr key={d.id} className="hover:bg-surface-container-high/30 transition-colors">
+                  <tr key={d.id} className="hover:bg-surface-container-high/50 transition-colors">
                     <td className="p-3 pl-4">
                       <span className="font-semibold text-on-surface">{d.name}</span>
                     </td>
                     <td className="p-3">
-                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                        d.discount_type === 'global'
-                          ? 'bg-primary-container text-on-primary-container'
-                          : 'bg-secondary-container text-on-secondary-container'
-                      }`}>
-                        {d.discount_type === 'global' ? 'Global' : 'Per-Produk'}
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface-container-high text-on-surface border border-outline-variant">
+                        {d.discount_type === 'global' ? 'Global' : 'Per produk'}
                       </span>
                     </td>
-                    <td className="p-3 font-mono font-bold">
+                    <td className="p-3 font-mono font-semibold text-on-surface tabular-nums">
                       {d.value_type === 'percentage'
                         ? `${d.discount_value}%`
                         : `Rp ${d.discount_value.toLocaleString('id-ID')}`}
                     </td>
                     <td className="p-3 text-on-surface-variant text-xs">
                       {d.discount_type === 'product'
-                        ? <span className="font-medium text-on-surface">{d.product_name || '-'} <span className="font-mono opacity-50">{d.product_barcode}</span></span>
+                        ? <span className="font-medium text-on-surface">{d.product_name || '—'} <span className="font-mono text-on-surface-variant">{d.product_barcode}</span></span>
                         : d.min_purchase_amount > 0
                           ? `Min. Rp ${d.min_purchase_amount.toLocaleString('id-ID')}`
-                          : <span className="opacity-40">Semua transaksi</span>}
+                          : <span>Semua transaksi</span>}
                     </td>
                     <td className="p-3 text-center">
                       <button
                         type="button"
                         onClick={() => handleToggleDiscountStatus(d)}
-                        className={`px-3 py-1 rounded-full text-[11px] font-bold cursor-pointer transition-all ${
+                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium cursor-pointer transition-colors border ${
                           d.is_active
-                            ? 'bg-emerald-500/20 text-emerald-500 hover:bg-emerald-500/30'
-                            : 'bg-surface-container-highest text-on-surface-variant hover:bg-surface-container-high'
+                            ? 'bg-success-container text-on-success-container border-success/25 hover:opacity-90'
+                            : 'bg-surface-container-high text-on-surface-variant border-outline-variant hover:text-on-surface'
                         }`}
                       >
                         {d.is_active ? 'Aktif' : 'Nonaktif'}
                       </button>
                     </td>
                     <td className="p-3">
-                      <div className="flex gap-1.5 justify-center">
+                      <div className="flex gap-1 justify-center">
                         <button
                           type="button"
                           onClick={() => handleOpenEditDiscountForm(d)}
+                          aria-label={`Edit diskon ${d.name}`}
                           title="Edit"
-                          className="p-1.5 rounded hover:bg-surface-container-high text-on-surface-variant transition-colors cursor-pointer"
+                          className="p-1.5 rounded-md hover:bg-surface-container-high hover:text-on-surface text-on-surface-variant transition-colors cursor-pointer"
                         >
-                          <Edit2 size={14} />
+                          <Edit2 size={14} aria-hidden="true" />
                         </button>
                         <button
                           type="button"
                           onClick={() => setDeleteTarget({ id: d.id, name: d.name })}
+                          aria-label={`Hapus diskon ${d.name}`}
                           title="Hapus"
-                          className="p-1.5 rounded hover:bg-error-container text-error transition-colors cursor-pointer"
+                          className="p-1.5 rounded-md hover:bg-error-container hover:text-on-error-container text-on-surface-variant transition-colors cursor-pointer"
                         >
-                          <Trash2 size={14} />
+                          <Trash2 size={14} aria-hidden="true" />
                         </button>
                       </div>
                     </td>
@@ -359,10 +351,10 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
       {/* RIGHT: Create / Edit Form */}
       {showDiscountForm && (
         <div className="w-full lg:w-96 shrink-0 bg-surface-container rounded-xl border border-outline-variant p-5 flex flex-col gap-4 overflow-y-auto">
-          <div className="flex items-center justify-between border-b border-outline-variant/30 pb-3">
+          <div className="flex items-center justify-between border-b border-outline-variant pb-3">
             <div className="flex items-center gap-2">
-              <Percent size={18} className="text-secondary" />
-              <h3 className="font-bold text-on-surface">{editingDiscount ? 'Edit Diskon' : 'Buat Diskon Baru'}</h3>
+              <Percent size={16} className="text-on-surface-variant" aria-hidden="true" />
+              <h3 className="text-sm font-semibold text-on-surface">{editingDiscount ? 'Edit Diskon' : 'Tambah Diskon Baru'}</h3>
             </div>
             <button
               type="button"
@@ -370,41 +362,41 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
               aria-label="Tutup form diskon"
               className="p-1 hover:bg-surface-container-high rounded text-on-surface-variant transition-colors cursor-pointer"
             >
-              <X size={18} />
+              <X size={16} />
             </button>
           </div>
 
           {discountFormError && (
-            <div role="alert" className="flex items-center gap-2 bg-error-container text-on-error-container rounded-lg p-3 text-sm">
-              <AlertCircle size={16} className="shrink-0" />
+            <div role="alert" className="flex items-center gap-2 bg-error-container text-on-error-container border border-error/25 rounded-lg p-3 text-xs font-medium">
+              <AlertCircle size={15} className="shrink-0" aria-hidden="true" />
               <span>{discountFormError}</span>
             </div>
           )}
 
           <form onSubmit={handleSubmitDiscountForm} className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
-              <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Nama Diskon *</label>
+              <label className="text-xs font-medium text-on-surface-variant">Nama diskon *</label>
               <input
                 type="text"
                 value={discountName}
                 onChange={e => setDiscountName(e.target.value)}
                 placeholder="Contoh: Diskon Pelanggan Setia"
-                className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-colors"
+                className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface text-sm focus:border-primary outline-none transition-colors"
               />
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Tipe Diskon *</label>
+              <label className="text-xs font-medium text-on-surface-variant">Tipe diskon *</label>
               <div className="grid grid-cols-2 gap-2">
                 {(['global', 'product'] as const).map(t => (
                   <button
                     key={t}
                     type="button"
                     onClick={() => { setDiscountType(t); setDiscountProductId(null); setDiscountProductSearch(''); }}
-                    className={`border-2 rounded-lg py-2 font-label-md text-label-md font-bold cursor-pointer transition-all flex items-center justify-center gap-1.5 ${
+                    className={`border rounded-lg py-2 text-xs cursor-pointer transition-colors flex items-center justify-center gap-1.5 ${
                       discountType === t
-                        ? 'bg-primary-container border-primary text-on-primary-container'
-                        : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-high'
+                        ? 'bg-surface-container-highest border-outline text-on-surface font-semibold'
+                        : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-medium'
                     }`}
                   >
                     {t === 'global' ? (
@@ -415,13 +407,13 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
                     ) : (
                       <>
                         <Package size={14} aria-hidden="true" />
-                        <span>Per-Produk</span>
+                        <span>Per produk</span>
                       </>
                     )}
                   </button>
                 ))}
               </div>
-              <p className="text-xs text-on-surface-variant/70">
+              <p className="text-xs text-on-surface-variant">
                 {discountType === 'global'
                   ? 'Berlaku untuk semua produk dalam transaksi.'
                   : 'Hanya berlaku untuk produk tertentu yang dipilih.'}
@@ -430,7 +422,7 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
 
             {discountType === 'product' && (
               <div className="flex flex-col gap-1.5">
-                <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Produk *</label>
+                <label className="text-xs font-medium text-on-surface-variant">Produk *</label>
                 {discountProductId ? (
                   <div className="flex justify-between items-center bg-surface-dim border border-outline-variant rounded-lg px-3 py-2">
                     <span className="font-medium text-sm text-on-surface">
@@ -439,20 +431,21 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
                     <button
                       type="button"
                       onClick={() => { setDiscountProductId(null); setDiscountProductSearch(''); }}
+                      aria-label="Hapus pilihan produk"
                       className="text-on-surface-variant hover:text-error transition-colors cursor-pointer"
                     >
-                      <X size={16} />
+                      <X size={15} />
                     </button>
                   </div>
                 ) : (
                   <div className="relative">
-                    <Search size={16} className="absolute left-3 top-2.5 text-on-surface-variant/60" />
+                    <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant" aria-hidden="true" />
                     <input
                       type="text"
                       value={discountProductSearch}
                       onChange={e => setDiscountProductSearch(e.target.value)}
                       placeholder="Cari produk..."
-                      className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-9 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-colors"
+                      className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-9 text-on-surface text-sm focus:border-primary outline-none transition-colors"
                     />
                     {discountProductSuggestions.length > 0 && (
                       <div className="absolute top-full left-0 right-0 z-50 bg-surface-container-lowest border border-outline-variant rounded-lg mt-1 max-h-48 overflow-y-auto">
@@ -464,10 +457,10 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
                               setDiscountProductSearch(p.name);
                               setDiscountProductSuggestions([]);
                             }}
-                            className="px-4 py-2 cursor-pointer hover:bg-surface-container-high transition-colors text-sm"
+                            className="px-3.5 py-2 cursor-pointer hover:bg-surface-container-high transition-colors text-xs"
                           >
-                            <span className="font-semibold">{p.name}</span>
-                            <span className="ml-2 text-xs font-mono opacity-50">{p.barcode}</span>
+                            <span className="font-semibold text-on-surface">{p.name}</span>
+                            <span className="ml-2 font-mono text-on-surface-variant">{p.barcode}</span>
                           </div>
                         ))}
                       </div>
@@ -478,17 +471,17 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
             )}
 
             <div className="flex flex-col gap-1.5">
-              <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Jenis Potongan *</label>
+              <label className="text-xs font-medium text-on-surface-variant">Jenis potongan *</label>
               <div className="grid grid-cols-2 gap-2">
                 {(['fixed', 'percentage'] as const).map(t => (
                   <button
                     key={t}
                     type="button"
                     onClick={() => setDiscountValueType(t)}
-                    className={`border-2 rounded-lg py-2 font-label-md text-label-md font-bold cursor-pointer transition-all flex items-center justify-center gap-1.5 ${
+                    className={`border rounded-lg py-2 text-xs cursor-pointer transition-colors flex items-center justify-center gap-1.5 ${
                       discountValueType === t
-                        ? 'bg-primary-container border-primary text-on-primary-container'
-                        : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-high'
+                        ? 'bg-surface-container-highest border-outline text-on-surface font-semibold'
+                        : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-medium'
                     }`}
                   >
                     {t === 'fixed' ? (
@@ -508,11 +501,11 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
-                Nilai Diskon * {discountValueType === 'percentage' ? '(%)' : '(Rp)'}
+              <label className="text-xs font-medium text-on-surface-variant">
+                Nilai diskon * {discountValueType === 'percentage' ? '(%)' : '(Rp)'}
               </label>
               <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant font-label-md text-label-md">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-xs font-medium">
                   {discountValueType === 'percentage' ? '%' : 'Rp'}
                 </span>
                 <input
@@ -523,16 +516,16 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
                   value={discountValue}
                   onChange={e => setDiscountValue(e.target.value)}
                   placeholder={discountValueType === 'percentage' ? '0.00' : '0'}
-                  className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-10 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-colors"
+                  className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-10 text-on-surface text-sm font-mono focus:border-primary outline-none transition-colors"
                 />
               </div>
             </div>
 
             {discountType === 'global' && (
               <div className="flex flex-col gap-1.5">
-                <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Min. Pembelian (Rp)</label>
+                <label className="text-xs font-medium text-on-surface-variant">Min. pembelian (Rp)</label>
                 <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant font-label-md text-label-md">Rp</span>
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-xs font-medium">Rp</span>
                   <input
                     type="number"
                     min="0"
@@ -540,44 +533,45 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
                     value={discountMinPurchase}
                     onChange={e => setDiscountMinPurchase(e.target.value)}
                     placeholder="0"
-                    className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-10 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-colors"
+                    className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-10 text-on-surface text-sm font-mono focus:border-primary outline-none transition-colors"
                   />
                 </div>
-                <p className="text-xs text-on-surface-variant/70">Isi 0 agar berlaku tanpa minimal pembelian.</p>
+                <p className="text-xs text-on-surface-variant">Isi 0 agar berlaku tanpa minimal pembelian.</p>
               </div>
             )}
 
-            <div className="flex items-center justify-between bg-surface-dim border border-outline-variant rounded-lg px-3 py-3">
-              <span className="font-label-md text-label-md text-on-surface font-semibold">Aktifkan Diskon</span>
+            <div className="flex items-center justify-between bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5">
+              <span className="text-xs text-on-surface font-medium">Aktifkan diskon</span>
               <button
                 type="button"
                 role="switch"
+                aria-label="Aktifkan diskon"
                 aria-checked={discountIsActive}
                 onClick={() => setDiscountIsActive(v => !v)}
-                className={`relative w-11 h-6 rounded-full transition-all cursor-pointer ${
-                  discountIsActive ? 'bg-secondary' : 'bg-surface-container-highest'
+                className={`relative w-11 h-6 rounded-full transition-colors cursor-pointer ${
+                  discountIsActive ? 'bg-primary' : 'bg-surface-container-highest'
                 }`}
               >
-                <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-md transition-transform ${
+                <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white transition-transform ${
                   discountIsActive ? 'translate-x-5' : 'translate-x-0'
                 }`} />
               </button>
             </div>
 
-            <div className="flex gap-2 pt-2 border-t border-outline-variant/30">
+            <div className="flex gap-2 pt-2 border-t border-outline-variant">
               <button
                 type="button"
                 onClick={() => setShowDiscountForm(false)}
-                className="flex-1 bg-surface-container-highest text-on-surface font-label-md text-label-md rounded-lg py-2.5 hover:bg-surface-container-high transition-colors cursor-pointer"
+                className="flex-1 bg-surface-container-high border border-outline-variant text-on-surface text-xs font-semibold rounded-lg py-2.5 hover:bg-surface-container-highest transition-colors cursor-pointer"
               >
                 Batal
               </button>
               <button
                 type="submit"
                 disabled={savingDiscount}
-                className="flex-1 bg-secondary-container hover:bg-secondary-container/80 text-on-secondary-container font-label-md text-label-md font-bold rounded-lg py-2.5 flex items-center justify-center gap-1.5 transition-all shadow-md shadow-secondary/15 disabled:opacity-40 cursor-pointer"
+                className="flex-1 bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold rounded-lg py-2.5 flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40 cursor-pointer"
               >
-                {savingDiscount ? <><Loader2 size={14} className="animate-spin" /> Menyimpan...</> : <><Save size={14} /> {editingDiscount ? 'Simpan Perubahan' : 'Buat Diskon'}</>}
+                {savingDiscount ? <><Loader2 size={14} className="animate-spin" /> Menyimpan...</> : <><Save size={14} /> {editingDiscount ? 'Simpan' : 'Tambah Diskon'}</>}
               </button>
             </div>
           </form>

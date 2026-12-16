@@ -277,7 +277,7 @@ export default function AdminWorkspace({
         body: JSON.stringify({ tiers: productTiers }),
       });
       if (res.ok) {
-        onToast(`✓ Berhasil memperbarui harga grosir untuk ${selectedTiersProduct.name}.`, 'success');
+        onToast(`Harga grosir untuk ${selectedTiersProduct.name} berhasil diperbarui.`, 'success');
         setSelectedTiersProduct(null);
         fetchProducts();
       } else {
@@ -325,8 +325,8 @@ export default function AdminWorkspace({
       }}
       className={`fahinex-tab-btn text-xs sm:text-[13px] px-3 md:px-3.5 py-2 rounded-lg flex items-center gap-2.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap lg:whitespace-normal lg:w-full text-left border ${
         activeTab === item.id
-          ? 'bg-primary-container text-on-primary-container border-signal-teal/40 font-semibold'
-          : 'border-transparent text-on-surface-variant hover:bg-surface-container-high/60 hover:text-on-surface'
+          ? 'bg-surface-container-high text-on-surface border-outline-variant font-semibold'
+          : 'border-transparent text-on-surface-variant hover:bg-surface-container-high/50 hover:text-on-surface'
       }`}
     >
       {item.icon}
@@ -363,7 +363,7 @@ export default function AdminWorkspace({
       </nav>
 
       {/* Lazy-Loaded Tab Contents */}
-      <main
+      <div
         id="admin-main-content-area"
         className="flex-1 min-w-0 flex flex-col lg:flex-row gap-3.5 overflow-y-auto lg:overflow-hidden h-full"
       >
@@ -384,7 +384,7 @@ export default function AdminWorkspace({
         )}
 
         {activeTab === 'accounting' && (
-          <div className="flex-1 bg-surface-container-low rounded-2xl border border-outline-variant/40 p-3 sm:p-5 overflow-y-auto h-full w-full">
+          <div className="flex-1 min-w-0 overflow-y-auto h-full w-full">
             <FinancialAccountingTab />
           </div>
         )}
@@ -460,15 +460,15 @@ export default function AdminWorkspace({
             ) : (
               <>
                 <div className="flex flex-col gap-3 max-h-[300px] overflow-y-auto pr-1">
-                  <div className="grid grid-cols-12 gap-2 text-xs text-on-surface-variant uppercase tracking-wider font-semibold">
-                    <div className="col-span-5">Nama Tingkat</div>
-                    <div className="col-span-3 text-center">Min Qty</div>
+                  <div className="grid grid-cols-12 gap-2 text-xs text-on-surface-variant font-medium">
+                    <div className="col-span-5">Nama tingkat</div>
+                    <div className="col-span-3 text-center">Min. qty</div>
                     <div className="col-span-3 text-right">Harga (Rp)</div>
                     <div className="col-span-1"></div>
                   </div>
 
                   {productTiers.length === 0 ? (
-                    <div className="text-center py-8 text-on-surface-variant opacity-60 text-sm italic">
+                    <div className="text-center py-8 text-on-surface-variant text-sm">
                       Belum ada tingkatan harga grosir. Klik tambah untuk membuat.
                     </div>
                   ) : (
@@ -521,7 +521,7 @@ export default function AdminWorkspace({
             )}
           </div>
         </ModalDialog>
-      </main>
+      </div>
     </section>
   );
 }

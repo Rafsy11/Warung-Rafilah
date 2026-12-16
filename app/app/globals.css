@@ -33,6 +33,7 @@
   --color-on-tertiary: var(--on-tertiary);
   --color-on-tertiary-container: var(--on-tertiary-container);
   --color-signal-teal: var(--signal-teal);
+  --color-accent-text: var(--accent-text);
   --color-petroleum: var(--petroleum);
   --color-error: var(--error);
   --color-error-container: var(--error-container);
@@ -56,15 +57,15 @@
   color-scheme: light dark;
   --target-size: 24px;
 
-  --background: #F4F8F8;
+  --background: #F8FAFC;
   --on-background: #0F172A;
   --surface-container-lowest: #FFFFFF;
-  --surface-container-low: #EEF4F4;
+  --surface-container-low: #F1F5F9;
   --surface-container: #FFFFFF;
-  --surface-container-high: #E4EFEF;
-  --surface-container-highest: #D9E8E8;
-  --surface-dim: #F4F8F8;
-  --surface-variant: #EEF4F4;
+  --surface-container-high: #E2E8F0;
+  --surface-container-highest: #CBD5E1;
+  --surface-dim: #F8FAFC;
+  --surface-variant: #F1F5F9;
   --surface-bright: #FFFFFF;
   --on-surface: #0F172A;
   --on-surface-variant: #475569;
@@ -72,13 +73,13 @@
   --inverse-on-surface: #FFFFFF;
 
   --outline: #64748B;
-  --outline-variant: #D4E2E2;
+  --outline-variant: #E2E8F0;
 
   /* Fahinex Core Teal #008080 (4.77:1 AA with #FFFFFF) */
   --primary: #008080;
   --primary-hover: #044A4D;
   --on-primary: #FFFFFF;
-  --primary-container: #E0F2F2;
+  --primary-container: #E6F4F4;
   --on-primary-container: #044A4D;
   --primary-fixed: #CCFBF1;
   --primary-fixed-dim: #14B8A6;
@@ -89,34 +90,35 @@
 
   --secondary: #044A4D;
   --on-secondary: #FFFFFF;
-  --secondary-container: #D6ECEC;
-  --on-secondary-container: #044A4D;
-  --secondary-fixed: #D6ECEC;
+  --secondary-container: #E2E8F0;
+  --on-secondary-container: #0F172A;
+  --secondary-fixed: #E2E8F0;
   --secondary-fixed-dim: #008080;
   --on-secondary-fixed: #044A4D;
   --on-secondary-fixed-variant: #006B6B;
 
   --signal-teal: #14B8A6;
+  --accent-text: #006B6B;
   --focus-ring: #008080;
   --petroleum: #044A4D;
   --tertiary: #0F766E;
   --on-tertiary: #FFFFFF;
-  --tertiary-container: #CCFBF1;
+  --tertiary-container: #E6F4F4;
   --on-tertiary-container: #044A4D;
   --tertiary-fixed: #CCFBF1;
   --tertiary-fixed-dim: #14B8A6;
   --on-tertiary-fixed: #044A4D;
   --on-tertiary-fixed-variant: #0F766E;
 
-  --success: #0F766E;
-  --success-container: #DCFCE7;
+  --success: #047857;
+  --success-container: #ECFDF5;
   --on-success-container: #065F46;
   --warning: #B45309;
-  --warning-container: #FEF3C7;
+  --warning-container: #FFFBEB;
   --on-warning-container: #92400E;
   --error: #DC2626;
   --on-error: #FFFFFF;
-  --error-container: #FEE2E2;
+  --error-container: #FEF2F2;
   --on-error-container: #991B1B;
 
   --warung: #008080;
@@ -208,6 +210,7 @@
   --on-tertiary-container: #99F6E4;
 
   --signal-teal: #14B8A6;
+  --accent-text: #2DD4BF;
   --focus-ring: #14B8A6;
   --petroleum: #044A4D;
 
@@ -292,7 +295,7 @@ dialog.app-modal-dialog {
   margin: auto;
   padding: 0;
   border: 1px solid var(--outline-variant);
-  border-radius: 16px;
+  border-radius: 12px;
   background: var(--surface-container-lowest);
   color: var(--on-surface);
   max-inline-size: min(calc(100dvw - 1.25rem), 42rem);
@@ -301,7 +304,7 @@ dialog.app-modal-dialog {
   overflow: hidden;
   opacity: 0;
   transition-property: opacity, transform, display, overlay;
-  transition-duration: 0.2s;
+  transition-duration: 0.18s;
   transition-timing-function: ease-out;
   transition-behavior: allow-discrete;
 }
@@ -345,22 +348,19 @@ dialog.app-modal-dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
   background-color: rgba(0, 0, 0, 0);
-  backdrop-filter: blur(0px);
-  transition-property: background-color, backdrop-filter, display, overlay;
-  transition-duration: 0.2s;
+  transition-property: background-color, display, overlay;
+  transition-duration: 0.18s;
   transition-timing-function: ease-out;
   transition-behavior: allow-discrete;
 }
 
 dialog.app-modal-dialog[open]:where(:not([data-closing]))::backdrop {
   background-color: rgba(0, 0, 0, 0.72);
-  backdrop-filter: blur(3px);
 }
 
 @starting-style {
   dialog.app-modal-dialog[open]:where(:not([data-closing]))::backdrop {
     background-color: rgba(0, 0, 0, 0);
-    backdrop-filter: blur(0px);
   }
 }
 
@@ -1148,7 +1148,7 @@ dialog.app-sheet-dialog {
   padding: 0;
   border: 0;
   border-top: 1px solid var(--outline-variant);
-  border-radius: 18px 18px 0 0;
+  border-radius: 14px 14px 0 0;
   background: var(--surface-container-lowest);
   color: var(--on-surface);
   overflow: hidden;
@@ -1224,14 +1224,14 @@ dialog.velo-assistant-dialog {
   max-inline-size: 100%;
   block-size: min(85dvh, 620px);
   max-block-size: 88dvh;
-  border-radius: 18px 18px 0 0;
+  border-radius: 14px 14px 0 0;
 }
 
 @media (min-width: 640px) {
   dialog.velo-assistant-dialog {
     position: fixed;
     z-index: 60;
-    inset-block-start: 4.75rem;
+    inset-block-start: 4.5rem;
     inset-inline-end: 1rem;
     inset-inline-start: auto;
     inset-block-end: auto;
@@ -1239,7 +1239,7 @@ dialog.velo-assistant-dialog {
     max-inline-size: 24rem;
     block-size: min(540px, calc(100dvh - 8rem));
     max-block-size: calc(100dvh - 8rem);
-    border-radius: 16px;
+    border-radius: 12px;
   }
 }
 

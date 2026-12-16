@@ -22,6 +22,16 @@ interface ShiftSalesModalProps {
   onToast: (msg: string, type: 'success' | 'error' | 'info') => void;
 }
 
+function formatPaymentMethodLabel(method: string): string {
+  const map: Record<string, string> = {
+    cash: 'Tunai',
+    qris: 'QRIS',
+    split: 'Gabungan',
+    bon: 'Bon',
+  };
+  return map[method.toLowerCase()] ?? method;
+}
+
 function jakartaTodayISO(): string {
   return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
 }
@@ -122,7 +132,7 @@ export default function ShiftSalesModal({ open, onClose, onToast }: ShiftSalesMo
 
         {loading && sales.length === 0 ? (
           <div className="py-10 flex items-center justify-center gap-2 text-xs text-on-surface-variant">
-            <Loader2 size={18} className="animate-spin text-primary" aria-hidden="true" />
+            <Loader2 size={18} className="animate-spin text-on-surface-variant" aria-hidden="true" />
             <span>Memuat transaksi hari ini...</span>
           </div>
         ) : sales.length === 0 ? (
@@ -138,33 +148,33 @@ export default function ShiftSalesModal({ open, onClose, onToast }: ShiftSalesMo
               >
                 <div className="flex flex-col min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-bold text-on-surface truncate">
+                    <span className="font-mono text-xs font-semibold text-on-surface truncate">
                       {row.transaction_code}
                     </span>
-                    <span className="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant text-[10px] font-semibold uppercase text-on-surface-variant shrink-0">
-                      {row.payment_method}
+                    <span className="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant text-[11px] font-medium text-on-surface-variant shrink-0">
+                      {formatPaymentMethodLabel(row.payment_method)}
                     </span>
                   </div>
-                  <span className="font-mono text-[11px] text-on-surface-variant mt-0.5">
+                  <span className="font-mono text-[11px] text-on-surface-variant mt-0.5 tabular-nums">
                     {new Date(row.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
                   </span>
                 </div>
 
                 <div className="flex items-center gap-2.5 shrink-0">
-                  <span className="font-mono text-xs sm:text-sm font-bold text-primary">
+                  <span className="font-mono text-xs sm:text-sm font-semibold text-on-surface tabular-nums">
                     Rp {Number(row.total_amount).toLocaleString('id-ID')}
                   </span>
                   <button
                     type="button"
                     disabled={printingId === row.id}
                     onClick={() => void handleReprintRow(row.id, row.transaction_code)}
-                    className="px-2.5 py-1.5 rounded-lg bg-primary-container hover:bg-primary text-on-primary-container hover:text-on-primary border border-signal-teal/30 text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
+                    className="px-2.5 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container-high text-on-surface border border-outline-variant text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
                     title="Cetak ulang struk ini"
                   >
                     {printingId === row.id ? (
                       <Loader2 size={13} className="animate-spin" aria-hidden="true" />
                     ) : (
-                      <Printer size={13} aria-hidden="true" />
+                      <Printer size={13} className="text-on-surface-variant" aria-hidden="true" />
                     )}
                     <span className="hidden sm:inline">Cetak</span>
                   </button>

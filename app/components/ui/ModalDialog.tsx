@@ -185,17 +185,17 @@ export default function ModalDialog({
       style={{ '--modal-max-w': maxWidth } as React.CSSProperties}
       {...closedByAttr}
     >
-      <header className="flex items-start justify-between gap-3 px-5 py-4 border-b border-outline-variant bg-surface-container-low shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
+      <header className="flex items-start justify-between gap-3 px-5 py-4 border-b border-outline-variant bg-surface-container-lowest shrink-0">
+        <div className="flex items-start gap-2.5 min-w-0">
           {icon && (
-            <div className="w-9 h-9 rounded-lg bg-primary-container text-on-primary-container border border-signal-teal/30 flex items-center justify-center shrink-0">
+            <span className="text-on-surface-variant flex items-center justify-center shrink-0 mt-0.5" aria-hidden="true">
               {icon}
-            </div>
+            </span>
           )}
           <div className="min-w-0">
-            <h1 id={titleId} className="font-heading text-base sm:text-lg font-bold text-on-surface leading-tight">
+            <h2 id={titleId} className="font-heading text-base font-semibold text-on-surface leading-snug">
               {title}
-            </h1>
+            </h2>
             {subtitle && (
               <p className="text-xs text-on-surface-variant mt-0.5 leading-snug">
                 {subtitle}

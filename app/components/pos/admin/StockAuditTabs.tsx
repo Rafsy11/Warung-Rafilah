@@ -100,7 +100,7 @@ export function StockAdjustTab({ onToast, onStockAdjusted }: StockAdjustTabProps
       });
 
       if (res.ok) {
-        onToast(`✓ Penyesuaian stok produk "${selectedProduct.name}" berhasil disimpan.`, 'success');
+        onToast(`Penyesuaian stok produk "${selectedProduct.name}" berhasil disimpan.`, 'success');
         setSelectedProduct(null);
         setAdjustQty('');
         setAdjustNote('');
@@ -119,24 +119,24 @@ export function StockAdjustTab({ onToast, onStockAdjusted }: StockAdjustTabProps
   const isShrinkageType = ['damaged', 'expired', 'stolen'].includes(adjustType);
 
   return (
-    <div className="flex-1 bg-surface-container rounded-xl border border-outline-variant p-5 overflow-y-auto max-w-xl mx-auto w-full">
-      <div className="flex items-center gap-2 mb-4 border-b border-outline-variant pb-2">
-        <Scale size={20} className="text-secondary" />
-        <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">
-          Penyesuaian &amp; Restock Produk
+    <div className="self-start bg-surface-container rounded-xl border border-outline-variant p-5 max-w-xl mx-auto w-full">
+      <div className="flex items-center gap-2 mb-4 border-b border-outline-variant pb-3">
+        <Scale size={18} className="text-on-surface-variant" aria-hidden="true" />
+        <h2 className="text-base font-heading font-semibold text-on-surface">
+          Penyesuaian &amp; Restok Produk
         </h2>
       </div>
 
-      <form onSubmit={handleSubmitAdjustment} className="flex flex-col gap-3.5">
+      <form onSubmit={handleSubmitAdjustment} className="flex flex-col gap-4">
         <div className="flex flex-col gap-1.5 relative">
-          <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
-            Cari Produk *
+          <label className="text-xs font-medium text-on-surface-variant">
+            Cari produk *
           </label>
           {selectedProduct ? (
             <div className="flex justify-between items-center bg-surface-dim border border-outline-variant rounded-lg p-2.5">
               <div className="flex flex-col">
                 <span className="font-semibold text-on-surface text-sm">{selectedProduct.name}</span>
-                <span className="text-xs text-on-surface-variant font-mono">{selectedProduct.barcode} | Stok: {Number(selectedProduct.stock_qty)} {selectedProduct.unit}</span>
+                <span className="text-xs text-on-surface-variant font-mono">{selectedProduct.barcode} · Stok: {Number(selectedProduct.stock_qty)} {selectedProduct.unit}</span>
               </div>
               <button
                 type="button"
@@ -144,7 +144,7 @@ export function StockAdjustTab({ onToast, onStockAdjusted }: StockAdjustTabProps
                 aria-label="Hapus pilihan produk"
                 className="p-1 hover:bg-surface-container-high rounded text-on-surface-variant transition-colors cursor-pointer"
               >
-                <X size={16} />
+                <X size={15} />
               </button>
             </div>
           ) : (
@@ -154,7 +154,7 @@ export function StockAdjustTab({ onToast, onStockAdjusted }: StockAdjustTabProps
                 placeholder="Ketik minimal 2 karakter untuk mencari produk..."
                 value={adjustSearch}
                 onChange={e => setAdjustSearch(e.target.value)}
-                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-colors"
+                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface text-sm focus:border-primary outline-none transition-colors"
               />
               {adjustSuggestions.length > 0 && (
                 <div className="absolute top-full left-0 right-0 z-50 bg-surface-container-lowest border border-outline-variant rounded-lg mt-1 py-1 max-h-48 overflow-y-auto">
@@ -162,13 +162,13 @@ export function StockAdjustTab({ onToast, onStockAdjusted }: StockAdjustTabProps
                     <div
                       key={p.id}
                       onClick={() => handleSelectAdjustProduct(p)}
-                      className="flex justify-between items-center px-4 py-2 cursor-pointer hover:bg-surface-container-high font-label-md text-label-md transition-colors"
+                      className="flex justify-between items-center px-3.5 py-2 cursor-pointer hover:bg-surface-container-high text-xs transition-colors"
                     >
                       <div className="flex flex-col text-left">
-                        <span className="font-semibold">{p.name}</span>
-                        <span className="text-[11px] opacity-60 font-mono">{p.barcode}</span>
+                        <span className="font-semibold text-on-surface">{p.name}</span>
+                        <span className="text-[11px] text-on-surface-variant font-mono">{p.barcode}</span>
                       </div>
-                      <span className="text-right font-semibold">Stok: {Number(p.stock_qty)} {p.unit}</span>
+                      <span className="text-right font-medium text-on-surface-variant tabular-nums">Stok: {Number(p.stock_qty)} {p.unit}</span>
                     </div>
                   ))}
                 </div>
@@ -178,82 +178,47 @@ export function StockAdjustTab({ onToast, onStockAdjusted }: StockAdjustTabProps
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
-            Tipe Penyesuaian *
+          <label className="text-xs font-medium text-on-surface-variant">
+            Tipe penyesuaian *
           </label>
           <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-            <button
-              type="button"
-              onClick={() => setAdjustType('restock')}
-              className={`border rounded-lg py-2 font-label-md text-label-md font-bold transition-all cursor-pointer ${
-                adjustType === 'restock'
-                  ? 'bg-success-container border-success text-on-success-container'
-                  : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-high'
-              }`}
-            >
-              Restock (+)
-            </button>
-            <button
-              type="button"
-              onClick={() => setAdjustType('adjustment')}
-              className={`border rounded-lg py-2 font-label-md text-label-md font-bold transition-all cursor-pointer ${
-                adjustType === 'adjustment'
-                  ? 'bg-secondary-container border-secondary text-on-secondary-container shadow-sm'
-                  : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-high'
-              }`}
-            >
-              Penyesuaian (+/-)
-            </button>
-            <button
-              type="button"
-              onClick={() => setAdjustType('damaged')}
-              className={`border rounded-lg py-2 font-label-md text-label-md font-bold transition-all cursor-pointer ${
-                adjustType === 'damaged'
-                  ? 'bg-error-container/20 border-error text-error shadow-sm'
-                  : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-high'
-              }`}
-            >
-              Barang Rusak (-)
-            </button>
-            <button
-              type="button"
-              onClick={() => setAdjustType('expired')}
-              className={`border rounded-lg py-2 font-label-md text-label-md font-bold transition-all cursor-pointer ${
-                adjustType === 'expired'
-                  ? 'bg-warning-container border-warning text-on-warning-container'
-                  : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-high'
-              }`}
-            >
-              Kedaluwarsa (-)
-            </button>
-            <button
-              type="button"
-              onClick={() => setAdjustType('stolen')}
-              className={`border rounded-lg py-2 font-label-md text-label-md font-bold transition-all cursor-pointer ${
-                adjustType === 'stolen'
-                  ? 'bg-error-container border-error text-on-error-container'
-                  : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-high'
-              }`}
-            >
-              Hilang / Dicuri (-)
-            </button>
+            {([
+              { id: 'restock', label: 'Restok (+)' },
+              { id: 'adjustment', label: 'Penyesuaian (+/-)' },
+              { id: 'damaged', label: 'Barang rusak (-)' },
+              { id: 'expired', label: 'Kedaluwarsa (-)' },
+              { id: 'stolen', label: 'Hilang / dicuri (-)' },
+            ] as const).map(opt => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setAdjustType(opt.id)}
+                className={`border rounded-lg py-2 px-2.5 text-xs transition-colors cursor-pointer ${
+                  adjustType === opt.id
+                    ? 'bg-surface-container-highest border-outline text-on-surface font-semibold'
+                    : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-medium'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
-            Jumlah Perubahan Stok *
+          <label className="text-xs font-medium text-on-surface-variant">
+            Jumlah perubahan stok *
           </label>
           <input
             type="number"
             placeholder={isShrinkageType ? 'Misal: 5' : adjustType === 'restock' ? 'Misal: 10' : 'Misal: -2 atau 5'}
             value={adjustQty}
             onChange={e => setAdjustQty(e.target.value)}
-            className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-colors"
+            className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface text-sm font-mono focus:border-primary outline-none transition-colors"
             required
             disabled={saving}
           />
-          <span className="text-[11px] text-on-surface-variant/75 font-mono">
+          <span className="text-xs text-on-surface-variant">
             {isShrinkageType
               ? 'Nilai akan otomatis disimpan sebagai pengurang stok.'
               : 'Gunakan tanda minus (-) untuk mengurangi stok.'}
@@ -261,21 +226,21 @@ export function StockAdjustTab({ onToast, onStockAdjusted }: StockAdjustTabProps
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
-            Catatan Penyesuaian
+          <label className="text-xs font-medium text-on-surface-variant">
+            Catatan penyesuaian
           </label>
           <textarea
             placeholder="Keterangan tambahan (misal: Barang rusak, retur distributor, dll.)"
             value={adjustNote}
             onChange={e => setAdjustNote(e.target.value)}
-            className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-body-md text-body-md focus:border-secondary outline-none transition-colors h-16 resize-none"
+            className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface text-sm focus:border-primary outline-none transition-colors h-16 resize-none"
             disabled={saving}
           />
         </div>
 
         {adjustError && (
-          <div role="alert" className="flex items-center gap-2 bg-error-container text-on-error-container rounded-lg p-2.5 font-body-md text-body-md">
-            <AlertCircle size={16} className="shrink-0" />
+          <div role="alert" className="flex items-center gap-2 bg-error-container text-on-error-container border border-error/25 rounded-lg p-2.5 text-xs font-medium">
+            <AlertCircle size={15} className="shrink-0" aria-hidden="true" />
             <span>{adjustError}</span>
           </div>
         )}
@@ -283,14 +248,14 @@ export function StockAdjustTab({ onToast, onStockAdjusted }: StockAdjustTabProps
         <button
           type="submit"
           disabled={saving || !selectedProduct || !adjustQty}
-          className="bg-secondary-container hover:bg-secondary-container/80 text-on-secondary-container font-label-lg text-label-lg font-bold rounded-xl py-2.5 flex items-center justify-center gap-2 transition-all active:scale-[0.98] shadow-md border border-secondary/30 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          className="bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold rounded-lg py-2.5 flex items-center justify-center gap-2 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
         >
           {saving ? (
             <>
-              <Loader2 size={18} className="animate-spin" /> Menyimpan...
+              <Loader2 size={16} className="animate-spin" /> Menyimpan...
             </>
           ) : (
-            'SIMPAN PENYESUAIAN STOK'
+            'Simpan Penyesuaian'
           )}
         </button>
       </form>
@@ -355,8 +320,8 @@ export function StockHistoryTab({ onToast }: StockHistoryTabProps) {
     <div className="flex-1 flex flex-col bg-surface-container rounded-xl border border-outline-variant p-4 overflow-hidden">
       <div className="flex justify-between items-center mb-4 shrink-0">
         <div className="flex items-center gap-2">
-          <History size={20} className="text-secondary" />
-          <h2 className="font-headline-sm text-headline-sm text-on-surface font-bold">
+          <History size={18} className="text-on-surface-variant" aria-hidden="true" />
+          <h2 className="text-base sm:text-lg font-heading font-semibold text-on-surface">
             Riwayat Mutasi Stok
           </h2>
         </div>
@@ -367,31 +332,29 @@ export function StockHistoryTab({ onToast }: StockHistoryTabProps) {
             fetchShrinkageSummary();
           }}
           disabled={loadingMovements || loadingShrinkage}
-          className="bg-surface-container-highest border border-outline-variant text-on-surface font-label-md text-label-md rounded-lg px-4 py-2 hover:bg-surface-container-high transition-colors disabled:opacity-40 cursor-pointer"
+          className="bg-surface-container-high border border-outline-variant text-on-surface text-xs font-semibold rounded-lg px-3.5 py-2 hover:bg-surface-container-highest transition-colors disabled:opacity-40 cursor-pointer"
         >
-          {loadingMovements || loadingShrinkage ? 'Loading...' : 'Refresh'}
+          {loadingMovements || loadingShrinkage ? 'Memuat...' : 'Muat Ulang'}
         </button>
       </div>
 
-      {/* Shrinkage Summary Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-4 shrink-0">
+      {/* Shrinkage Summary Strip (Flat Stripe-style) */}
+      <div className="grid grid-cols-1 md:grid-cols-3 bg-surface-container-low border border-outline-variant rounded-xl divide-y md:divide-y-0 md:divide-x divide-outline-variant mb-4 shrink-0">
         {(['damaged', 'expired', 'stolen'] as const).map(type => {
           const item = shrinkageSummary.find(s => s.movement_type === type) || {
             total_qty: 0,
             total_loss: 0,
           };
-          const label = type === 'damaged' ? 'Barang Rusak' : type === 'expired' ? 'Kedaluwarsa' : 'Hilang / Dicuri';
-          const colorClass = type === 'expired' ? 'text-warning' : 'text-error';
-          const bgClass = type === 'expired'
-            ? 'bg-warning-container border-warning/25'
-            : 'bg-error-container border-error/25';
+          const label = type === 'damaged' ? 'Barang rusak' : type === 'expired' ? 'Kedaluwarsa' : 'Hilang / dicuri';
+          const hasLoss = Number(item.total_loss) > 0;
+          const colorClass = !hasLoss ? 'text-on-surface' : type === 'expired' ? 'text-warning' : 'text-error';
 
           return (
-            <div key={type} className={`border rounded-xl p-3 flex flex-col gap-1 shadow-inner ${bgClass}`}>
-              <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">{label}</span>
-              <div className="flex justify-between items-baseline mt-1">
-                <span className="font-mono text-xs opacity-75">{Number(item.total_qty).toLocaleString('id-ID')} unit</span>
-                <span className={`font-display-price text-base font-bold ${colorClass}`}>
+            <div key={type} className="px-4 py-3 flex flex-col gap-1">
+              <span className="text-xs font-medium text-on-surface-variant">{label}</span>
+              <div className="flex justify-between items-baseline mt-0.5 gap-2">
+                <span className="font-mono text-xs text-on-surface-variant tabular-nums">{Number(item.total_qty).toLocaleString('id-ID')} unit</span>
+                <span className={`font-mono text-base font-bold tabular-nums ${colorClass}`}>
                   Rp {Number(item.total_loss).toLocaleString('id-ID')}
                 </span>
               </div>
@@ -400,72 +363,73 @@ export function StockHistoryTab({ onToast }: StockHistoryTabProps) {
         })}
       </div>
 
-      <div tabIndex={0} role="region" aria-label="Tabel riwayat mutasi stok" className="flex-1 responsive-table-region border border-outline-variant/30 rounded-lg bg-surface-dim">
+      <div tabIndex={0} role="region" aria-label="Tabel riwayat mutasi stok" className="flex-1 responsive-table-region border border-outline-variant rounded-lg bg-surface-dim">
         {loadingMovements ? (
-          <div className="flex items-center justify-center h-48 text-on-surface-variant">
-            <Loader2 size={24} className="animate-spin mr-2" /> Memuat riwayat mutasi...
+          <div className="flex items-center justify-center h-48 text-on-surface-variant text-xs">
+            <Loader2 size={20} className="animate-spin mr-2" aria-hidden="true" /> Memuat riwayat mutasi...
           </div>
         ) : movements.length === 0 ? (
-          <div className="flex items-center justify-center h-48 text-on-surface-variant">
+          <div className="flex items-center justify-center h-48 text-on-surface-variant text-sm">
             Belum ada catatan mutasi stok.
           </div>
         ) : (
-          <table className="w-full text-left border-collapse font-label-md text-label-md">
+          <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-surface-container border-b border-outline-variant font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider sticky top-0 z-10">
+              <tr className="bg-surface-container border-b border-outline-variant text-xs font-medium text-on-surface-variant sticky top-0 z-10">
                 <th className="p-3 pl-4">Waktu</th>
                 <th className="p-3">Barcode</th>
-                <th className="p-3">Nama Produk</th>
+                <th className="p-3">Nama produk</th>
                 <th className="p-3 text-center">Tipe</th>
                 <th className="p-3 text-center">Perubahan</th>
                 <th className="p-3">Pencatat</th>
                 <th className="p-3">Catatan</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-outline-variant/20">
+            <tbody className="divide-y divide-outline-variant/40">
               {movements.map(m => (
-                <tr key={m.id} className="hover:bg-surface-container-high/40 transition-colors">
-                  <td className="p-3 pl-4 text-on-surface-variant text-[11px] font-mono leading-none">
-                    {new Date(m.created_at).toLocaleDateString('id-ID')}<br />
-                    <span className="opacity-55 text-[9px]">{new Date(m.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</span>
+                <tr key={m.id} className="hover:bg-surface-container-high/50 transition-colors">
+                  <td className="p-3 pl-4 text-on-surface-variant text-[11px] font-mono leading-snug tabular-nums whitespace-nowrap">
+                    <div>{new Date(m.created_at).toLocaleDateString('id-ID')}</div>
+                    <div>{new Date(m.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</div>
                   </td>
-                  <td className="p-3 font-mono text-[11px] opacity-75">{m.product_barcode}</td>
-                  <td className="p-3 font-semibold text-on-surface">{m.product_name}</td>
+                  <td className="p-3 font-mono text-[11px] text-on-surface-variant">{m.product_barcode}</td>
+                  <td className="p-3 font-semibold text-on-surface text-xs">{m.product_name}</td>
                   <td className="p-3 text-center">
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                    <span className={`px-2 py-0.5 rounded text-[11px] font-medium border ${
                       m.movement_type === 'sale'
-                        ? 'bg-primary-container/20 text-primary border border-primary/25'
+                        ? 'bg-surface-container-high text-on-surface border-outline-variant'
                         : m.movement_type === 'restock'
-                          ? 'bg-success-container text-on-success-container border border-success/25'
+                          ? 'bg-success-container text-on-success-container border-success/25'
                           : m.movement_type === 'damaged'
-                            ? 'bg-error-container/20 text-error border border-error/20'
+                            ? 'bg-error-container text-on-error-container border-error/25'
                             : m.movement_type === 'expired'
-                              ? 'bg-warning-container text-on-warning-container border border-warning/25'
+                              ? 'bg-warning-container text-on-warning-container border-warning/25'
                               : m.movement_type === 'stolen'
-                                ? 'bg-error-container text-on-error-container border border-error/25'
-                                : 'bg-surface-container-highest text-on-surface-variant border border-outline-variant'
+                                ? 'bg-error-container text-on-error-container border-error/25'
+                                : 'bg-surface-container-high text-on-surface-variant border-outline-variant'
                     }`}>
-                      {m.movement_type === 'sale' ? 'Sale' :
-                       m.movement_type === 'restock' ? 'Restock' :
+                      {m.movement_type === 'sale' ? 'Penjualan' :
+                       m.movement_type === 'restock' ? 'Restok' :
                        m.movement_type === 'damaged' ? 'Rusak' :
-                       m.movement_type === 'expired' ? 'Expired' :
-                       m.movement_type === 'stolen' ? 'Dicuri' : 'Adj'}
+                       m.movement_type === 'expired' ? 'Kedaluwarsa' :
+                       m.movement_type === 'stolen' ? 'Hilang' :
+                       m.movement_type === 'void_return' ? 'Batal' : 'Penyesuaian'}
                     </span>
                   </td>
                   <td className="p-3 text-center">
                     <div className="flex flex-col items-center">
-                      <span className={`font-bold font-mono ${Number(m.qty_change) > 0 ? 'text-emerald-400' : 'text-error'}`}>
+                      <span className={`font-semibold font-mono tabular-nums ${Number(m.qty_change) > 0 ? 'text-success' : 'text-error'}`}>
                         {Number(m.qty_change) > 0 ? `+${Number(m.qty_change)}` : Number(m.qty_change)}
                       </span>
                       {['damaged', 'expired', 'stolen'].includes(m.movement_type) && m.cost_price && (
-                        <span className="text-[9px] text-error/80 font-semibold leading-none mt-0.5">
+                        <span className="text-[11px] text-error font-medium leading-tight mt-0.5 tabular-nums">
                           Rugi: Rp {(Math.abs(Number(m.qty_change)) * Number(m.cost_price)).toLocaleString('id-ID')}
                         </span>
                       )}
                     </div>
                   </td>
                   <td className="p-3 text-on-surface-variant">{m.user_name || 'Kasir'}</td>
-                  <td className="p-3 text-on-surface-variant max-w-[200px] truncate" title={m.note || ''}>
+                  <td className="p-3 text-on-surface-variant max-w-xs sm:max-w-md truncate" title={m.note || ''}>
                     {m.note || '—'}
                   </td>
                 </tr>

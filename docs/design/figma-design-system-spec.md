@@ -12,13 +12,13 @@ Setiap variabel wajib mengatur `variable.scopes` secara eksplisit (tidak pernah 
 
 | Variable Name | `Dark` Mode (Default) | `Light` Mode | Explicit `scopes` |
 | :--- | :--- | :--- | :--- |
-| `surface/canvas` | `#070709` | `#F4F8F8` | `["FRAME_FILL"]` |
+| `surface/canvas` | `#070709` | `#F8FAFC` | `["FRAME_FILL"]` |
 | `surface/card` | `#101114` | `#FFFFFF` | `["FRAME_FILL", "SHAPE_FILL"]` |
-| `surface/low` | `#15171C` | `#EEF4F4` | `["FRAME_FILL", "SHAPE_FILL"]` |
-| `surface/high` | `#1D2027` | `#E4EFEF` | `["FRAME_FILL", "SHAPE_FILL"]` |
-| `surface/dim` | `#0B0C0F` | `#F4F8F8` | `["FRAME_FILL", "SHAPE_FILL"]` |
-| `border/subtle` | `#262932` | `#D4E2E2` | `["STROKE_COLOR"]` |
-| `border/strong` | `#525866` | `#64748B` | `["STROKE_COLOR"]` |
+| `surface/low` | `#15171C` | `#F1F5F9` | `["FRAME_FILL", "SHAPE_FILL"]` |
+| `surface/high` | `#1D2027` | `#E2E8F0` | `["FRAME_FILL", "SHAPE_FILL"]` |
+| `surface/dim` | `#0B0C0F` | `#F8FAFC` | `["FRAME_FILL", "SHAPE_FILL"]` |
+| `border/subtle` | `#262932` | `#E2E8F0` | `["STROKE_COLOR"]` |
+| `border/strong` | `#525866` | `#94A3B8` | `["STROKE_COLOR"]` |
 
 ### 1.2 Text & Brand Tokens
 
@@ -29,7 +29,8 @@ Setiap variabel wajib mengatur `variable.scopes` secara eksplisit (tidak pernah 
 | `brand/primary` | `#008080` | `#008080` | `["FRAME_FILL", "SHAPE_FILL", "STROKE_COLOR"]` |
 | `brand/primary-hover` | `#0D9488` | `#044A4D` | `["FRAME_FILL", "SHAPE_FILL"]` |
 | `brand/on-primary` | `#FFFFFF` | `#FFFFFF` | `["TEXT_FILL"]` |
-| `brand/signal-teal` | `#14B8A6` | `#14B8A6` | `["STROKE_COLOR", "TEXT_FILL", "SHAPE_FILL"]` |
+| `brand/accent-text` | `#2DD4BF` (`10.9:1`) | `#006B6B` (`6.15:1`) | `["TEXT_FILL"]` |
+| `brand/signal-teal` | `#14B8A6` | `#14B8A6` | `["STROKE_COLOR", "SHAPE_FILL"]` |
 | `focus/ring` | `#14B8A6` (`7.81:1`) | `#008080` (`4.81:1`) | `["STROKE_COLOR"]` |
 | `brand/primary-container` | `#0D2B2B` | `#E0F2F2` | `["FRAME_FILL", "SHAPE_FILL"]` |
 | `brand/on-primary-container` | `#5EEAD4` | `#044A4D` | `["TEXT_FILL"]` |
@@ -38,7 +39,7 @@ Setiap variabel wajib mengatur `variable.scopes` secara eksplisit (tidak pernah 
 
 | Variable Name | `Dark` Mode (Default) | `Light` Mode | Explicit `scopes` |
 | :--- | :--- | :--- | :--- |
-| `status/success` | `#34D399` | `#0F766E` | `["TEXT_FILL", "SHAPE_FILL", "STROKE_COLOR"]` |
+| `status/success` | `#34D399` | `#047857` | `["TEXT_FILL", "SHAPE_FILL", "STROKE_COLOR"]` |
 | `status/success-container` | `#09261E` | `#DCFCE7` | `["FRAME_FILL", "SHAPE_FILL"]` |
 | `status/on-success-container` | `#6EE7B7` | `#065F46` | `["TEXT_FILL"]` |
 | `status/warning` | `#FBBF24` | `#B45309` | `["TEXT_FILL", "SHAPE_FILL", "STROKE_COLOR"]` |
@@ -80,9 +81,9 @@ Semua frame induk wajib menggunakan `figma.createAutoLayout()` dengan sizing `HU
 4. **`Feedback/Toast`** (`Tone=Info | Success | Warning | Error`)
 5. **`Feedback/Skeleton`** (`Kind=StatCard | TableRow | WorkspaceTab`)
 6. **`Navigation/TabItem`** (`Selected=False | True` — wajib menyertakan garis bawah `2.5px` `brand/signal-teal` untuk WCAG 1.4.1)
-7. **`Overlay/ModalDialog` & `Overlay/BottomSheet`** (`Device=Desktop | Mobile`)
-8. **`Commerce/QrisCard`** (`Variant=Direct | CashChange | Split` — hanya frame QR image memakai fill `#FFFFFF` quiet-zone; seluruh container luar terikat `surface/dim`)
-9. **`Analytics/StatCard` & `Analytics/PaymentMixBar`** (stack bar `Tunai / QRIS / Transfer` + legend monospace)
+7. **`Overlay/ModalDialog` & `Overlay/BottomSheet`** (`Device=Desktop | Mobile` — bare muted header icon, radius `12px` modal / `14px` sheet, zero `backdrop-filter: blur`)
+8. **`Commerce/QrisCard`** (`Variant=Direct | CashChange | Split` — hanya frame QR image memakai fill `#FFFFFF` quiet-zone; seluruh container luar terikat `surface/dim`, nominal memakai `text/primary`)
+9. **`Analytics/MetricStrip` & `Analytics/PaymentMixBar`** (flat Stripe-style icon-free horizontal KPI strip dengan divider `1px border/subtle`, stack bar `Tunai / QRIS / Transfer` + legend monospace `tabular-nums`)
 10. **`Illustration/LoginMerchant`** (`Theme=Dark | Light`, impor via `figma.createNodeFromSvg()` dengan grup semantik `#login-art-character` sebagai Mask Group `isMask = true`)
 
 ## 4. Target Figma Pages & Screens (`1440×900` Desktop & `390×844` Mobile)

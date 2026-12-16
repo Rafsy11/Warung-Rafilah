@@ -162,34 +162,34 @@ export default function CalculatorModal({ isOpen, onClose }: CalculatorModalProp
       onClose={onClose}
       title="Kalkulator POS"
       subtitle="Tekan angka keyboard atau Esc untuk reset/tutup"
-      icon={<Calculator size={18} />}
-      maxWidth="42rem"
+      icon={<Calculator size={18} aria-hidden="true" />}
+      maxWidth="36rem"
       bodyClassName="p-0 overflow-y-auto md:overflow-hidden flex-1 min-h-0"
     >
       <section
         id="calculator-modal-card"
-        className="w-full flex flex-col-reverse md:flex-row md:h-[430px]"
+        className="w-full flex flex-col-reverse md:flex-row md:h-[420px]"
       >
         {/* History Panel */}
         <aside id="calculator-history-sidebar" className="flex-1 bg-surface-dim border-t md:border-t-0 md:border-r border-outline-variant p-4 flex flex-col gap-3 max-h-44 md:max-h-none overflow-hidden">
           <header id="calculator-history-header" className="flex items-center justify-between border-b border-outline-variant pb-2">
-            <h3 className="font-bold text-xs tracking-wider text-on-surface-variant uppercase">Riwayat Hitung</h3>
+            <h3 className="font-medium text-xs text-on-surface-variant">Riwayat hitung</h3>
             {history.length > 0 && (
               <button
                 id="btn-clear-calculator-history"
                 type="button"
                 onClick={() => setHistory([])}
-                className="text-[10px] font-bold text-error hover:text-error/85 transition-colors flex items-center gap-1 cursor-pointer"
+                className="text-xs font-medium text-error hover:text-error/85 transition-colors flex items-center gap-1 cursor-pointer"
               >
-                <Trash2 size={12} />
-                HAPUS
+                <Trash2 size={12} aria-hidden="true" />
+                Hapus
               </button>
             )}
           </header>
           <div id="calculator-history-list" className="flex-1 overflow-y-auto flex flex-col gap-2 pr-1 scrollbar-hide">
             {history.length === 0 ? (
-              <div className="h-full min-h-20 flex flex-col items-center justify-center text-center text-xs text-on-surface-variant/60 gap-1.5">
-                <Calculator size={18} className="opacity-40" />
+              <div className="h-full min-h-20 flex flex-col items-center justify-center text-center text-xs text-on-surface-variant gap-1.5">
+                <Calculator size={18} aria-hidden="true" />
                 <span>Belum ada riwayat kalkulasi.</span>
               </div>
             ) : (
@@ -199,7 +199,7 @@ export default function CalculatorModal({ isOpen, onClose }: CalculatorModalProp
                   <article
                     key={idx}
                     id={`calculator-history-item-${idx}`}
-                    className="p-2.5 bg-surface-container-lowest border border-outline-variant rounded-xl flex flex-col items-end gap-1 cursor-pointer hover:border-signal-teal transition-colors"
+                    className="p-2.5 bg-surface-container-lowest border border-outline-variant rounded-lg flex flex-col items-end gap-1 cursor-pointer hover:border-outline transition-colors"
                     onClick={() => {
                       setDisplay(parts[1]);
                       setEquation('');
@@ -207,8 +207,8 @@ export default function CalculatorModal({ isOpen, onClose }: CalculatorModalProp
                     }}
                     title="Salin hasil ke kalkulator"
                   >
-                    <span className="text-[10px] text-on-surface-variant font-mono tracking-tight text-right break-all w-full">{parts[0]}</span>
-                    <output className="text-sm font-extrabold text-secondary font-mono tracking-tight block">{parts[1]}</output>
+                    <span className="text-[11px] text-on-surface-variant font-mono tracking-tight text-right break-all w-full">{parts[0]}</span>
+                    <output className="text-sm font-bold text-on-surface font-mono tracking-tight tabular-nums block">{parts[1]}</output>
                   </article>
                 );
               })
@@ -217,7 +217,7 @@ export default function CalculatorModal({ isOpen, onClose }: CalculatorModalProp
         </aside>
 
         {/* Keypad Panel */}
-        <main id="calculator-keypad-panel" className="w-full md:w-[340px] shrink-0 flex flex-col bg-surface-container-lowest">
+        <div id="calculator-keypad-panel" className="w-full md:w-[320px] shrink-0 flex flex-col bg-surface-container-lowest">
           {/* Screen Display */}
           <output id="calculator-display-output" className="p-4 flex flex-col justify-end items-end bg-surface-dim border-b border-outline-variant min-h-24 select-all font-mono block">
             {equation && (
@@ -225,7 +225,7 @@ export default function CalculatorModal({ isOpen, onClose }: CalculatorModalProp
                 {equation}
               </span>
             )}
-            <span id="calculator-result-text" className="text-3xl font-black text-on-surface tracking-tight mt-1 truncate max-w-full block">
+            <span id="calculator-result-text" className="text-3xl font-bold text-on-surface tracking-tight tabular-nums mt-1 truncate max-w-full block">
               {display.toLocaleString()}
             </span>
           </output>
@@ -233,66 +233,66 @@ export default function CalculatorModal({ isOpen, onClose }: CalculatorModalProp
           {/* Keyboard Grid */}
           <section id="calculator-keypad-grid" aria-label="Tombol Angka dan Operator Kalkulator" className="flex-1 p-3.5 grid grid-cols-4 gap-2">
             {/* Row 1 */}
-            <button id="btn-calc-clear" type="button" onClick={handleClear} className="h-11 rounded-lg bg-error-container hover:opacity-90 text-on-error-container font-bold text-sm transition-colors cursor-pointer">
+            <button id="btn-calc-clear" type="button" onClick={handleClear} className="h-11 rounded-lg bg-error-container hover:opacity-90 text-on-error-container font-semibold text-sm transition-colors cursor-pointer">
               C
             </button>
-            <button id="btn-calc-toggle-sign" type="button" onClick={handleToggleSign} className="h-11 rounded-lg bg-surface-container-high hover:bg-surface-container-highest text-on-surface font-bold text-sm transition-colors cursor-pointer">
+            <button id="btn-calc-toggle-sign" type="button" onClick={handleToggleSign} className="h-11 rounded-lg bg-surface-container-high hover:bg-surface-container-highest text-on-surface font-semibold text-sm transition-colors cursor-pointer">
               +/-
             </button>
-            <button id="btn-calc-percent" type="button" onClick={handlePercentage} className="h-11 rounded-lg bg-surface-container-high hover:bg-surface-container-highest text-on-surface font-bold text-sm transition-colors cursor-pointer">
+            <button id="btn-calc-percent" type="button" onClick={handlePercentage} className="h-11 rounded-lg bg-surface-container-high hover:bg-surface-container-highest text-on-surface font-semibold text-sm transition-colors cursor-pointer">
               %
             </button>
-            <button id="btn-calc-divide" type="button" onClick={() => handleOperator('÷')} className="h-11 rounded-lg bg-primary-container hover:bg-primary hover:text-on-primary text-on-primary-container font-bold text-base transition-colors cursor-pointer">
+            <button id="btn-calc-divide" type="button" onClick={() => handleOperator('÷')} className="h-11 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface font-semibold text-base transition-colors cursor-pointer">
               ÷
             </button>
 
             {/* Row 2 */}
-            <button id="btn-calc-7" type="button" onClick={() => handleInput('7')} className="h-11 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface font-bold text-base font-mono transition-colors cursor-pointer">
+            <button id="btn-calc-7" type="button" onClick={() => handleInput('7')} className="h-11 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface font-semibold text-base font-mono transition-colors cursor-pointer">
               7
             </button>
-            <button id="btn-calc-8" type="button" onClick={() => handleInput('8')} className="h-11 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface font-bold text-base font-mono transition-colors cursor-pointer">
+            <button id="btn-calc-8" type="button" onClick={() => handleInput('8')} className="h-11 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface font-semibold text-base font-mono transition-colors cursor-pointer">
               8
             </button>
-            <button id="btn-calc-9" type="button" onClick={() => handleInput('9')} className="h-11 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface font-bold text-base font-mono transition-colors cursor-pointer">
+            <button id="btn-calc-9" type="button" onClick={() => handleInput('9')} className="h-11 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface font-semibold text-base font-mono transition-colors cursor-pointer">
               9
             </button>
-            <button id="btn-calc-multiply" type="button" onClick={() => handleOperator('×')} className="h-11 rounded-lg bg-primary-container hover:bg-primary hover:text-on-primary text-on-primary-container font-bold text-base transition-colors cursor-pointer">
+            <button id="btn-calc-multiply" type="button" onClick={() => handleOperator('×')} className="h-11 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface font-semibold text-base transition-colors cursor-pointer">
               ×
             </button>
 
             {/* Row 3 */}
-            <button id="btn-calc-4" type="button" onClick={() => handleInput('4')} className="h-11 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface font-bold text-base font-mono transition-colors cursor-pointer">
+            <button id="btn-calc-4" type="button" onClick={() => handleInput('4')} className="h-11 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface font-semibold text-base font-mono transition-colors cursor-pointer">
               4
             </button>
-            <button id="btn-calc-5" type="button" onClick={() => handleInput('5')} className="h-11 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface font-bold text-base font-mono transition-colors cursor-pointer">
+            <button id="btn-calc-5" type="button" onClick={() => handleInput('5')} className="h-11 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface font-semibold text-base font-mono transition-colors cursor-pointer">
               5
             </button>
-            <button id="btn-calc-6" type="button" onClick={() => handleInput('6')} className="h-11 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface font-bold text-base font-mono transition-colors cursor-pointer">
+            <button id="btn-calc-6" type="button" onClick={() => handleInput('6')} className="h-11 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface font-semibold text-base font-mono transition-colors cursor-pointer">
               6
             </button>
-            <button id="btn-calc-subtract" type="button" onClick={() => handleOperator('-')} className="h-11 rounded-lg bg-primary-container hover:bg-primary hover:text-on-primary text-on-primary-container font-bold text-base transition-colors cursor-pointer">
+            <button id="btn-calc-subtract" type="button" onClick={() => handleOperator('-')} className="h-11 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface font-semibold text-base transition-colors cursor-pointer">
               -
             </button>
 
             {/* Row 4 */}
-            <button id="btn-calc-1" type="button" onClick={() => handleInput('1')} className="h-11 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface font-bold text-base font-mono transition-colors cursor-pointer">
+            <button id="btn-calc-1" type="button" onClick={() => handleInput('1')} className="h-11 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface font-semibold text-base font-mono transition-colors cursor-pointer">
               1
             </button>
-            <button id="btn-calc-2" type="button" onClick={() => handleInput('2')} className="h-11 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface font-bold text-base font-mono transition-colors cursor-pointer">
+            <button id="btn-calc-2" type="button" onClick={() => handleInput('2')} className="h-11 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface font-semibold text-base font-mono transition-colors cursor-pointer">
               2
             </button>
-            <button id="btn-calc-3" type="button" onClick={() => handleInput('3')} className="h-11 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface font-bold text-base font-mono transition-colors cursor-pointer">
+            <button id="btn-calc-3" type="button" onClick={() => handleInput('3')} className="h-11 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface font-semibold text-base font-mono transition-colors cursor-pointer">
               3
             </button>
-            <button id="btn-calc-add" type="button" onClick={() => handleOperator('+')} className="h-11 rounded-lg bg-primary-container hover:bg-primary hover:text-on-primary text-on-primary-container font-bold text-base transition-colors cursor-pointer">
+            <button id="btn-calc-add" type="button" onClick={() => handleOperator('+')} className="h-11 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface font-semibold text-base transition-colors cursor-pointer">
               +
             </button>
 
             {/* Row 5 */}
-            <button id="btn-calc-0" type="button" onClick={() => handleInput('0')} className="h-11 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface font-bold text-base font-mono transition-colors cursor-pointer">
+            <button id="btn-calc-0" type="button" onClick={() => handleInput('0')} className="h-11 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface font-semibold text-base font-mono transition-colors cursor-pointer">
               0
             </button>
-            <button id="btn-calc-decimal" type="button" onClick={() => handleInput('.')} className="h-11 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface font-bold text-base font-mono transition-colors cursor-pointer">
+            <button id="btn-calc-decimal" type="button" onClick={() => handleInput('.')} className="h-11 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-on-surface font-semibold text-base font-mono transition-colors cursor-pointer">
               .
             </button>
             <button id="btn-calc-backspace" type="button" onClick={handleBackspace} className="h-11 rounded-lg bg-surface-container-high hover:bg-surface-container-highest text-on-surface flex items-center justify-center transition-colors cursor-pointer" aria-label="Hapus Angka Terakhir">
@@ -302,7 +302,7 @@ export default function CalculatorModal({ isOpen, onClose }: CalculatorModalProp
               =
             </button>
           </section>
-        </main>
+        </div>
       </section>
     </ModalDialog>
   );

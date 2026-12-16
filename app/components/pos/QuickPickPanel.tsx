@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { LayoutGrid, RefreshCw, Plus } from 'lucide-react';
+import { LayoutGrid, RefreshCw } from 'lucide-react';
 import type { CartItem } from '@/types/pos';
 import { resolveProductStock } from '@/lib/pos/cart-stock';
 import {
@@ -90,9 +90,9 @@ export default function QuickPickPanel({ onSelectProduct, cartItems = [] }: Quic
               type="button"
               aria-pressed={category === cat}
               onClick={() => setCategory(cat)}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
                 category === cat
-                  ? 'bg-primary-container text-on-primary-container border-signal-teal/40'
+                  ? 'bg-surface-container-highest text-on-surface border-outline font-semibold'
                   : 'bg-surface-container-low text-on-surface-variant border-outline-variant hover:text-on-surface'
               }`}
             >
@@ -114,7 +114,7 @@ export default function QuickPickPanel({ onSelectProduct, cartItems = [] }: Quic
 
       {loading && products.length === 0 ? (
         <div className="py-4 text-center text-xs text-on-surface-variant flex items-center justify-center gap-2">
-          <LayoutGrid size={14} className="animate-pulse text-primary" aria-hidden="true" />
+          <LayoutGrid size={14} className="text-on-surface-variant" aria-hidden="true" />
           <span>Memuat produk cepat...</span>
         </div>
       ) : filtered.length === 0 ? (
@@ -143,34 +143,32 @@ export default function QuickPickPanel({ onSelectProduct, cartItems = [] }: Quic
                     : `Tambah ${product.name}`
                 }
                 onClick={() => onSelectProduct(product.barcode)}
-                className={`group text-left p-2 rounded-lg bg-surface-container-low border border-outline-variant transition-colors flex flex-col justify-between gap-1 ${
+                className={`group text-left p-2.5 rounded-lg bg-surface-container-low border border-outline-variant transition-colors flex flex-col justify-between gap-1.5 ${
                   unavailable
-                    ? 'opacity-45 cursor-not-allowed'
-                    : 'hover:bg-surface-container-high hover:border-signal-teal/50 cursor-pointer'
+                    ? 'opacity-65 cursor-not-allowed'
+                    : 'hover:bg-surface-container-high hover:border-outline cursor-pointer'
                 }`}
               >
-                <div className="flex items-start justify-between gap-1">
-                  <span className="text-xs font-semibold text-on-surface leading-tight line-clamp-2">
+                <div className="flex items-start justify-between gap-1.5">
+                  <span className="text-xs font-medium text-on-surface leading-tight line-clamp-2">
                     {product.name}
                   </span>
-                  {inCartQty > 0 ? (
-                    <span className="px-1.5 py-0.5 rounded bg-primary/15 text-primary font-mono text-[10px] font-bold shrink-0">
+                  {inCartQty > 0 && (
+                    <span className="px-1.5 py-0.5 rounded bg-surface-container-highest text-on-surface font-mono text-[11px] font-semibold shrink-0">
                       {inCartQty}x
                     </span>
-                  ) : (
-                    <Plus size={12} className="text-primary opacity-70 group-hover:opacity-100 shrink-0 mt-0.5" aria-hidden="true" />
                   )}
                 </div>
-                <div className="flex items-center justify-between gap-1 pt-0.5">
-                  <span className="font-mono text-[11px] font-bold text-primary">
+                <div className="flex items-center justify-between gap-1">
+                  <span className={`font-mono text-xs font-semibold ${unavailable ? 'text-on-surface-variant' : 'text-on-surface'}`}>
                     Rp {Number(product.sell_price).toLocaleString('id-ID')}
                   </span>
                   <span
-                    className={`font-mono text-[10px] ${
+                    className={`font-mono text-[11px] ${
                       outOfStock
-                        ? 'text-error font-bold'
+                        ? 'text-error font-semibold'
                         : atMax
-                        ? 'text-warning font-bold'
+                        ? 'text-warning font-semibold'
                         : 'text-on-surface-variant'
                     }`}
                   >

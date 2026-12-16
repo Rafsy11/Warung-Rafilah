@@ -2,7 +2,7 @@
 
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import type { ConversionMap } from '@/types/api';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import { RefreshCw, Scale, X, Plus, AlertCircle, Loader2, Trash2 } from 'lucide-react';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { Product } from '../AdminWorkspace';
@@ -213,7 +213,7 @@ export default function ProductConversionTab({
       });
 
       if (res.ok) {
-        onToast(`✓ Berhasil mengonversi ${sourceQtyNum} ${selectedSourceProduct.name} menjadi ${sourceQtyNum * ratioNum} ${selectedDestProduct.name}.`, 'success');
+        onToast(`Berhasil mengonversi ${sourceQtyNum} ${selectedSourceProduct.name} menjadi ${sourceQtyNum * ratioNum} ${selectedDestProduct.name}.`, 'success');
         setSelectedSourceProduct(null);
         setSelectedDestProduct(null);
         setConvertSourceQty('1');
@@ -259,7 +259,7 @@ export default function ProductConversionTab({
       });
 
       if (res.ok) {
-        onToast('✓ Peta konversi berhasil disimpan.', 'success');
+        onToast('Peta konversi berhasil disimpan.', 'success');
         setMapSourceProduct(null);
         setMapDestProduct(null);
         setMapRatio('');
@@ -306,7 +306,7 @@ export default function ProductConversionTab({
       });
 
       if (res.ok) {
-        onToast(`✓ Berhasil mengonversi ${sourceQtyNum} ${map.source_name} menjadi ${sourceQtyNum * ratioNum} ${map.dest_name}.`, 'success');
+        onToast(`Berhasil mengonversi ${sourceQtyNum} ${map.source_name} menjadi ${sourceQtyNum * ratioNum} ${map.dest_name}.`, 'success');
         setQuickConvertQtys(prev => ({ ...prev, [map.id]: '1' }));
         fetchProducts();
         fetchConversionMaps();
@@ -335,7 +335,7 @@ export default function ProductConversionTab({
         body: JSON.stringify({ id: deleteTargetId }),
       });
       if (res.ok) {
-        onToast('✓ Peta konversi berhasil dihapus.', 'success');
+        onToast('Peta konversi berhasil dihapus.', 'success');
         fetchConversionMaps();
       } else {
         onToast('Gagal menghapus peta konversi.', 'error');
@@ -352,33 +352,34 @@ export default function ProductConversionTab({
     <section id="product-conversion-tab-container" className="flex-1 min-w-0 flex flex-col xl:flex-row gap-3.5 overflow-y-auto xl:overflow-hidden h-full w-full">
       {/* LEFT: Manual Conversion */}
       <div className="w-full xl:w-[400px] bg-surface-container-lowest rounded-xl border border-outline-variant p-4 sm:p-5 flex flex-col shrink-0 overflow-y-auto">
-        <div className="flex items-center gap-2 mb-4 shrink-0 border-b border-outline-variant/30 pb-3">
-          <RefreshCw size={18} className="text-secondary" />
-          <h3 className="font-headline-sm text-headline-sm text-on-surface font-bold">
-            Manual: Konversi Bungkus → Eceran
+        <div className="flex items-center gap-2 mb-4 shrink-0 border-b border-outline-variant pb-3">
+          <RefreshCw size={16} className="text-on-surface-variant" aria-hidden="true" />
+          <h3 className="text-sm font-semibold text-on-surface">
+            Konversi Manual (Bungkus ke Eceran)
           </h3>
         </div>
 
         <form onSubmit={handleSubmitConversion} className="flex flex-col gap-4">
           {/* Source Product Search */}
           <div className="flex flex-col gap-1.5 relative">
-            <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
-              Produk Asal (Bungkus / Box) *
+            <label className="text-xs font-medium text-on-surface-variant">
+              Produk asal (bungkus / dus) *
             </label>
             {selectedSourceProduct ? (
               <div className="flex justify-between items-center bg-surface-dim border border-outline-variant rounded-lg p-3">
                 <div className="flex flex-col">
                   <span className="font-semibold text-on-surface text-sm">{selectedSourceProduct.name}</span>
                   <span className="text-xs text-on-surface-variant font-mono">
-                    {selectedSourceProduct.barcode} | Stok: {Number(selectedSourceProduct.stock_qty)} {selectedSourceProduct.unit}
+                    {selectedSourceProduct.barcode} · Stok: {Number(selectedSourceProduct.stock_qty)} {selectedSourceProduct.unit}
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setSelectedSourceProduct(null)}
+                  aria-label="Hapus pilihan produk asal"
                   className="p-1 hover:bg-surface-container-high rounded text-on-surface-variant transition-colors cursor-pointer"
                 >
-                  <X size={16} />
+                  <X size={15} />
                 </button>
               </div>
             ) : (
@@ -388,7 +389,7 @@ export default function ProductConversionTab({
                   placeholder="Cari produk asal..."
                   value={sourceSearch}
                   onChange={e => setSourceSearch(e.target.value)}
-                  className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-colors"
+                  className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface text-sm focus:border-primary outline-none transition-colors"
                 />
                 {sourceSuggestions.length > 0 && (
                   <div className="absolute top-full left-0 right-0 z-50 bg-surface-container-lowest border border-outline-variant rounded-lg mt-1 py-1 max-h-48 overflow-y-auto">
@@ -401,13 +402,13 @@ export default function ProductConversionTab({
                           setSourceSuggestions([]);
                           setConvertError('');
                         }}
-                        className="flex justify-between items-center px-4 py-2 cursor-pointer hover:bg-surface-container-high font-label-md text-label-md transition-colors"
+                        className="flex justify-between items-center px-3.5 py-2 cursor-pointer hover:bg-surface-container-high text-xs transition-colors"
                       >
                         <div className="flex flex-col text-left">
-                          <span className="font-semibold">{p.name}</span>
-                          <span className="text-[11px] opacity-60 font-mono">{p.barcode}</span>
+                          <span className="font-semibold text-on-surface">{p.name}</span>
+                          <span className="text-[11px] text-on-surface-variant font-mono">{p.barcode}</span>
                         </div>
-                        <span className="text-right font-semibold">Stok: {Number(p.stock_qty)} {p.unit}</span>
+                        <span className="text-right font-medium text-on-surface-variant tabular-nums">Stok: {Number(p.stock_qty)} {p.unit}</span>
                       </div>
                     ))}
                   </div>
@@ -418,23 +419,24 @@ export default function ProductConversionTab({
 
           {/* Destination Product Search */}
           <div className="flex flex-col gap-1.5 relative">
-            <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
-              Produk Tujuan (Batangan / Satuan) *
+            <label className="text-xs font-medium text-on-surface-variant">
+              Produk tujuan (batangan / satuan) *
             </label>
             {selectedDestProduct ? (
               <div className="flex justify-between items-center bg-surface-dim border border-outline-variant rounded-lg p-3">
                 <div className="flex flex-col">
                   <span className="font-semibold text-on-surface text-sm">{selectedDestProduct.name}</span>
                   <span className="text-xs text-on-surface-variant font-mono">
-                    {selectedDestProduct.barcode} | Stok: {Number(selectedDestProduct.stock_qty)} {selectedDestProduct.unit}
+                    {selectedDestProduct.barcode} · Stok: {Number(selectedDestProduct.stock_qty)} {selectedDestProduct.unit}
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setSelectedDestProduct(null)}
+                  aria-label="Hapus pilihan produk tujuan"
                   className="p-1 hover:bg-surface-container-high rounded text-on-surface-variant transition-colors cursor-pointer"
                 >
-                  <X size={16} />
+                  <X size={15} />
                 </button>
               </div>
             ) : (
@@ -444,7 +446,7 @@ export default function ProductConversionTab({
                   placeholder="Cari produk tujuan..."
                   value={destSearch}
                   onChange={e => setDestSearch(e.target.value)}
-                  className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-colors"
+                  className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface text-sm focus:border-primary outline-none transition-colors"
                 />
                 {destSuggestions.length > 0 && (
                   <div className="absolute top-full left-0 right-0 z-50 bg-surface-container-lowest border border-outline-variant rounded-lg mt-1 py-1 max-h-48 overflow-y-auto">
@@ -457,13 +459,13 @@ export default function ProductConversionTab({
                           setDestSuggestions([]);
                           setConvertError('');
                         }}
-                        className="flex justify-between items-center px-4 py-2 cursor-pointer hover:bg-surface-container-high font-label-md text-label-md transition-colors"
+                        className="flex justify-between items-center px-3.5 py-2 cursor-pointer hover:bg-surface-container-high text-xs transition-colors"
                       >
                         <div className="flex flex-col text-left">
-                          <span className="font-semibold">{p.name}</span>
-                          <span className="text-[11px] opacity-60 font-mono">{p.barcode}</span>
+                          <span className="font-semibold text-on-surface">{p.name}</span>
+                          <span className="text-[11px] text-on-surface-variant font-mono">{p.barcode}</span>
                         </div>
-                        <span className="text-right font-semibold">Stok: {Number(p.stock_qty)} {p.unit}</span>
+                        <span className="text-right font-medium text-on-surface-variant tabular-nums">Stok: {Number(p.stock_qty)} {p.unit}</span>
                       </div>
                     ))}
                   </div>
@@ -475,26 +477,26 @@ export default function ProductConversionTab({
           {/* Conversion Values */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div className="flex flex-col gap-1.5">
-              <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider font-semibold">Jumlah Bungkus *</label>
+              <label className="text-xs font-medium text-on-surface-variant">Jumlah bungkus *</label>
               <input
                 type="number"
                 min="1"
                 value={convertSourceQty}
                 onChange={e => setConvertSourceQty(e.target.value)}
-                className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-colors"
+                className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface text-sm font-mono focus:border-primary outline-none transition-colors"
                 required
                 disabled={saving}
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider font-semibold">Rasio (Isi per Pack) *</label>
+              <label className="text-xs font-medium text-on-surface-variant">Rasio (isi per kemasan) *</label>
               <input
                 type="number"
                 min="1"
-                placeholder="e.g. 12"
+                placeholder="Misal: 12"
                 value={convertRatio}
                 onChange={e => setConvertRatio(e.target.value)}
-                className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-colors"
+                className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface text-sm font-mono focus:border-primary outline-none transition-colors"
                 required
                 disabled={saving}
               />
@@ -503,33 +505,33 @@ export default function ProductConversionTab({
 
           {/* Notes */}
           <div className="flex flex-col gap-1.5">
-            <label className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Catatan Opsional</label>
+            <label className="text-xs font-medium text-on-surface-variant">Catatan opsional</label>
             <input
               type="text"
-              placeholder="e.g. Buka bungkus baru"
+              placeholder="Misal: Buka bungkus baru"
               value={convertNote}
               onChange={e => setConvertNote(e.target.value)}
-              className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-colors"
+              className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface text-sm focus:border-primary outline-none transition-colors"
               disabled={saving}
             />
           </div>
 
           {/* Preview */}
           {selectedSourceProduct && selectedDestProduct && convertSourceQty && convertRatio && (
-            <div className="bg-secondary-container/10 border border-secondary/20 rounded-xl p-3 flex flex-col gap-1 text-xs">
-              <span className="font-semibold text-secondary uppercase tracking-wider">Preview Konversi</span>
-              <p className="text-on-surface">
-                Mengurangi <strong className="text-error">{convertSourceQty} {selectedSourceProduct.unit}</strong> dari {selectedSourceProduct.name}
+            <div className="bg-surface-container-low border border-outline-variant rounded-lg p-3 flex flex-col gap-1 text-xs">
+              <span className="font-semibold text-on-surface">Pratinjau konversi</span>
+              <p className="text-on-surface-variant">
+                Mengurangi <strong className="text-error tabular-nums">{convertSourceQty} {selectedSourceProduct.unit}</strong> dari {selectedSourceProduct.name}
               </p>
-              <p className="text-on-surface">
-                Menambah <strong className="text-emerald-400">{(Number(convertSourceQty) * Number(convertRatio)) || 0} {selectedDestProduct.unit}</strong> ke {selectedDestProduct.name}
+              <p className="text-on-surface-variant">
+                Menambah <strong className="text-success tabular-nums">{(Number(convertSourceQty) * Number(convertRatio)) || 0} {selectedDestProduct.unit}</strong> ke {selectedDestProduct.name}
               </p>
             </div>
           )}
 
           {convertError && (
-            <div className="flex items-center gap-2 bg-error-container text-on-error-container rounded-lg p-3 font-body-md text-body-md">
-              <AlertCircle size={16} className="shrink-0" />
+            <div role="alert" className="flex items-center gap-2 bg-error-container text-on-error-container border border-error/25 rounded-lg p-3 text-xs font-medium">
+              <AlertCircle size={15} className="shrink-0" aria-hidden="true" />
               <span>{convertError}</span>
             </div>
           )}
@@ -537,43 +539,43 @@ export default function ProductConversionTab({
           <button
             type="submit"
             disabled={saving || !selectedSourceProduct || !selectedDestProduct || !convertSourceQty || !convertRatio}
-            className="bg-secondary-container hover:bg-secondary-container/85 text-on-secondary-container font-label-md text-label-md font-bold rounded-xl py-3 flex items-center justify-center gap-2 transition-all active:scale-[0.98] border border-secondary/30 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer w-full"
+            className="bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold rounded-lg py-2.5 flex items-center justify-center gap-2 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer w-full"
           >
-            {saving ? <Loader2 size={18} className="animate-spin" /> : 'PROSES KONVERSI SEKARANG'}
+            {saving ? <Loader2 size={16} className="animate-spin" /> : 'Proses Konversi'}
           </button>
         </form>
       </div>
 
       {/* RIGHT: Auto-Conversion Maps */}
-      <div className="flex-1 flex flex-col bg-surface-container rounded-xl border border-outline-variant p-5 overflow-hidden">
-        <div className="flex items-center gap-2 mb-4 shrink-0 border-b border-outline-variant/30 pb-3">
-          <Scale size={18} className="text-secondary" />
-          <h3 className="font-headline-sm text-headline-sm text-on-surface font-bold">
-            Otomatis: Peta Auto-Split Kemasan Ritel
+      <div className="flex-1 flex flex-col bg-surface-container rounded-xl border border-outline-variant p-4 sm:p-5 overflow-hidden">
+        <div className="flex items-center gap-2 mb-4 shrink-0 border-b border-outline-variant pb-3">
+          <Scale size={16} className="text-on-surface-variant" aria-hidden="true" />
+          <h3 className="text-sm font-semibold text-on-surface">
+            Peta Konversi Otomatis
           </h3>
         </div>
 
         {/* Create Map Form */}
-        <form onSubmit={handleSubmitConversionMap} className="bg-surface-dim border border-outline-variant/50 rounded-xl p-4 mb-4 flex flex-col gap-3 shrink-0">
-          <span className="font-bold text-xs text-secondary uppercase tracking-wider">Hubungkan Produk & Auto-Split</span>
-          
+        <form onSubmit={handleSubmitConversionMap} className="bg-surface-dim border border-outline-variant rounded-xl p-4 mb-4 flex flex-col gap-3 shrink-0">
+          <span className="font-semibold text-xs text-on-surface">Hubungkan produk &amp; pecah otomatis</span>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {/* Source Product */}
             <div className="flex flex-col gap-1.5 relative text-left">
-              <label className="text-[10px] text-on-surface-variant uppercase tracking-wider font-semibold">Produk Kemasan Besar *</label>
+              <label className="text-xs font-medium text-on-surface-variant">Produk kemasan besar *</label>
               {mapSourceProduct ? (
-                <div className="flex justify-between items-center bg-surface-container rounded-lg px-2.5 py-1.5 text-xs">
-                  <span className="font-semibold text-on-surface truncate max-w-[120px]">{mapSourceProduct.name}</span>
-                  <button type="button" onClick={() => setMapSourceProduct(null)} className="text-on-surface-variant hover:text-error ml-1"><X size={14} /></button>
+                <div className="flex justify-between items-center bg-surface-container border border-outline-variant rounded-lg px-2.5 py-2 text-xs">
+                  <span className="font-semibold text-on-surface truncate">{mapSourceProduct.name}</span>
+                  <button type="button" onClick={() => setMapSourceProduct(null)} aria-label="Hapus produk kemasan besar" className="text-on-surface-variant hover:text-error ml-1 cursor-pointer"><X size={14} /></button>
                 </div>
               ) : (
                 <>
                   <input
                     type="text"
-                    placeholder="e.g. Rokok Bungkus"
+                    placeholder="Misal: Rokok Bungkus"
                     value={mapSourceSearch}
                     onChange={e => setMapSourceSearch(e.target.value)}
-                    className="bg-surface-container border border-outline-variant/60 rounded-lg px-2.5 py-1.5 text-xs text-on-surface focus:border-secondary outline-none w-full"
+                    className="bg-surface-container border border-outline-variant rounded-lg px-3 py-2 text-xs text-on-surface focus:border-primary outline-none w-full"
                   />
                   {mapSourceSuggestions.length > 0 && (
                     <div className="absolute top-full left-0 right-0 z-50 bg-surface-container-lowest border border-outline-variant rounded-lg mt-1 py-1 max-h-36 overflow-y-auto">
@@ -586,10 +588,10 @@ export default function ProductConversionTab({
                             setMapSourceSuggestions([]);
                             setMapError('');
                           }}
-                          className="px-3 py-1.5 cursor-pointer hover:bg-surface-container-high text-xs transition-colors flex justify-between"
+                          className="px-3 py-1.5 cursor-pointer hover:bg-surface-container-high text-xs transition-colors flex justify-between gap-2"
                         >
-                          <span className="font-semibold truncate max-w-[100px]">{p.name}</span>
-                          <span className="opacity-60 font-mono">Stok: {Number(p.stock_qty)}</span>
+                          <span className="font-medium text-on-surface truncate">{p.name}</span>
+                          <span className="text-on-surface-variant font-mono shrink-0 tabular-nums">Stok: {Number(p.stock_qty)}</span>
                         </div>
                       ))}
                     </div>
@@ -600,20 +602,20 @@ export default function ProductConversionTab({
 
             {/* Dest Product */}
             <div className="flex flex-col gap-1.5 relative text-left">
-              <label className="text-[10px] text-on-surface-variant uppercase tracking-wider font-semibold">Produk Satuan Eceran *</label>
+              <label className="text-xs font-medium text-on-surface-variant">Produk satuan eceran *</label>
               {mapDestProduct ? (
-                <div className="flex justify-between items-center bg-surface-container rounded-lg px-2.5 py-1.5 text-xs">
-                  <span className="font-semibold text-on-surface truncate max-w-[120px]">{mapDestProduct.name}</span>
-                  <button type="button" onClick={() => setMapDestProduct(null)} className="text-on-surface-variant hover:text-error ml-1"><X size={14} /></button>
+                <div className="flex justify-between items-center bg-surface-container border border-outline-variant rounded-lg px-2.5 py-2 text-xs">
+                  <span className="font-semibold text-on-surface truncate">{mapDestProduct.name}</span>
+                  <button type="button" onClick={() => setMapDestProduct(null)} aria-label="Hapus produk satuan eceran" className="text-on-surface-variant hover:text-error ml-1 cursor-pointer"><X size={14} /></button>
                 </div>
               ) : (
                 <>
                   <input
                     type="text"
-                    placeholder="e.g. Rokok Batangan"
+                    placeholder="Misal: Rokok Batangan"
                     value={mapDestSearch}
                     onChange={e => setMapDestSearch(e.target.value)}
-                    className="bg-surface-container border border-outline-variant/60 rounded-lg px-2.5 py-1.5 text-xs text-on-surface focus:border-secondary outline-none w-full"
+                    className="bg-surface-container border border-outline-variant rounded-lg px-3 py-2 text-xs text-on-surface focus:border-primary outline-none w-full"
                   />
                   {mapDestSuggestions.length > 0 && (
                     <div className="absolute top-full left-0 right-0 z-50 bg-surface-container-lowest border border-outline-variant rounded-lg mt-1 py-1 max-h-36 overflow-y-auto">
@@ -626,10 +628,10 @@ export default function ProductConversionTab({
                             setMapDestSuggestions([]);
                             setMapError('');
                           }}
-                          className="px-3 py-1.5 cursor-pointer hover:bg-surface-container-high text-xs transition-colors flex justify-between"
+                          className="px-3 py-1.5 cursor-pointer hover:bg-surface-container-high text-xs transition-colors flex justify-between gap-2"
                         >
-                          <span className="font-semibold truncate max-w-[100px]">{p.name}</span>
-                          <span className="opacity-60 font-mono">Stok: {Number(p.stock_qty)}</span>
+                          <span className="font-medium text-on-surface truncate">{p.name}</span>
+                          <span className="text-on-surface-variant font-mono shrink-0 tabular-nums">Stok: {Number(p.stock_qty)}</span>
                         </div>
                       ))}
                     </div>
@@ -641,29 +643,29 @@ export default function ProductConversionTab({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
             <div className="flex flex-col gap-1.5 sm:col-span-2 text-left">
-              <label className="text-[10px] text-on-surface-variant uppercase tracking-wider font-semibold">Rasio Konversi (1 Bungkus = N Batang) *</label>
+              <label className="text-xs font-medium text-on-surface-variant">Rasio konversi (1 kemasan = N satuan) *</label>
               <input
                 type="number"
                 min="1"
-                placeholder="e.g. 12"
+                placeholder="Misal: 12"
                 value={mapRatio}
                 onChange={e => setMapRatio(e.target.value)}
-                className="bg-surface-container border border-outline-variant/60 rounded-lg px-2.5 py-1.5 text-xs text-on-surface focus:border-secondary outline-none"
+                className="bg-surface-container border border-outline-variant rounded-lg px-3 py-2 text-xs font-mono text-on-surface focus:border-primary outline-none"
               />
             </div>
 
             <button
               type="submit"
               disabled={saving || !mapSourceProduct || !mapDestProduct || !mapRatio}
-              className="bg-secondary-container hover:bg-secondary-container/85 border border-secondary/20 text-on-secondary-container font-label-md text-label-md font-bold rounded-lg py-2 flex items-center justify-center gap-1 cursor-pointer transition-all disabled:opacity-40"
+              className="bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface text-xs font-semibold rounded-lg py-2 flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-40"
             >
-              <Plus size={14} /> Hubungkan
+              <Plus size={14} aria-hidden="true" /> Hubungkan
             </button>
           </div>
 
           {mapError && (
-            <div className="text-[11px] text-error font-medium flex items-center gap-1">
-              <AlertCircle size={12} /> {mapError}
+            <div role="alert" className="text-xs text-error font-medium flex items-center gap-1.5">
+              <AlertCircle size={13} aria-hidden="true" /> {mapError}
             </div>
           )}
         </form>
@@ -672,40 +674,40 @@ export default function ProductConversionTab({
         <div tabIndex={0} role="region" aria-label="Daftar pemetaan konversi produk" className="flex-1 responsive-table-region border border-outline-variant rounded-lg bg-surface-dim">
           {loadingConversionMaps ? (
             <div className="flex items-center justify-center py-12 text-on-surface-variant text-xs">
-              <Loader2 size={16} className="animate-spin mr-1.5" /> Loading...
+              <Loader2 size={15} className="animate-spin mr-1.5" aria-hidden="true" /> Memuat...
             </div>
           ) : conversionMaps.length === 0 ? (
-            <div className="text-center py-12 text-on-surface-variant opacity-60 text-xs italic">
-              Belum ada hubungan auto-split yang terdaftar.
+            <div className="text-center py-12 text-on-surface-variant text-xs">
+              Belum ada peta konversi otomatis yang terdaftar.
             </div>
           ) : (
-            <table className="w-full text-left border-collapse font-label-md text-label-md">
+            <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="bg-surface-container border-b border-outline-variant font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider sticky top-0 z-10">
-                  <th className="p-2.5 pl-4">Produk Kemasan</th>
+                <tr className="bg-surface-container border-b border-outline-variant text-xs font-medium text-on-surface-variant sticky top-0 z-10">
+                  <th className="p-2.5 pl-4">Produk kemasan</th>
                   <th className="p-2.5">Rasio</th>
-                  <th className="p-2.5">Produk Ritel</th>
-                  <th className="p-2.5 text-center">Auto-Split</th>
-                  <th className="p-2.5 text-center">Konversi Cepat</th>
+                  <th className="p-2.5">Produk eceran</th>
+                  <th className="p-2.5 text-center">Otomatis</th>
+                  <th className="p-2.5 text-center">Konversi cepat</th>
                   <th className="p-2.5 text-center w-16">Aksi</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-outline-variant/20">
+              <tbody className="divide-y divide-outline-variant/40">
                 {conversionMaps.map(m => (
-                  <tr key={m.id} className="hover:bg-surface-container-high/40 transition-colors">
+                  <tr key={m.id} className="hover:bg-surface-container-high/50 transition-colors">
                     <td className="p-2.5 pl-4">
                       <div className="font-semibold text-on-surface text-xs">{m.source_name}</div>
-                      <div className="text-[10px] text-on-surface-variant/70 font-mono">Stok: <strong className="text-secondary">{Number(m.source_stock)}</strong> {m.source_unit}</div>
+                      <div className="text-[11px] text-on-surface-variant font-mono tabular-nums">Stok: <strong className="text-on-surface">{Number(m.source_stock)}</strong> {m.source_unit}</div>
                     </td>
-                    <td className="p-2.5 font-mono text-xs font-bold text-primary">
+                    <td className="p-2.5 font-mono text-xs font-semibold text-on-surface tabular-nums">
                       1 → {m.conversion_ratio}
                     </td>
                     <td className="p-2.5">
                       <div className="font-semibold text-on-surface text-xs">{m.dest_name}</div>
-                      <div className="text-[10px] text-on-surface-variant/70 font-mono">Stok: <strong className="text-secondary">{Number(m.dest_stock)}</strong> {m.dest_unit}</div>
+                      <div className="text-[11px] text-on-surface-variant font-mono tabular-nums">Stok: <strong className="text-on-surface">{Number(m.dest_stock)}</strong> {m.dest_unit}</div>
                     </td>
                     <td className="p-2.5 text-center">
-                      <span className="bg-success-container text-on-success-container border border-success/25 px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider leading-none">
+                      <span className="bg-success-container text-on-success-container border border-success/25 px-2 py-0.5 rounded text-[11px] font-medium leading-none">
                         Aktif
                       </span>
                     </td>
@@ -714,29 +716,33 @@ export default function ProductConversionTab({
                         <input
                           type="number"
                           min="1"
+                          aria-label={`Jumlah pecah ${m.source_name}`}
                           value={quickConvertQtys[m.id] || '1'}
                           onChange={e => setQuickConvertQtys(prev => ({ ...prev, [m.id]: e.target.value }))}
-                          className="w-14 bg-surface-container border border-outline-variant/60 rounded px-1.5 py-1 text-center font-bold font-mono text-xs text-on-surface focus:border-primary outline-none"
+                          className="w-14 bg-surface-container border border-outline-variant rounded-md px-1.5 py-1 text-center font-medium font-mono text-xs text-on-surface focus:border-primary outline-none"
                           title="Jumlah bungkus yang ingin dikonversi"
                         />
                         <button
+                          type="button"
                           onClick={() => handleQuickConvert(m)}
                           disabled={saving}
-                          className="bg-primary hover:bg-primary/85 text-white rounded px-2.5 py-1 font-bold text-[9px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
+                          className="bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface rounded-md px-2.5 py-1 font-medium text-xs flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                           title="Konversi instan"
                         >
-                          <RefreshCw size={10} className={saving ? 'animate-spin' : ''} />
-                          Split
+                          <RefreshCw size={11} className={saving ? 'animate-spin' : ''} aria-hidden="true" />
+                          Pecah
                         </button>
                       </div>
                     </td>
                     <td className="p-2.5 text-center">
                       <button
+                        type="button"
                         onClick={() => handleDeleteConversionMap(m.id)}
-                        className="p-1 hover:bg-error-container/20 rounded text-error transition-colors cursor-pointer"
-                        title="Hapus Hubungan"
+                        aria-label={`Hapus peta konversi ${m.source_name}`}
+                        className="p-1.5 hover:bg-error-container hover:text-on-error-container rounded-md text-on-surface-variant transition-colors cursor-pointer"
+                        title="Hapus peta konversi"
                       >
-                        <Trash2 size={13} />
+                        <Trash2 size={13} aria-hidden="true" />
                       </button>
                     </td>
                   </tr>

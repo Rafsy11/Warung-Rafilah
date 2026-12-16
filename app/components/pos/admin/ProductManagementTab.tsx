@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Package, Trash2, Plus, Search, Loader2, Tag, Edit2, AlertCircle, Save, TrendingDown, CalendarX2, Camera, Upload, Download, FileSpreadsheet } from 'lucide-react';
+import { Package, Trash2, Plus, Search, Loader2, Tag, Edit2, AlertCircle, Save, Camera, Upload, Download, FileSpreadsheet } from 'lucide-react';
 import CameraScannerModal from '../CameraScannerModal';
 import ModalDialog from '@/components/ui/ModalDialog';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
@@ -138,11 +138,11 @@ export default function ProductManagementTab({
     const timer = setTimeout(() => {
       if (existing) {
         handleOpenEditForm(existing);
-        onToast(`✓ Menscan produk terdaftar: ${existing.name}`, 'success');
+        onToast(`Produk terdaftar dipindai: ${existing.name}`, 'success');
       } else {
         handleOpenAddForm();
         setBarcode(scannedBarcode.code);
-        onToast(`✓ Barcode baru terdeteksi: ${scannedBarcode.code}`, 'success');
+        onToast(`Barcode baru terdeteksi: ${scannedBarcode.code}`, 'success');
       }
     }, 150);
     return () => clearTimeout(timer);
@@ -252,7 +252,7 @@ export default function ProductManagementTab({
         try {
           const res = await fetch(`/api/products/${id}`, { method: 'DELETE' });
           if (res.ok) {
-            onToast(`✓ Produk "${prodName}" berhasil dinonaktifkan.`, 'success');
+            onToast(`Produk "${prodName}" berhasil dinonaktifkan.`, 'success');
             fetchProducts(searchQuery);
           } else {
             onToast('Gagal menonaktifkan produk.', 'error');
@@ -279,7 +279,7 @@ export default function ProductManagementTab({
             const res = await fetch(`/api/products/${id}`, { method: 'DELETE' });
             if (res.ok) successCount++;
           }
-          onToast(`✓ Berhasil menonaktifkan ${successCount} produk.`, 'success');
+          onToast(`Berhasil menonaktifkan ${successCount} produk.`, 'success');
           setSelectedProductIds([]);
           fetchProducts(searchQuery);
         } catch {
@@ -306,7 +306,7 @@ export default function ProductManagementTab({
       });
 
       if (res.ok) {
-        onToast(`✓ Berhasil menambahkan +${qty} stok untuk ${prod.name}.`, 'success');
+        onToast(`Berhasil menambahkan +${qty} stok untuk ${prod.name}.`, 'success');
         fetchProducts(searchQuery);
       } else {
         const err = await res.json();
@@ -382,7 +382,7 @@ export default function ProductManagementTab({
       });
 
       if (res.ok) {
-        onToast(editingProduct ? '✓ Produk berhasil diperbarui.' : '✓ Produk berhasil ditambahkan.', 'success');
+        onToast(editingProduct ? 'Produk berhasil diperbarui.' : 'Produk berhasil ditambahkan.', 'success');
         setShowForm(false);
         setEditingProduct(null);
         fetchProducts(searchQuery);
@@ -409,8 +409,7 @@ export default function ProductManagementTab({
       <div className="flex-1 min-w-0 flex flex-col bg-surface-container-lowest rounded-xl border border-outline-variant p-3.5 sm:p-4 overflow-hidden">
         <div className="flex flex-wrap justify-between items-center gap-2.5 mb-4 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <Package size={20} className="text-secondary shrink-0" />
-            <h2 className="font-heading text-base sm:text-lg text-on-surface font-bold">
+            <h2 className="font-heading text-base sm:text-lg text-on-surface font-semibold">
               Daftar Produk &amp; Stok
             </h2>
           </div>
@@ -463,63 +462,27 @@ export default function ProductManagementTab({
           </div>
         </div>
 
-        {/* ── Product Stats Cards ─────────────────────────────────────── */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 mb-4 shrink-0">
-
-          {/* Total SKU */}
-          <div
-            id="stat-total-produk"
-            className="flex items-center gap-3 bg-primary-container/20 border border-primary/15 rounded-xl px-4 py-3 transition-all hover:bg-primary-container/30"
-          >
-            <div className="p-2 rounded-lg bg-primary-container shrink-0">
-              <Package size={16} className="text-on-primary-container" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[10px] font-semibold text-on-surface-variant uppercase tracking-widest leading-none mb-1">Total SKU</p>
-              <p className="font-bold text-xl text-on-surface leading-none tabular-nums">
-                {loading ? <span className="inline-block w-8 h-5 bg-outline-variant/40 rounded animate-pulse" /> : stats.total}
-              </p>
-            </div>
+        {/* ── Product Stats Strip (Flat Stripe-style, icon-free) ───────── */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 bg-surface-container border border-outline-variant rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-outline-variant mb-4 shrink-0">
+          <div id="stat-total-produk" className="px-4 py-3 flex flex-col gap-1 min-w-0">
+            <p className="text-xs font-medium text-on-surface-variant">Total SKU</p>
+            <p className="font-bold font-mono text-xl text-on-surface leading-tight tabular-nums">
+              {loading ? '—' : stats.total}
+            </p>
           </div>
 
-          {/* Stok Kritis */}
-          <div
-            id="stat-stok-kritis"
-            className={`flex items-center gap-3 rounded-xl px-4 py-3 border transition-all ${
-              stats.lowStock > 0
-                ? 'bg-amber-500/10 border-amber-500/25 hover:bg-amber-500/15'
-                : 'bg-surface-container-low border-outline-variant/40 hover:bg-surface-container'
-            }`}
-          >
-            <div className={`p-2 rounded-lg shrink-0 ${stats.lowStock > 0 ? 'bg-amber-500/20' : 'bg-surface-container-highest'}`}>
-              <TrendingDown size={16} className={stats.lowStock > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-on-surface-variant'} />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[10px] font-semibold text-on-surface-variant uppercase tracking-widest leading-none mb-1">Stok Kritis</p>
-              <p className={`font-bold text-xl leading-none tabular-nums ${stats.lowStock > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-on-surface'}`}>
-                {loading ? <span className="inline-block w-8 h-5 bg-outline-variant/40 rounded animate-pulse" /> : stats.lowStock}
-              </p>
-            </div>
+          <div id="stat-stok-kritis" className="px-4 py-3 flex flex-col gap-1 min-w-0">
+            <p className="text-xs font-medium text-on-surface-variant">Stok kritis</p>
+            <p className={`font-bold font-mono text-xl leading-tight tabular-nums ${stats.lowStock > 0 ? 'text-warning' : 'text-on-surface'}`}>
+              {loading ? '—' : stats.lowStock}
+            </p>
           </div>
 
-          {/* Hampir Kadaluarsa */}
-          <div
-            id="stat-hampir-exp"
-            className={`flex items-center gap-3 rounded-xl px-4 py-3 border transition-all ${
-              stats.expiringSoon > 0
-                ? 'bg-error-container/20 border-error/25 hover:bg-error-container/30'
-                : 'bg-surface-container-low border-outline-variant/40 hover:bg-surface-container'
-            }`}
-          >
-            <div className={`p-2 rounded-lg shrink-0 ${stats.expiringSoon > 0 ? 'bg-error-container' : 'bg-surface-container-highest'}`}>
-              <CalendarX2 size={16} className={stats.expiringSoon > 0 ? 'text-on-error-container' : 'text-on-surface-variant'} />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[10px] font-semibold text-on-surface-variant uppercase tracking-widest leading-none mb-1">Hampir Exp</p>
-              <p className={`font-bold text-xl leading-none tabular-nums ${stats.expiringSoon > 0 ? 'text-error' : 'text-on-surface'}`}>
-                {loading ? <span className="inline-block w-8 h-5 bg-outline-variant/40 rounded animate-pulse" /> : stats.expiringSoon}
-              </p>
-            </div>
+          <div id="stat-hampir-exp" className="px-4 py-3 flex flex-col gap-1 min-w-0">
+            <p className="text-xs font-medium text-on-surface-variant">Hampir kedaluwarsa</p>
+            <p className={`font-bold font-mono text-xl leading-tight tabular-nums ${stats.expiringSoon > 0 ? 'text-error' : 'text-on-surface'}`}>
+              {loading ? '—' : stats.expiringSoon}
+            </p>
           </div>
         </div>
 
@@ -530,25 +493,25 @@ export default function ProductManagementTab({
             <input
               id="admin-product-search-input"
               type="text"
-              placeholder="Cari produk berdasarkan nama / barcode..."
+              placeholder="Cari produk berdasarkan nama atau barcode..."
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-10 pr-10 text-on-surface font-label-md text-label-md focus:border-secondary outline-none transition-colors placeholder:text-on-surface-variant/40"
+              className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-9 pr-9 text-on-surface text-sm focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/70"
             />
-            <Search size={18} className="absolute left-3 top-2.5 text-on-surface-variant/60" />
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant" aria-hidden="true" />
             <button
               type="button"
               onClick={() => setCameraScanTarget('search')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-on-surface-variant hover:text-secondary transition-colors cursor-pointer md:hidden"
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer md:hidden"
               title="Scan Barcode via Kamera HP untuk Cari Produk"
               aria-label="Scan Barcode Kamera Admin"
             >
-              <Camera size={18} />
+              <Camera size={17} />
             </button>
           </div>
           <button
             type="submit"
-            className="bg-surface-container-highest border border-outline-variant text-on-surface font-label-md text-label-md rounded-lg px-5 hover:bg-surface-container-high transition-colors cursor-pointer"
+            className="bg-surface-container-high border border-outline-variant text-on-surface text-xs font-semibold rounded-lg px-4 hover:bg-surface-container-highest transition-colors cursor-pointer"
           >
             Cari
           </button>
@@ -567,34 +530,38 @@ export default function ProductManagementTab({
             <>
 
               {/* ── Mobile Product List Cards (<640px) ── */}
-              <div className="sm:hidden flex flex-col divide-y divide-outline-variant/20">
+              <div className="sm:hidden flex flex-col divide-y divide-outline-variant/40">
                 {products.map(prod => (
                   <div key={prod.id} className="p-3.5 flex flex-col gap-2.5 bg-surface-container-low/40">
                     <div className="flex justify-between items-start">
                       <div className="flex flex-col min-w-0 pr-2">
-                        <span className="font-bold text-sm text-on-surface leading-tight">{prod.name}</span>
-                        <span className="font-mono text-[11px] text-on-surface-variant/70 mt-0.5">
-                          {prod.barcode} • <span className="text-secondary font-semibold">{prod.category || 'Umum'}</span>
+                        <span className="font-semibold text-sm text-on-surface leading-tight">{prod.name}</span>
+                        <span className="font-mono text-[11px] text-on-surface-variant mt-0.5">
+                          {prod.barcode} · <span className="font-medium capitalize">{prod.category || 'Umum'}</span>
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
+                          type="button"
                           onClick={() => handleOpenEditForm(prod)}
-                          className="p-2 rounded-lg bg-surface-container-high text-on-surface hover:text-secondary transition-colors cursor-pointer"
+                          aria-label={`Edit ${prod.name}`}
+                          className="p-2 rounded-lg bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer"
                         >
-                          <Edit2 size={16} />
+                          <Edit2 size={15} aria-hidden="true" />
                         </button>
                         <button
+                          type="button"
                           onClick={() => handleDeleteProduct(prod.id, prod.name)}
+                          aria-label={`Nonaktifkan ${prod.name}`}
                           className="p-2 rounded-lg bg-error-container/30 text-error hover:bg-error-container transition-colors cursor-pointer"
                         >
-                          <Trash2 size={16} />
+                          <Trash2 size={15} aria-hidden="true" />
                         </button>
                       </div>
                     </div>
-                    <div className="flex justify-between items-center text-xs font-mono pt-1.5 border-t border-outline-variant/20 flex-wrap gap-2">
-                      <span className="text-on-surface-variant">Modal: <strong>Rp {Number(prod.cost_price).toLocaleString('id-ID')}</strong></span>
-                      <span className="text-primary font-bold text-sm">Jual: Rp {Number(prod.sell_price).toLocaleString('id-ID')}</span>
+                    <div className="flex justify-between items-center text-xs font-mono pt-1.5 border-t border-outline-variant/30 flex-wrap gap-2 tabular-nums">
+                      <span className="text-on-surface-variant">Modal: <strong className="text-on-surface">Rp {Number(prod.cost_price).toLocaleString('id-ID')}</strong></span>
+                      <span className="text-on-surface font-semibold text-sm">Jual: Rp {Number(prod.sell_price).toLocaleString('id-ID')}</span>
                       {prod.latest_price_change && (() => {
                         const lpc = prod.latest_price_change;
                         const diff = lpc.new_sell_price - lpc.old_sell_price;
@@ -602,17 +569,17 @@ export default function ProductManagementTab({
                         const pct = ((diff / lpc.old_sell_price) * 100).toFixed(0);
                         const isUp = diff > 0;
                         return (
-                          <span className={`text-[9px] px-1 py-0.5 rounded leading-none font-bold border ${
+                          <span className={`text-[11px] px-1.5 py-0.5 rounded leading-none font-medium border ${
                             isUp ? 'bg-error-container text-on-error-container border-error/25' : 'bg-success-container text-on-success-container border-success/25'
                           }`}>
                             {isUp ? '↑' : '↓'}{pct}%
                           </span>
                         );
                       })()}
-                      <span className={`px-2 py-0.5 rounded font-bold text-xs border ${
+                      <span className={`px-2 py-0.5 rounded font-semibold text-xs border ${
                         Number(prod.stock_qty) <= Number(prod.reorder_threshold)
                           ? 'bg-warning-container text-on-warning-container border-warning/30'
-                          : 'bg-surface-container-high text-on-surface border-outline-variant/40'
+                          : 'bg-surface-container-high text-on-surface border-outline-variant'
                       }`}>
                         Stok: {prod.stock_qty} {prod.unit}
                       </span>
@@ -625,65 +592,67 @@ export default function ProductManagementTab({
               <div tabIndex={0} role="region" aria-label="Tabel daftar produk dan stok" className="hidden sm:block responsive-table-region h-full">
                 <table className="w-full text-left border-collapse min-w-[680px]">
                   <thead>
-                    <tr className="bg-surface-container border-b border-outline-variant text-xs font-semibold text-on-surface-variant sticky top-0 z-10">
+                    <tr className="bg-surface-container border-b border-outline-variant text-xs font-medium text-on-surface-variant sticky top-0 z-10">
                       <th className="p-3 pl-4 text-center w-12">
                         <input
                           type="checkbox"
                           checked={products.length > 0 && selectedProductIds.length === products.length}
                           onChange={handleToggleSelectAllProducts}
-                          className="w-4 h-4 accent-secondary rounded border-outline-variant cursor-pointer"
+                          aria-label="Pilih semua produk"
+                          className="w-4 h-4 accent-primary rounded border-outline-variant cursor-pointer"
                         />
                       </th>
                       <th className="p-3">Barcode</th>
-                      <th className="p-3">Nama Barang</th>
+                      <th className="p-3">Nama barang</th>
                       <th className="p-3">Kategori</th>
                       <th className="p-3 text-right">Modal</th>
-                      <th className="p-3 text-right">Harga Jual</th>
+                      <th className="p-3 text-right">Harga jual</th>
                       <th className="p-3 text-center">Stok</th>
                       <th className="p-3 text-center">Aksi</th>
                     </tr>
                   </thead>
-                  <tbody className="font-body-md text-body-md text-on-surface divide-y divide-outline-variant/20">
+                  <tbody className="text-sm text-on-surface divide-y divide-outline-variant/40">
                     {products.map(prod => (
-                      <tr key={prod.id} className={`hover:bg-surface-container-high/40 transition-colors ${selectedProductIds.includes(prod.id) ? 'bg-secondary-container/10' : ''}`}>
+                      <tr key={prod.id} className={`hover:bg-surface-container-high/50 transition-colors ${selectedProductIds.includes(prod.id) ? 'bg-surface-container-high' : ''}`}>
                         <td className="p-3 text-center w-12">
                           <input
                             type="checkbox"
                             checked={selectedProductIds.includes(prod.id)}
                             onChange={() => handleToggleProductSelection(prod.id)}
-                            className="w-4 h-4 accent-secondary rounded border-outline-variant cursor-pointer"
+                            aria-label={`Pilih ${prod.name}`}
+                            className="w-4 h-4 accent-primary rounded border-outline-variant cursor-pointer"
                           />
                         </td>
 
-                    <td className="p-3 font-mono text-[11px] opacity-75">{prod.barcode}</td>
-                    <td className="p-3 font-semibold">
-                      <div className="flex flex-col gap-0.5 text-left">
-                        <span>{prod.name}</span>
+                    <td className="p-3 font-mono text-xs text-on-surface-variant">{prod.barcode}</td>
+                    <td className="p-3 font-medium">
+                      <div className="flex flex-col gap-1 text-left">
+                        <span className="font-semibold text-on-surface">{prod.name}</span>
                         {prod.is_consignment && (
-                          <span className="text-[10px] bg-warning-container text-on-warning-container border border-warning/25 px-1.5 py-0.5 rounded w-fit leading-none font-bold uppercase tracking-wide">
+                          <span className="text-[11px] bg-warning-container text-on-warning-container border border-warning/25 px-1.5 py-0.5 rounded w-fit leading-tight font-medium">
                             Titipan: {prod.consignment_supplier_name}
                           </span>
                         )}
                         {prod.nearest_expiry_date && (
-                          <span className={`text-[10px] px-1.5 py-0.5 rounded w-fit leading-none font-bold uppercase tracking-wide border mt-0.5 ${
+                          <span className={`text-[11px] px-1.5 py-0.5 rounded w-fit leading-tight font-medium border ${
                             new Date(prod.nearest_expiry_date) <= nowDate
                               ? 'bg-error-container text-on-error-container border-error/25'
                               : new Date(prod.nearest_expiry_date) <= sevenDaysLater
                               ? 'bg-warning-container text-on-warning-container border-warning/25'
-                              : 'bg-surface-container-highest text-on-surface-variant/70 border-outline-variant/30'
+                              : 'bg-surface-container-high text-on-surface-variant border-outline-variant'
                           }`}>
-                            Exp: {new Date(prod.nearest_expiry_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
+                            Kedaluwarsa: {new Date(prod.nearest_expiry_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
                           </span>
                         )}
                       </div>
                     </td>
-                    <td className="p-3 capitalize opacity-70">{prod.category}</td>
-                    <td className="p-3 text-right font-mono text-on-surface-variant">
+                    <td className="p-3 capitalize text-xs text-on-surface-variant">{prod.category}</td>
+                    <td className="p-3 text-right font-mono text-xs text-on-surface-variant tabular-nums">
                       Rp {Number(prod.cost_price || 0).toLocaleString('id-ID')}
                     </td>
-                    <td className="p-3 text-right font-mono">
+                    <td className="p-3 text-right font-mono tabular-nums">
                       <div className="flex flex-col items-end">
-                        <span className="font-semibold text-on-surface">Rp {Number(prod.sell_price).toLocaleString('id-ID')}</span>
+                        <span className="font-semibold text-sm text-on-surface">Rp {Number(prod.sell_price).toLocaleString('id-ID')}</span>
                         {prod.latest_price_change && (() => {
                           const lpc = prod.latest_price_change;
                           const diff = lpc.new_sell_price - lpc.old_sell_price;
@@ -701,7 +670,7 @@ export default function ProductManagementTab({
                           })();
                           return (
                             <span
-                              className={`text-[9px] mt-1 px-1.5 py-0.5 rounded leading-none font-bold border ${
+                              className={`text-[11px] mt-1 px-1.5 py-0.5 rounded leading-none font-medium border ${
                                 isUp
                                   ? 'bg-error-container text-on-error-container border-error/25'
                                   : 'bg-success-container text-on-success-container border-success/25'
@@ -713,9 +682,9 @@ export default function ProductManagementTab({
                           );
                         })()}
                         {prod.pricing_tiers && prod.pricing_tiers.length > 0 && (
-                          <div className="flex flex-col items-end gap-0.5 mt-1 max-w-[150px]">
+                          <div className="flex flex-col items-end gap-0.5 mt-1 max-w-[160px]">
                             {prod.pricing_tiers.map((t) => (
-                              <span key={t.id} className="text-[9px] bg-success-container text-on-success-container border border-success/25 px-1 py-0.5 rounded leading-none shrink-0" title={`${t.name} (Min Qty: ${Number(t.min_qty)})`}>
+                              <span key={t.id} className="text-[11px] bg-success-container text-on-success-container border border-success/25 px-1.5 py-0.5 rounded leading-tight shrink-0" title={`${t.name} (Min Qty: ${Number(t.min_qty)})`}>
                                 {t.name}: Rp {Number(t.tier_price).toLocaleString('id-ID')} (≥{Number(t.min_qty)})
                               </span>
                             ))}
@@ -725,10 +694,10 @@ export default function ProductManagementTab({
                     </td>
                     <td className="p-3 text-center">
                       <div className="flex flex-col items-center gap-1.5">
-                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border tabular-nums ${
                           Number(prod.stock_qty) <= Number(prod.reorder_threshold || 5)
                             ? 'bg-error-container text-on-error-container border-error/30'
-                            : 'bg-secondary-container/50 text-on-secondary-container border-transparent'
+                            : 'bg-surface-container-high text-on-surface border-outline-variant'
                         }`}>
                           {Number(prod.stock_qty) <= Number(prod.reorder_threshold || 5) && (
                             <span className="w-1.5 h-1.5 rounded-full bg-error shrink-0" aria-hidden="true" />
@@ -738,7 +707,8 @@ export default function ProductManagementTab({
                         <input
                           type="number"
                           min="1"
-                          placeholder="+Stok"
+                          placeholder="+Qty"
+                          aria-label={`Restok cepat ${prod.name}`}
                           onKeyDown={async (e) => {
                             if (e.key === 'Enter') {
                               if (e.nativeEvent.isComposing || e.keyCode === 229) return;
@@ -751,33 +721,39 @@ export default function ProductManagementTab({
                               }
                             }
                           }}
-                          className="w-14 bg-surface-container-highest border border-outline-variant/60 rounded px-1.5 py-1 text-center font-bold font-mono text-[11px] text-on-surface focus:border-signal-teal outline-none"
-                          title="Masukkan jumlah & tekan Enter untuk restock cepat"
+                          className="w-16 bg-surface-container-low border border-outline-variant rounded-md px-1.5 py-1 text-center font-medium font-mono text-xs text-on-surface focus:border-primary outline-none"
+                          title="Masukkan jumlah & tekan Enter untuk restok cepat"
                         />
                       </div>
                     </td>
                     <td className="p-3 text-center">
                       <div className="flex items-center justify-center gap-1">
                         <button
+                          type="button"
                           onClick={() => handleOpenTiersModal(prod)}
-                          className="p-1.5 hover:bg-success-container hover:text-on-success-container rounded text-on-surface-variant transition-colors cursor-pointer"
+                          aria-label={`Harga grosir ${prod.name}`}
+                          className="p-1.5 hover:bg-surface-container-high hover:text-on-surface rounded-md text-on-surface-variant transition-colors cursor-pointer"
                           title="Kelola Harga Grosir"
                         >
-                          <Tag size={14} />
+                          <Tag size={14} aria-hidden="true" />
                         </button>
                         <button
+                          type="button"
                           onClick={() => handleOpenEditForm(prod)}
-                          className="p-1.5 hover:bg-secondary-container hover:text-on-secondary-container rounded text-on-surface-variant transition-colors cursor-pointer"
+                          aria-label={`Edit ${prod.name}`}
+                          className="p-1.5 hover:bg-surface-container-high hover:text-on-surface rounded-md text-on-surface-variant transition-colors cursor-pointer"
                           title="Edit Produk"
                         >
-                          <Edit2 size={14} />
+                          <Edit2 size={14} aria-hidden="true" />
                         </button>
                         <button
+                          type="button"
                           onClick={() => handleDeleteProduct(prod.id, prod.name)}
-                          className="p-1.5 hover:bg-error-container hover:text-on-error-container rounded text-on-surface-variant transition-colors cursor-pointer"
+                          aria-label={`Nonaktifkan ${prod.name}`}
+                          className="p-1.5 hover:bg-error-container hover:text-on-error-container rounded-md text-on-surface-variant transition-colors cursor-pointer"
                           title="Nonaktifkan Produk"
                         >
-                          <Trash2 size={14} />
+                          <Trash2 size={14} aria-hidden="true" />
                         </button>
                       </div>
                     </td>
@@ -1126,7 +1102,7 @@ export default function ProductManagementTab({
             <button
               type="button"
               onClick={handleDownloadCsvTemplate}
-              className="px-3 py-1.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              className="px-3 py-1.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 cursor-pointer shrink-0"
             >
               <Download size={13} aria-hidden="true" />
               <span>Unduh Template</span>
@@ -1146,7 +1122,7 @@ export default function ProductManagementTab({
               type="button"
               disabled={importingCsv}
               onClick={() => csvFileInputRef.current?.click()}
-              className="px-4 py-2.5 rounded-lg bg-primary-container hover:bg-primary text-on-primary-container hover:text-on-primary border border-signal-teal/30 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="px-4 py-2 rounded-lg bg-surface-container-high hover:bg-surface-container-highest text-on-surface border border-outline-variant text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <Upload size={14} aria-hidden="true" />
               <span>Pilih File CSV</span>
@@ -1174,7 +1150,7 @@ export default function ProductManagementTab({
             <div tabIndex={0} role="region" aria-label="Pratinjau produk CSV" className="responsive-table-region border border-outline-variant rounded-xl bg-surface-dim max-h-56">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-surface-container border-b border-outline-variant text-[10px] text-on-surface-variant uppercase sticky top-0">
+                  <tr className="bg-surface-container border-b border-outline-variant text-xs font-medium text-on-surface-variant sticky top-0">
                     <th className="p-2 pl-3">Barcode</th>
                     <th className="p-2">Nama</th>
                     <th className="p-2 text-right">Modal</th>
@@ -1182,14 +1158,14 @@ export default function ProductManagementTab({
                     <th className="p-2 text-center pr-3">Stok</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-outline-variant/20">
+                <tbody className="divide-y divide-outline-variant/40">
                   {csvRows.slice(0, 15).map((r, idx) => (
                     <tr key={`${r.barcode}-${idx}`}>
                       <td className="p-2 pl-3 font-mono text-[11px] text-on-surface-variant">{r.barcode}</td>
                       <td className="p-2 font-semibold text-on-surface">{r.name}</td>
-                      <td className="p-2 text-right font-mono">Rp {r.cost_price.toLocaleString('id-ID')}</td>
-                      <td className="p-2 text-right font-mono font-bold text-primary">Rp {r.sell_price.toLocaleString('id-ID')}</td>
-                      <td className="p-2 text-center font-mono pr-3">{r.stock_qty} {r.unit}</td>
+                      <td className="p-2 text-right font-mono tabular-nums">Rp {r.cost_price.toLocaleString('id-ID')}</td>
+                      <td className="p-2 text-right font-mono font-semibold text-on-surface tabular-nums">Rp {r.sell_price.toLocaleString('id-ID')}</td>
+                      <td className="p-2 text-center font-mono pr-3 tabular-nums">{r.stock_qty} {r.unit}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -171,21 +171,16 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
     <section
       id="staff-management-tab"
       aria-labelledby="staff-management-heading"
-      className="flex-1 flex flex-col bg-surface-container rounded-2xl border border-outline-variant p-4 sm:p-5 overflow-hidden h-full w-full"
+      className="flex-1 flex flex-col bg-surface-container rounded-xl border border-outline-variant p-4 sm:p-5 overflow-hidden h-full w-full"
     >
-      <header className="flex flex-wrap items-center justify-between gap-3 mb-4 shrink-0 border-b border-outline-variant/40 pb-3.5">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-primary-container text-on-primary-container border border-signal-teal/30 flex items-center justify-center shrink-0">
-            <UserCog size={18} aria-hidden="true" />
-          </div>
-          <div>
-            <h2 id="staff-management-heading" className="font-heading text-base sm:text-lg font-bold text-on-surface">
-              Karyawan &amp; Akses Kasir
-            </h2>
-            <p className="text-xs text-on-surface-variant">
-              Tambah akun kasir baru, reset PIN, atau nonaktifkan akses pegawai secara instan.
-            </p>
-          </div>
+      <header className="flex flex-wrap items-center justify-between gap-3 mb-4 shrink-0 border-b border-outline-variant pb-3.5">
+        <div>
+          <h2 id="staff-management-heading" className="font-heading text-base sm:text-lg font-semibold text-on-surface">
+            Karyawan &amp; Akses Kasir
+          </h2>
+          <p className="text-xs text-on-surface-variant mt-0.5">
+            Tambah akun kasir baru, reset PIN, atau nonaktifkan akses pegawai secara instan.
+          </p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -193,7 +188,7 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
             type="button"
             disabled={loading}
             onClick={() => void fetchStaff()}
-            className="p-2.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer disabled:opacity-40"
+            className="p-2 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer disabled:opacity-40"
             aria-label="Muat ulang daftar karyawan"
           >
             <RefreshCw size={15} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
@@ -202,7 +197,7 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
             id="btn-add-staff"
             type="button"
             onClick={openCreateModal}
-            className="px-4 py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="px-3.5 py-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <Plus size={15} aria-hidden="true" />
             <span>Tambah Karyawan</span>
@@ -213,42 +208,42 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
       <div tabIndex={0} role="region" aria-label="Tabel daftar akun karyawan" className="flex-1 responsive-table-region border border-outline-variant rounded-xl bg-surface-dim">
         {loading && staff.length === 0 ? (
           <div className="flex items-center justify-center h-48 text-on-surface-variant gap-2 text-xs">
-            <Loader2 size={20} className="animate-spin text-primary" aria-hidden="true" />
+            <Loader2 size={18} className="animate-spin text-on-surface-variant" aria-hidden="true" />
             <span>Memuat data karyawan...</span>
           </div>
         ) : staff.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-48 text-on-surface-variant gap-2 p-6 text-center">
-            <UserCog size={28} className="opacity-40" aria-hidden="true" />
-            <p className="text-sm font-semibold text-on-surface">Belum ada akun karyawan.</p>
+            <UserCog size={22} className="text-on-surface-variant" aria-hidden="true" />
+            <p className="text-sm font-medium text-on-surface">Belum ada akun karyawan.</p>
             <button
               type="button"
               onClick={openCreateModal}
-              className="mt-1 px-4 py-2 rounded-lg bg-primary text-on-primary text-xs font-semibold cursor-pointer"
+              className="mt-1 px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold cursor-pointer"
             >
-              + Tambah Kasir Pertama
+              Tambah Kasir Pertama
             </button>
           </div>
         ) : (
           <table className="w-full text-left border-collapse text-xs sm:text-sm">
             <thead>
-              <tr className="bg-surface-container border-b border-outline-variant text-[11px] text-on-surface-variant uppercase tracking-wider sticky top-0 z-10">
-                <th className="p-3 pl-4">Nama Lengkap</th>
+              <tr className="bg-surface-container border-b border-outline-variant text-xs font-medium text-on-surface-variant sticky top-0 z-10">
+                <th className="p-3 pl-4">Nama lengkap</th>
                 <th className="p-3">Username</th>
                 <th className="p-3">Peran</th>
                 <th className="p-3 text-center">Status</th>
                 <th className="p-3 text-right pr-4">Aksi</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-outline-variant/25">
+            <tbody className="divide-y divide-outline-variant/40">
               {staff.map(member => {
                 const isSelf = member.id === currentUserId;
                 return (
-                  <tr key={member.id} className="hover:bg-surface-container-high/40 transition-colors">
+                  <tr key={member.id} className="hover:bg-surface-container-high/50 transition-colors">
                     <td className="p-3 pl-4 font-semibold text-on-surface">
                       <div className="flex items-center gap-2">
                         <span>{member.full_name}</span>
                         {isSelf && (
-                          <span className="px-1.5 py-0.5 rounded bg-primary-container text-on-primary-container text-[10px] font-bold">
+                          <span className="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant text-on-surface-variant text-[11px] font-medium">
                             Anda
                           </span>
                         )}
@@ -259,19 +254,15 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
                     </td>
                     <td className="p-3">
                       <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
-                          member.role === 'owner'
-                            ? 'bg-primary-container text-on-primary-container border-signal-teal/30'
-                            : 'bg-surface-container-high text-on-surface border-outline-variant'
-                        }`}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium border bg-surface-container-high text-on-surface border-outline-variant"
                       >
-                        {member.role === 'owner' && <ShieldCheck size={12} aria-hidden="true" />}
-                        <span className="capitalize">{member.role === 'owner' ? 'Owner' : 'Kasir'}</span>
+                        {member.role === 'owner' && <ShieldCheck size={12} className="text-on-surface-variant" aria-hidden="true" />}
+                        <span>{member.role === 'owner' ? 'Pemilik' : 'Kasir'}</span>
                       </span>
                     </td>
                     <td className="p-3 text-center">
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border ${
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
                           member.is_active
                             ? 'bg-success-container text-on-success-container border-success/25'
                             : 'bg-error-container text-on-error-container border-error/25'
@@ -413,7 +404,7 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
                     htmlFor={`staff-role-${opt}`}
                     className={`flex items-center gap-2 p-3 rounded-lg border text-xs font-semibold transition-colors ${
                       role === opt
-                        ? 'bg-primary-container border-signal-teal text-on-primary-container'
+                        ? 'bg-surface-container-highest border-outline text-on-surface'
                         : 'bg-surface-dim border-outline-variant text-on-surface-variant'
                     } ${disabledSelfDemote ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'}`}
                   >

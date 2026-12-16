@@ -1,8 +1,10 @@
 ---
 name: Fahinex POS Design System
-description: Dominant Obsidian Black dark-first design system with Light Mode support and Fahinex Teal accents for UMKM SaaS & AaaS POS operations.
+description: Enterprise craft Obsidian Black dark-first design system with Neutral Slate Light Mode and disciplined Fahinex Teal accents for UMKM SaaS & AaaS POS operations.
 colors:
   primary: "#008080"
+  accent-text-dark: "#2DD4BF"
+  accent-text-light: "#006B6B"
   signal-teal: "#14B8A6"
   deep-anchor: "#044A4D"
   neutral-bg: "#070709"
@@ -10,6 +12,9 @@ colors:
   surface-low: "#15171C"
   surface-high: "#1D2027"
   outline: "#262932"
+  light-bg: "#F8FAFC"
+  light-surface: "#FFFFFF"
+  light-outline: "#E2E8F0"
   success: "#34D399"
   warning: "#FBBF24"
   error: "#F87171"
@@ -49,36 +54,43 @@ spacing:
   margin-edge: "24px"
 ---
 
-# Design System: Fahinex POS (Brand Identity v1.1)
+# Design System: Fahinex POS (Brand Identity v1.2 — Enterprise Craft)
 
 ## 1. Overview
 
-**Creative North Star: "Obsidian Counter Clarity — Fahinex v1.1"**
+**Creative North Star: "Obsidian Counter Clarity — Fahinex v1.2 (Enterprise Craft)"**
 
-Fahinex POS menggunakan pendekatan **Dominant Obsidian Black** (dark-first dengan toggle Light Mode `#F4F8F8` + `#FFFFFF`) dipadukan aksen tegas **Fahinex Core Teal (`#008080`)** dan **Signal Teal (`#14B8A6`)**. Tujuannya adalah kejelasan kasir berkecepatan tinggi untuk berbagai jenis UMKM tanpa kebisingan visual, tanpa gradasi mencolok, tanpa bayangan gelap berlebihan, dan tanpa emoji mentah.
+Fahinex POS menggunakan pendekatan **Dominant Obsidian Black** (dark-first dengan toggle **Neutral Slate Light Mode** `#F8FAFC` / `#FFFFFF` / `#E2E8F0`) dipadukan aksen disiplin **Fahinex Core Teal (`#008080`)** dan **Accent Text adaptif (`#2DD4BF` dark / `#006B6B` light)**. Dirancang setara standar enterprise produksi (Linear, Stripe, Square POS, Shopify POS, Vercel): zero AI-slop, aksen warna ketat hanya pada 1 CTA primer per layar, KPI strip datar tanpa kotak ikon berwarna, navigasi aktif monokrom netral, dan 100% WCAG AA (`>=4.5:1`) di Dark maupun Light Mode.
 
 ## 2. Colors
 
 ### Brand & Accents
-- **Core Teal (`#008080`)**: Aksi primer, CTA pembayaran, indikator aktif, dan focus ring Light Mode (`--focus-ring`, `4.81:1`).
-- **Signal Teal (`#14B8A6`)**: Focus ring Dark Mode (`--focus-ring`, `7.81:1`), aksen aktif di permukaan gelap, dan status informasi.
-- **Deep Anchor (`#044A4D`)**: Permukaan aksen primer terkendali dan container kontras.
+- **Core Teal (`#008080`)**: Eksklusif untuk latar tombol CTA primer (`bg-primary text-on-primary`, `4.77:1`) dan focus ring Light Mode (`--focus-ring`, `4.81:1`). **Jangan gunakan `text-primary` di permukaan gelap Obsidian** (`3.01–3.99:1` gagal AA).
+- **Accent Text (`--accent-text`)**: `#2DD4BF` di Dark Mode (`10.9:1`) dan `#006B6B` di Light Mode (`6.15:1`) untuk tautan atau teks beraksen; angka harga, subtotal, dan `<kbd>` wajib memakai `text-on-surface` (`17.5:1`).
+- **Signal Teal (`#14B8A6`)**: Focus ring Dark Mode (`--focus-ring`, `7.81:1`) dan indikator tab aktif (`border-block-end`).
+- **Deep Anchor (`#044A4D`)**: Hover primer Light Mode dan permukaan aksen terkendali.
 
 ### Dominant Obsidian Black Surfaces (Default Dark Mode)
 - **Canvas (`#070709`)**: Latar dasar aplikasi.
 - **Surface Lowest / Card (`#101114`)**: Kartu utama, modal `<dialog>`, panel pembayaran, sidebar admin.
 - **Surface Low (`#15171C`)**: Header bar, kolom sekunder, grup input.
-- **Surface High (`#1D2027`)**: Hover state dan elemen terangkat.
+- **Surface High (`#1D2027`)**: Hover state, active tab/nav monokrom netral, dan elemen terangkat.
 - **Outline Variant (`#262932`)**: Garis batas halus 1px untuk pemisahan tonal tanpa shadow berat.
 
-### Light Mode Surfaces (Opt-in Toggle)
-- **Canvas (`#F4F8F8`)**, **Card (`#FFFFFF`)**, **Surface Low (`#EEF4F4`)**, **Outline (`#D4E2E2`)**, **On-Surface (`#0F172A`)**.
+### Neutral Slate Light Mode Surfaces (Opt-in Toggle)
+- **Canvas (`#F8FAFC`)**, **Card (`#FFFFFF`)**, **Surface Low (`#F1F5F9`)**, **Surface High (`#E2E8F0`)**, **Outline (`#E2E8F0`)**, **On-Surface (`#0F172A`)**, **Success (`#047857`)**, **Warning (`#B45309`)**, **Error (`#DC2626`)**.
 
-## 3. Typography
+## 3. Typography & Anti-AI-Slop Invariants
 
-- **Brand & Headings**: `Plus Jakarta Sans` (`600`/`700`, tracking `-0.02em`).
-- **UI Body & Controls**: `Inter` (`400`–`700`).
-- **Numbers, Currency & Barcodes**: `JetBrains Mono` (`tabular-nums slashed-zero`) untuk semua nominal Rp, kembalian, stok, dan barcode.
+- **Brand & Headings**: `Plus Jakarta Sans` (`600`/`700`, tracking `-0.02em`). Maksimal `font-bold (700)` — **dilarang `font-black (900)` atau `font-extrabold (800)`**.
+- **UI Body & Controls**: `Inter` (`400`–`600`). Seluruh label, judul tabel, dan tombol memakai **Sentence case** (dilarang `uppercase tracking-wider` / ALL-CAPS pada label, badge, atau tombol CTA).
+- **Numbers, Currency & Barcodes**: `JetBrains Mono` (`tabular-nums slashed-zero`) untuk semua nominal Rp, kembalian, stok, dan barcode. Ukuran teks terkecil di seluruh UI adalah `11px` (`text-[11px]`) — **nol `text-[9px]` atau `text-[10px]`**.
+- **Anti-AI-Slop Rules**:
+  - **One Teal CTA per View**: Tab aktif, segmented control, sidebar aktif, metode bayar terpilih, dan menu utilitas memakai state monokrom netral (`bg-surface-container-high` / `bg-surface-container-highest` + `text-on-surface`) agar CTA utama (`Bayar`, `Simpan`, `Tambah`, `Ekspor CSV`) tetap menonjol jelas.
+  - **Zero Icon-in-Colored-Box & Flat KPI Strips**: KPI memakai strip horizontal datar bertipe Stripe (`divide-x divide-outline-variant`, nol icon box berwarna, nol `shadow-inner`, nol `border-l-3` stripe dekoratif).
+  - **Zero Hardcoded Rainbow Tailwind Colors**: Dilarang `text-emerald-*`, `bg-emerald-*`, `text-amber-*`, `bg-amber-*`, `text-sky-*`, `text-violet-*`, atau `backdrop-blur-*` dekoratif. Gunakan hanya semantic tokens (`--success`, `--warning`, `--error`, `--accent-text`).
+  - **Zero Scale-Bounce & Single-Checkmark Toasts**: Dilarang `active:scale-*` / `hover:scale-*` pada tombol atau checkbox; toast sukses tidak menambahkan prefiks `'✓ '` mentah (ikon `<CheckCircle2 />` ditangani `ToastProvider`).
+  - **Single `<main>` Landmark**: Tepat satu `<main>` per halaman aktif di seluruh workspace dan modal.
 
 ## 4. Components & Modern Web Standards
 
