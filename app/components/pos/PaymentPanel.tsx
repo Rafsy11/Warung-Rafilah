@@ -195,7 +195,7 @@ export default function PaymentPanel({
       if (activeElement && activeElement.tagName === 'INPUT') {
         const isReceivedInput = activeElement.getAttribute('data-received-input') === 'true';
         if (e.key === 'Enter' && isReceivedInput) {
-          if (e.isComposing || e.keyCode === 229) return;
+          if (e.isComposing) return;
           e.preventDefault();
           handlePay();
         }
@@ -203,7 +203,7 @@ export default function PaymentPanel({
       }
 
       if (e.key === 'Enter') {
-        if (e.isComposing || e.keyCode === 229) return;
+        if (e.isComposing) return;
         e.preventDefault();
         handlePay();
       }
@@ -693,7 +693,7 @@ export default function PaymentPanel({
                   onChange={e => setCustomerSearch(e.target.value)}
                   onKeyDown={e => {
                     if (e.key === 'Enter' && customerSearchDone && customerSuggestions.length === 0 && customerSearch.trim().length >= 2) {
-                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                      if (e.nativeEvent.isComposing) return;
                       e.preventDefault();
                       setQuickAddName(customerSearch.trim());
                       setCustomerSuggestions([]);

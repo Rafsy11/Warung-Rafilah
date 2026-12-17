@@ -25,6 +25,7 @@ import { POST as logout } from '../app/api/auth/logout/route';
 import { proxy } from '../proxy';
 import NativePg from 'pg';
 import { POST as openShift } from '../app/api/cashier-sessions/open/route';
+import { signAiConfirmationToken } from '../lib/ai/confirmation';
 
 test('upgrade preserves existing rows; financial routes keep ledger invariants', async (t) => {
   const nativeUrl = process.env.POS_TEST_DATABASE_URL;
@@ -101,23 +102,30 @@ test('upgrade preserves existing rows; financial routes keep ledger invariants',
       assert.equal((await response.json()).receipt.payment_received,3000);
       assert.equal(Number((await client.query('SELECT current_debt FROM warung.customers WHERE id=$1',[customer])).rows[0].current_debt),57000);
     });
-    await t.test('AI debt payment writes cash ledger and rejects negative payments',async()=>{
-      const response=await ai(req({prompt:'bayar hutang',productId:customer,action:'SETTLE_DEBT_EXEC',quantity:7000,confirmed:true}));
+    await t.test('AI debt payment requires signed token, writes cash ledger, and rejects negative payments',async()=>{
+      // Unverified confirmed=true without server-issued HMAC token must be rejected
+      const forged=await ai(req({prompt:'bayar hutang',productId:customer,action:'SETTLE_DEBT_EXEC',quantity:7000,confirmed:true}));
+      assert.equal(forged.status,403);
+      const validToken=signAiConfirmationToken({userId:owner,action:'SETTLE_DEBT_EXEC',targetId:customer,quantity:7000});
+      const response=await ai(req({prompt:'bayar hutang',productId:customer,action:'SETTLE_DEBT_EXEC',quantity:7000,confirmed:true,confirmationToken:validToken}));
       assert.equal(response.status,200,await response.clone().text());
       const ledger=(await client.query("SELECT amount,session_id,payment_method FROM warung.debt_ledger WHERE entry_type='debt_paid'")).rows[0];
       assert.equal(Number(ledger.amount),7000);assert.equal(ledger.session_id,shift);assert.equal(ledger.payment_method,'cash');
-      assert.ok((await ai(req({prompt:'bayar',productId:customer,action:'SETTLE_DEBT_EXEC',quantity:-1,confirmed:true}))).status>=400);
+      const negToken=signAiConfirmationToken({userId:owner,action:'SETTLE_DEBT_EXEC',targetId:customer,quantity:-1});
+      assert.ok((await ai(req({prompt:'bayar',productId:customer,action:'SETTLE_DEBT_EXEC',quantity:-1,confirmed:true,confirmationToken:negToken}))).status>=400);
     });
-    await t.test('pending consignment excluded; cashier cancellation restores stock exactly once',async()=>{
+    await t.test('pending consignment excluded; cashier cancellation restores stock and cleans consignment ledger',async()=>{
       await client.query('UPDATE warung.products SET is_consignment=true,consignment_supplier_name=$1,consignment_cost_share=6000 WHERE id=$2',['Supplier',product]);
       const response=await checkout(req(sale({payment_method:'QRIS'}),'cashier'));assert.equal(response.status,201,await response.clone().text());
       const {saleId}=await response.json();
-      const summary=await consignments(new NextRequest('http://localhost/api/consignment/ledger?summary=true'));
+      assert.equal((await consignments(new NextRequest('http://localhost/api/consignment/ledger?summary=true',{headers:{'x-user-role':'cashier'}}))).status,403);
+      const summary=await consignments(new NextRequest('http://localhost/api/consignment/ledger?summary=true',{headers:{'x-user-id':owner,'x-user-role':'owner'}}));
       assert.equal((await summary.json()).summary.length,0);
       assert.equal((await closeShift(req({actualCash:0}))).status,400);
       assert.equal((await cancel(req({saleId},'cashier'))).status,200);
       assert.equal((await cancel(req({saleId},'cashier'))).status,200);
       assert.equal((await client.query("SELECT count(*)::int AS n FROM warung.stock_movements WHERE movement_type='void_return'")).rows[0].n,1);
+      assert.equal((await client.query("SELECT count(*)::int AS n FROM warung.consignment_ledger WHERE status='unpaid'")).rows[0].n,0);
       assert.equal((await confirm(req({saleId}))).status,400);
     });
     await t.test('loss snapshots stay fixed when master cost changes; losses are not clamped',async()=>{

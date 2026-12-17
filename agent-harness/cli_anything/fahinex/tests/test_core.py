@@ -1,0 +1,245 @@
+"""Offline unit tests for cli-anything-fahinex core modules, session locking, and Click CLI."""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import uuid
+
+import httpx
+import pytest
+from click.testing import CliRunner
+
+from cli_anything.fahinex.core import (
+    auth as auth_ops,
+    customers as customer_ops,
+    products as product_ops,
+    reports as report_ops,
+    sales as sales_ops,
+    settings as settings_ops,
+    shift as shift_ops,
+    stock as stock_ops,
+)
+from cli_anything.fahinex.fahinex_cli import cli
+from cli_anything.fahinex.utils.api_backend import (
+    FahinexApiError,
+    FahinexClient,
+    extract_error_payload,
+)
+from cli_anything.fahinex.utils.session import FahinexSession
+
+
+def _make_client(tmp_path: str, handler) -> tuple[FahinexSession, FahinexClient]:
+    session_file = os.path.join(tmp_path, "session.json")
+    session = FahinexSession(path=session_file, base_url="http://fahinex.local:3000")
+    client = FahinexClient(session, transport=httpx.MockTransport(handler))
+    return session, client
+
+
+def test_session_locked_save_and_reload():
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "nested", "session.json")
+        s1 = FahinexSession(path=path, base_url="http://localhost:3000/")
+        s1.set_auth("pos_session", "tok-abc-123", {"id": "u1", "username": "admin", "role": "owner"})
+        s1.record_action("ops health")
+
+        s2 = FahinexSession(path=path)
+        assert s2.base_url == "http://localhost:3000"
+        assert s2.session_token == "tok-abc-123"
+        assert s2.user == {"id": "u1", "username": "admin", "role": "owner"}
+        assert s2.public_summary()["authenticated"] is True
+        assert s2.public_summary()["history_count"] == 1
+
+        s2.clear_auth()
+        s3 = FahinexSession(path=path)
+        assert s3.session_token is None
+        assert s3.public_summary()["authenticated"] is False
+
+
+def test_extract_error_payload_formats():
+    code, msg, details = extract_error_payload(
+        {"error": {"code": "forbidden", "message": "Akses ditolak.", "details": {"role": "cashier"}}},
+        403,
+    )
+    assert code == "forbidden"
+    assert msg == "Akses ditolak."
+    assert details == {"role": "cashier"}
+
+    code2, msg2, _ = extract_error_payload({"error": "Legacy string"}, 400)
+    assert code2 == "http_400"
+    assert msg2 == "Legacy string"
+
+
+def test_auth_login_persists_cookie_and_sends_it_on_whoami():
+    seen_cookies: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/api/auth/login" and req.method == "POST":
+            return httpx.Response(
+                200,
+                json={"user": {"id": "u1", "username": "admin", "full_name": "Pemilik Toko", "role": "owner"}},
+                headers={"set-cookie": "pos_session=signed-jwt-value; Path=/; HttpOnly"},
+            )
+        if req.url.path == "/api/auth/me":
+            seen_cookies.append(req.headers.get("cookie", ""))
+            return httpx.Response(
+                200,
+                json={"id": "u1", "username": "admin", "full_name": "Pemilik Toko", "role": "owner"},
+            )
+        if req.url.path == "/api/auth/logout":
+            return httpx.Response(200, json={"ok": True})
+        return httpx.Response(404, json={"error": {"code": "not_found", "message": "Not found"}})
+
+    with tempfile.TemporaryDirectory() as tmp:
+        session, client = _make_client(tmp, handler)
+        login_res = auth_ops.login(client, "admin", "123456")
+        assert login_res["authenticated"] is True
+        assert session.session_token == "signed-jwt-value"
+
+        me_res = auth_ops.whoami(client)
+        assert me_res["user"]["full_name"] == "Pemilik Toko"
+        assert "pos_session=signed-jwt-value" in seen_cookies[0]
+
+        logout_res = auth_ops.logout(client)
+        assert logout_res["authenticated"] is False
+        assert session.session_token is None
+
+
+def test_401_error_includes_actionable_login_hint():
+    def handler(_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={"error": {"code": "unauthorized", "message": "Sesi berakhir."}})
+
+    with tempfile.TemporaryDirectory() as tmp:
+        _, client = _make_client(tmp, handler)
+        with pytest.raises(FahinexApiError) as exc_info:
+            settings_ops.get_settings(client)
+        assert exc_info.value.status_code == 401
+        assert "auth login" in str(exc_info.value)
+
+
+def test_dry_run_never_calls_http_backend():
+    called = False
+
+    def handler(_req: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return httpx.Response(500)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        _, client = _make_client(tmp, handler)
+        pid = str(uuid.uuid4())
+        r1 = stock_ops.adjust_stock(client, product_id=pid, movement_type="restock", qty_change=10, dry_run=True)
+        r2 = product_ops.bulk_delete_products(client, [pid], dry_run=True)
+        r3 = sales_ops.cancel_sale(client, pid, dry_run=True)
+        r4 = shift_ops.close_shift(client, actual_cash=250_000, dry_run=True)
+        r5 = customer_ops.pay_debt(client, customer_id=pid, amount=50_000, dry_run=True)
+        assert called is False
+        assert all(r["dry_run"] is True for r in (r1, r2, r3, r4, r5))
+        assert r1["payload"]["qtyChange"] == 10
+        assert r2["path"] == "/api/products/bulk-delete"
+
+
+def test_csv_exports_write_utf8_bom_and_neutralize_formulas():
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/api/products":
+            return httpx.Response(
+                200,
+                json={
+                    "total": 2,
+                    "items": [
+                        {
+                            "barcode": "899001",
+                            "name": "=CMD() Kopi #1",
+                            "category": "Minuman",
+                            "unit": "pcs",
+                            "cost_price": 1500,
+                            "sell_price": 2500,
+                            "stock_qty": 20,
+                            "effective_stock": 20,
+                            "reorder_threshold": 5,
+                        },
+                        {
+                            "barcode": "899002",
+                            "name": "Air Mineral, 600ml",
+                            "category": "Minuman",
+                            "unit": "botol",
+                            "cost_price": 2000,
+                            "sell_price": 3500,
+                            "stock_qty": 12,
+                            "effective_stock": 24,
+                            "reorder_threshold": 6,
+                        },
+                    ],
+                },
+            )
+        if req.url.path == "/api/reports/net-profit":
+            return httpx.Response(
+                200,
+                json={
+                    "startDate": "2026-05-01",
+                    "endDate": "2026-05-31",
+                    "gross_revenue": 1_500_000,
+                    "total_cogs": 1_000_000,
+                    "total_discounts": 25_000,
+                    "gross_margin": 475_000,
+                    "shrinkage_loss": 15_000,
+                    "consignment_cost": 50_000,
+                    "net_profit": 460_000,
+                    "balance_sheet": {
+                        "total_receivable": 100_000,
+                        "total_inventory_valuation": 5_000_000,
+                        "total_store_wealth": 5_100_000,
+                    },
+                },
+            )
+        return httpx.Response(404)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        _, client = _make_client(tmp, handler)
+        prod_csv = os.path.join(tmp, "catalog.csv")
+        res1 = product_ops.export_products_csv(client, prod_csv)
+        assert res1["rows_exported"] == 2
+        raw_bytes = open(prod_csv, "rb").read()
+        assert raw_bytes.startswith(b"\xef\xbb\xbf")
+        text = raw_bytes.decode("utf-8-sig")
+        assert "'=CMD() Kopi #1" in text
+        assert '"Air Mineral, 600ml"' in text
+
+        pnl_csv = os.path.join(tmp, "pnl.csv")
+        res2 = report_ops.export_net_profit_csv(client, pnl_csv, start_date="2026-05-01", end_date="2026-05-31")
+        assert res2["net_profit"] == 460_000
+        assert open(pnl_csv, "rb").read().startswith(b"\xef\xbb\xbf")
+
+
+def test_click_cli_runner_help_and_dry_run_json():
+    runner = CliRunner()
+    help_res = runner.invoke(cli, ["--help"])
+    assert help_res.exit_code == 0
+    for group in ("ops", "auth", "product", "stock", "sales", "shift", "report", "customer", "settings"):
+        assert group in help_res.output
+
+    with tempfile.TemporaryDirectory() as tmp:
+        sess = os.path.join(tmp, "sess.json")
+        res = runner.invoke(
+            cli,
+            [
+                "--json",
+                "--session",
+                sess,
+                "stock",
+                "adjust",
+                "--product-id",
+                str(uuid.uuid4()),
+                "--type",
+                "restock",
+                "--qty",
+                "12",
+                "--dry-run",
+            ],
+        )
+        assert res.exit_code == 0
+        parsed = json.loads(res.output)
+        assert parsed["dry_run"] is True
+        assert parsed["payload"]["movementType"] == "restock"
+        assert parsed["payload"]["qtyChange"] == 12.0

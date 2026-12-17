@@ -9,5 +9,6 @@ export function useDeferredEffect(effect: EffectCallback, dependencies: Dependen
     let cleanup: ReturnType<EffectCallback>;
     const timer = setTimeout(() => { cleanup = run(); }, 0);
     return () => { clearTimeout(timer); if (typeof cleanup === 'function') cleanup(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Custom hook intentionally forwards caller dependency list
   }, dependencies);
 }

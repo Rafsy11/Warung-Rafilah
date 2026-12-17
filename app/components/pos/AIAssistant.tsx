@@ -23,6 +23,7 @@ interface ConfirmationData {
   unit: string;
   prompt: string;
   movementType?: string;
+  confirmationToken?: string;
 }
 
 interface Message {
@@ -89,7 +90,7 @@ function buildWelcomeText(storeName: string): string {
   return `Halo, Owner. Saya *Velo*, asisten operasional Fahinex untuk ${storeName}.\n\nPilih pintasan di bawah atau ketik perintah langsung (mis. *"tambah stok beras 10 pcs"* atau *"transaksi QRIS hari ini"*).`;
 }
 
-export default function AIAssistant({ userRole, userId, isOpen = false, onClose }: AIAssistantProps) {
+export default function AIAssistant({ userRole, isOpen = false, onClose }: AIAssistantProps) {
   const { settings: storeSettings } = useStoreSettings();
   const quickPrompts = [...QUICK_PROMPTS_BASE, QUICK_PROMPT_SHIFT];
   const welcomeText = buildWelcomeText(storeSettings.store_name);
@@ -168,8 +169,6 @@ export default function AIAssistant({ userRole, userId, isOpen = false, onClose 
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-user-role': 'owner',
-        'x-user-id': userId || 'owner',
       },
       body: JSON.stringify(body),
     });
@@ -281,8 +280,11 @@ export default function AIAssistant({ userRole, userId, isOpen = false, onClose 
       const data = await callAPI({
         prompt: cd.prompt,
         productId: cd.productId,
+        productName: cd.productName,
         action: cd.action,
         quantity: cd.quantity,
+        movementType: cd.movementType,
+        confirmationToken: cd.confirmationToken,
         confirmed: true,
       });
       setMessages(prev => [...prev, {

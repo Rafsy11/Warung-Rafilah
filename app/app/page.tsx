@@ -6,10 +6,11 @@ import React, { useState, useCallback, useEffect, useRef } from 'react';
 import AppShell from '@/components/layout/AppShell';
 import { Banknote, AlertTriangle, X } from 'lucide-react';
 
+import dynamic from 'next/dynamic';
 import CartTable from '@/components/pos/CartTable';
 import PaymentPanel from '@/components/pos/PaymentPanel';
-import AdminWorkspace from '@/components/pos/AdminWorkspace';
 import { useGlobalHotkeys } from '@/lib/keyboard/useGlobalHotkeys';
+import { extractApiError } from '@/lib/api/client';
 import { printReceipt, type WarungReceiptData } from '@/lib/print/receipt';
 import type { CartItem } from '@/types/pos';
 import { type PosMode, isAgentModeRequested, sanitizePosMode } from '@/lib/pos/mode';
@@ -35,13 +36,15 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import OnboardingChecklist from '@/components/pos/OnboardingChecklist';
-import QrisPaymentModal from '@/components/pos/QrisPaymentModal';
-import CashSessionModal from '@/components/pos/CashSessionModal';
-import AIAssistant from '@/components/pos/AIAssistant';
-import QuickAddProductModal from '@/components/pos/QuickAddProductModal';
-import KeyboardShortcutsModal from '@/components/pos/KeyboardShortcutsModal';
-import CalculatorModal from '@/components/pos/CalculatorModal';
-import ShiftSalesModal from '@/components/pos/ShiftSalesModal';
+
+const AdminWorkspace = dynamic(() => import('@/components/pos/AdminWorkspace'), { ssr: false });
+const QrisPaymentModal = dynamic(() => import('@/components/pos/QrisPaymentModal'), { ssr: false });
+const CashSessionModal = dynamic(() => import('@/components/pos/CashSessionModal'), { ssr: false });
+const AIAssistant = dynamic(() => import('@/components/pos/AIAssistant'), { ssr: false });
+const QuickAddProductModal = dynamic(() => import('@/components/pos/QuickAddProductModal'), { ssr: false });
+const KeyboardShortcutsModal = dynamic(() => import('@/components/pos/KeyboardShortcutsModal'), { ssr: false });
+const CalculatorModal = dynamic(() => import('@/components/pos/CalculatorModal'), { ssr: false });
+const ShiftSalesModal = dynamic(() => import('@/components/pos/ShiftSalesModal'), { ssr: false });
 
 export default function PosDashboard() {
   const [mode, setMode]     = useState<PosMode>('warung');
@@ -52,6 +55,13 @@ export default function PosDashboard() {
   const applyCart = useCallback((next: CartItem[]) => {
     cartRef.current = next;
     setCart(next);
+    if (userIdRef.current) {
+      try {
+        localStorage.removeItem(`pos-checkout:${userIdRef.current}`);
+      } catch {
+        /* ignore storage errors */
+      }
+    }
   }, []);
 
   useEffect(() => {
@@ -95,6 +105,7 @@ export default function PosDashboard() {
   const [paying, setPaying] = useState(false);
   const [userRole, setUserRole] = useState<string>('');
   const [userId, setUserId] = useState('');
+  const userIdRef = useRef('');
   const draftReady = useRef(false);
   const checkoutBusy = useRef(false);
   const [scannedBarcode, setScannedBarcode] = useState<{ code: string; timestamp: number } | null>(null);
@@ -177,7 +188,9 @@ export default function PosDashboard() {
       .then(res => res.json())
       .then(data => {
         if (data.role) {
-          setUserRole(data.role); setUserId(data.id);
+          setUserRole(data.role);
+          setUserId(data.id);
+          userIdRef.current = data.id;
           try {
             const savedMode = localStorage.getItem('pos_preferred_mode');
             const requestedMode = new URLSearchParams(window.location.search).get('mode');
@@ -196,7 +209,9 @@ export default function PosDashboard() {
             }
           } catch { /* ignore */ }
         }
-        if (data.username) userNameRef.current = data.username;
+        if (data.full_name || data.username) {
+          userNameRef.current = data.full_name || data.username;
+        }
         // Check active session
         fetch('/api/cashier-sessions/active')
           .then(res => res.json())
@@ -474,6 +489,38 @@ export default function PosDashboard() {
       const total       = cart.reduce((s, i) => s + i.subtotal, 0);
       const finalTotal  = Math.max(0, total - discount);
       const change_given = (method === 'CASH' || method === 'QRIS') ? Math.max(0, received - finalTotal) : 0;
+      const serializedItems = cart.map(i => {
+        const isManual = i.id.startsWith('custom-');
+        return isManual
+          ? {
+              is_manual: true,
+              custom_name: i.name || 'Item Manual',
+              quantity: i.qty,
+              unit_price: i.price,
+              subtotal: i.subtotal,
+            }
+          : {
+              product_id: i.id,
+              is_manual: false,
+              quantity: i.qty,
+              unit_price: i.price,
+              subtotal: i.subtotal,
+              barcode: i.barcode || undefined,
+              name: i.name || undefined,
+            };
+      });
+
+      const cartFingerprint = JSON.stringify({
+        total,
+        discount,
+        method,
+        received: method === 'SPLIT' ? (splitCash || 0) : received,
+        splitCash: method === 'SPLIT' ? splitCash : undefined,
+        splitQris: method === 'SPLIT' ? splitQris : undefined,
+        customerId: customerId || null,
+        items: serializedItems,
+      });
+
       let payload = {
         checkout_key: crypto.randomUUID(),
         total_amount:     total,
@@ -484,30 +531,36 @@ export default function PosDashboard() {
         split_cash_amount: method === 'SPLIT' ? splitCash : undefined,
         split_qris_amount: method === 'SPLIT' ? splitQris : undefined,
         customer_id:       customerId,
-        items: cart.map(i => ({
-          product_id: i.id,
-          quantity:   i.qty,
-          unit_price: i.price,
-          subtotal:   i.subtotal,
-          barcode:    i.barcode || undefined,
-          name:       i.name || undefined,
-        })),
+        items: serializedItems,
       };
       const journalKey = 'pos-checkout:' + userId;
-      const previousAttempt = localStorage.getItem(journalKey);
-      if (previousAttempt) payload = JSON.parse(previousAttempt);
-      localStorage.setItem(journalKey, JSON.stringify(payload));
+      try {
+        const previousAttempt = localStorage.getItem(journalKey);
+        if (previousAttempt) {
+          const parsedAttempt = JSON.parse(previousAttempt) as { fingerprint?: string; payload?: typeof payload };
+          if (parsedAttempt?.fingerprint === cartFingerprint && parsedAttempt.payload) {
+            payload = parsedAttempt.payload;
+          } else {
+            localStorage.removeItem(journalKey);
+          }
+        }
+        localStorage.setItem(journalKey, JSON.stringify({ fingerprint: cartFingerprint, payload }));
+      } catch {
+        /* Proceed without localStorage journal when unavailable */
+      }
       const res = await fetch('/api/sales', {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
         body:    JSON.stringify(payload),
       });
       if (!res.ok) {
-        const err = await res.json();
-        if (res.status === 400 || res.status === 409) try { localStorage.removeItem(journalKey); } catch { /* Existing journal safely replays the same sale. */ }
+        const err = await res.json().catch(() => ({}));
+        if (res.status === 400 || res.status === 403 || res.status === 409) {
+          try { localStorage.removeItem(journalKey); } catch { /* ignore */ }
+        }
         if (Array.isArray(err.items)) {
           applyCart(cartRef.current.map(item => {
-            const index = payload.items.findIndex(row => row.product_id === item.id);
+            const index = payload.items.findIndex(row => 'product_id' in row && row.product_id === item.id);
             const corrected = err.items[index];
             return corrected ? { ...item, price: corrected.unit_price, subtotal: Math.round(corrected.unit_price * item.qty * 100) / 100 } : item;
           }));
@@ -528,7 +581,8 @@ export default function PosDashboard() {
           applyCart(reconciled);
           void refreshProductCache(true);
         }
-        showToast(typeof err.error === 'string' ? err.error : 'Data pembayaran tidak valid. Periksa nominal dan produk.', 'error');
+        const extracted = extractApiError(err, 'Data pembayaran tidak valid. Periksa nominal dan produk.');
+        showToast(extracted.message, 'error');
         return;
       }
       const data = await res.json();
@@ -610,7 +664,7 @@ export default function PosDashboard() {
   const handleF7 = useCallback(() => {
     let element: HTMLInputElement | null = null;
     if (mode === 'warung') {
-      element = document.getElementById('main-barcode-search-input') as HTMLInputElement;
+      element = (document.getElementById('input-barcode-scan') || document.getElementById('main-barcode-search-input')) as HTMLInputElement | null;
     } else if (mode === 'admin') {
       element = document.getElementById('admin-product-search-input') as HTMLInputElement;
     }

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db as pool } from '@/lib/db';
 import * as crypto from 'crypto';
-import { rateLimiter, RATE_LIMITS } from '@/lib/rate-limiter';
+import { rateLimiter, RATE_LIMITS, getRateLimitActor } from '@/lib/rate-limiter';
 import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
 import { validateRequest, loginSchema } from '@/lib/validation';
 import { getJwtSecret } from '@/lib/runtime-env';
@@ -39,8 +39,9 @@ export async function POST(req: Request) {
       ? SESSION_DURATION_REMEMBER_SEC
       : SESSION_DURATION_DEFAULT_SEC;
 
-    // 1. IP-wide rate limit (15 attempts per 5 mins) to protect against credential stuffing
-    const ipRateLimitKey = `login:ip:${ip}`;
+    // 1. Client/IP rate limit (15 attempts per 5 mins) without collapsing LAN terminals into ip:unknown
+    const actorBucket = ip !== 'unknown' ? `ip:${ip}` : getRateLimitActor(req);
+    const ipRateLimitKey = `login:${actorBucket}`;
     if (rateLimiter.isRateLimited(ipRateLimitKey, 15, RATE_LIMITS.LOGIN.windowMs)) {
       const retryAfter = rateLimiter.getTimeUntilReset(ipRateLimitKey, RATE_LIMITS.LOGIN.windowMs);
       await logAudit({

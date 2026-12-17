@@ -27,7 +27,9 @@ function formatPaymentMethodLabel(method: string): string {
     cash: 'Tunai',
     qris: 'QRIS',
     split: 'Gabungan',
+    debt: 'Bon',
     bon: 'Bon',
+    transfer: 'Transfer',
   };
   return map[method.toLowerCase()] ?? method;
 }
@@ -47,19 +49,20 @@ export default function ShiftSalesModal({ open, onClose, onToast }: ShiftSalesMo
   const [printingId, setPrintingId] = useState<string | null>(null);
   const [error, setError] = useState('');
 
-  const fetchTodaySales = useCallback(async () => {
+  const fetchTodaySales = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setError('');
     try {
       const date = jakartaTodayISO();
-      const res = await fetch(`/api/sales?date=${date}&limit=30`, { cache: 'no-store' });
+      const res = await fetch(`/api/sales?date=${date}&limit=30`, { cache: 'no-store', signal });
       if (!res.ok) {
         setError('Gagal memuat riwayat transaksi hari ini.');
         return;
       }
       const data = await res.json();
       setSales(data.items || []);
-    } catch {
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
       setError('Koneksi bermasalah saat memuat riwayat transaksi.');
     } finally {
       setLoading(false);
@@ -67,9 +70,10 @@ export default function ShiftSalesModal({ open, onClose, onToast }: ShiftSalesMo
   }, []);
 
   useDeferredEffect(() => {
-    if (open) {
-      void fetchTodaySales();
-    }
+    if (!open) return;
+    const controller = new AbortController();
+    void fetchTodaySales(controller.signal);
+    return () => controller.abort();
   }, [open, fetchTodaySales]);
 
   const handleReprintRow = async (saleId: string, code: string) => {

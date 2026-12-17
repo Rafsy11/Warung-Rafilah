@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireAuth, requireRole } from '@/lib/rbac';
+import { enforceRateLimit } from '@/lib/rate-limiter';
 import { validateStaffUpdateInput } from '@/lib/staff-validation';
 import { getClientIp, getUserAgent, logAudit } from '@/lib/audit-logger';
 
@@ -20,6 +21,9 @@ export async function PATCH(
 
   const forbidden = requireRole(req, ['owner']);
   if (forbidden) return forbidden;
+
+  const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/staff/[id]');
+  if (rateLimited) return rateLimited;
 
   const { id } = await params;
   if (!UUID_REGEX.test(id)) {

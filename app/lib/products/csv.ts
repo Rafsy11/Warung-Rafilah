@@ -1,3 +1,5 @@
+import { escapeCsvCell } from '@/lib/csv-export';
+
 export interface CsvProductRow {
   barcode: string;
   name: string;
@@ -50,15 +52,6 @@ function splitCsvLine(line: string, delimiter: string): string[] {
   }
   result.push(current.trim());
   return result;
-}
-
-function escapeCsvCell(value: string | number | null | undefined): string {
-  const raw = String(value ?? '');
-  const formulaSafe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-  if (/[",\n\r]/.test(formulaSafe)) {
-    return `"${formulaSafe.replaceAll('"', '""')}"`;
-  }
-  return formulaSafe;
 }
 
 /**

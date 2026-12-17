@@ -238,14 +238,21 @@ test('lookup, product list, and sales checkout enforce effective stock and retur
     assert.equal(lookupChild.auto_convert_stock, 12);
     assert.equal(lookupChild.effective_stock, 13);
 
-    // 2. GET /api/products exposes effective_stock for cache & QuickPick
-    const listRes = await listProducts(new Request('http://localhost/api/products?limit=50'));
+    // 2. GET /api/products requires auth, strips cost_price for cashiers, and exposes effective_stock
+    const unauthListRes = await listProducts(new Request('http://localhost/api/products?limit=50'));
+    assert.equal(unauthListRes.status, 403);
+    const listRes = await listProducts(
+      new Request('http://localhost/api/products?limit=50', {
+        headers: { 'x-user-id': ownerId, 'x-user-role': 'cashier' },
+      })
+    );
     assert.equal(listRes.status, 200);
     const listData = await listRes.json();
     const listedSingle = listData.items.find((p: { id: string }) => p.id === singleId);
     const listedChild = listData.items.find((p: { id: string }) => p.id === childId);
     assert.equal(listedSingle.effective_stock, 1);
     assert.equal(listedChild.effective_stock, 13);
+    assert.equal('cost_price' in listedSingle, false);
 
     // 3. POST /api/sales with qty=2 on stock=1 returns 409 INSUFFICIENT_STOCK and preserves DB stock=1
     const overOrderRes = await checkoutSale(
@@ -265,7 +272,8 @@ test('lookup, product list, and sales checkout enforce effective stock and retur
     assert.equal(overOrderRes.status, 409);
     const overOrderBody = await overOrderRes.json();
     assert.equal(overOrderBody.code, 'INSUFFICIENT_STOCK');
-    assert.match(overOrderBody.error, /Susu Kotak Single/);
+    assert.equal(overOrderBody.error.code, 'insufficient_stock');
+    assert.match(overOrderBody.error.message, /Susu Kotak Single/);
     assert.deepEqual(overOrderBody.stock_conflicts, [
       { product_id: singleId, name: 'Susu Kotak Single', available: 1, requested: 2 },
     ]);

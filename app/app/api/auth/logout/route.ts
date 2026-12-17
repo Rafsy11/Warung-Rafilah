@@ -28,6 +28,7 @@ export async function POST(req: NextRequest) {
   }
   
   const res = NextResponse.json({ ok: true });
+  res.headers.set('Clear-Site-Data', '"cookies", "storage", "cache"');
   res.cookies.set(cookieName, '', {
     httpOnly: true,
     secure: isHttps || process.env.NODE_ENV === 'production',

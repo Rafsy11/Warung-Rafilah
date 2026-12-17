@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireRole } from '@/lib/rbac';
-
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { apiError, parseUuidParam } from '@/lib/api/response';
 
 /**
  * GET /api/sales/[id]
- * Returns full sale metadata + line items so cashiers can inspect or reprint any shift receipt.
+ * Returns full sale metadata + line items so cashiers can inspect or reprint their own shift receipts.
  */
 export async function GET(
   req: NextRequest,
@@ -15,12 +14,19 @@ export async function GET(
   const forbidden = requireRole(req, ['owner', 'cashier']);
   if (forbidden) return forbidden;
 
-  const { id } = await params;
-  if (!UUID_REGEX.test(id)) {
-    return NextResponse.json({ error: 'ID transaksi tidak valid.' }, { status: 400 });
+  const { id: rawId } = await params;
+  const id = parseUuidParam(rawId);
+  if (!id) {
+    return apiError('invalid_uuid', 'ID transaksi tidak valid.', 400);
   }
 
+  const userRole = req.headers.get('x-user-role');
+  const userId = req.headers.get('x-user-id');
+
   try {
+    const scopeClause = userRole === 'owner' ? '' : ' AND s.cashier_id = $2';
+    const saleParams = userRole === 'owner' ? [id] : [id, userId];
+
     const saleRes = await db.query(
       `SELECT
          s.id,
@@ -38,18 +44,18 @@ export async function GET(
          COALESCE(u.full_name, u.username, 'Kasir') AS cashier_name
        FROM warung.sales s
        LEFT JOIN core.users u ON u.id = s.cashier_id
-       WHERE s.id = $1
+       WHERE s.id = $1${scopeClause}
        LIMIT 1`,
-      [id]
+      saleParams
     );
 
     if (saleRes.rows.length === 0) {
-      return NextResponse.json({ error: 'Transaksi tidak ditemukan.' }, { status: 404 });
+      return apiError('not_found', 'Transaksi tidak ditemukan.', 404);
     }
 
     const itemsRes = await db.query(
       `SELECT
-         COALESCE(p.name, 'Item Manual') AS name,
+         COALESCE(p.name, si.custom_name, 'Item Manual') AS name,
          si.qty::float AS qty,
          si.unit_price::float AS unit_price,
          si.subtotal::float AS subtotal
@@ -61,9 +67,10 @@ export async function GET(
     );
 
     const s = saleRes.rows[0];
-    const items = itemsRes.rows.length > 0
-      ? itemsRes.rows
-      : [{ name: 'Transaksi Kasir', qty: 1, unit_price: s.total_amount, subtotal: s.total_amount }];
+    const items =
+      itemsRes.rows.length > 0
+        ? itemsRes.rows
+        : [{ name: 'Transaksi Kasir', qty: 1, unit_price: s.total_amount, subtotal: s.total_amount }];
 
     return NextResponse.json({
       sale: s,
@@ -84,6 +91,6 @@ export async function GET(
     });
   } catch (err) {
     console.error('sales/[id] GET error:', err);
-    return NextResponse.json({ error: 'Gagal memuat detail transaksi.' }, { status: 500 });
+    return apiError('internal_error', 'Gagal memuat detail transaksi.', 500);
   }
 }

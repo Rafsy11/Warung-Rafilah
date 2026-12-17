@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireRole } from '@/lib/rbac';
+import { apiError } from '@/lib/api/response';
 
 export async function GET(req: NextRequest) {
-  const forbidden = requireRole(req, ['owner', 'cashier']);
+  const forbidden = requireRole(req, ['owner']);
   if (forbidden) return forbidden;
   try {
     const { rows } = await db.query(
@@ -29,6 +30,6 @@ export async function GET(req: NextRequest) {
     });
   } catch (err) {
     console.error('Error fetching procurement list:', err);
-    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
+    return apiError('internal_error', 'Gagal memuat daftar pengadaan stok.', 500);
   }
 }

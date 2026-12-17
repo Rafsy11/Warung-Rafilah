@@ -1,10 +1,11 @@
 import type { NextConfig } from "next";
+import { getSecurityHeaders } from "./lib/security-headers";
 
 const isDev = process.env.NODE_ENV !== 'production';
 
 const nextConfig: NextConfig = {
   output: 'standalone',
-  allowedDevOrigins: ['127.0.0.1', 'localhost'],
+  allowedDevOrigins: ['127.0.0.1', 'localhost', '*.ts.net', 'cvcpei.tail37dd12.ts.net'],
   productionBrowserSourceMaps: false,
   compress: true, // Enable gzip/brotli HTTP response compression
   images: {
@@ -18,7 +19,7 @@ const nextConfig: NextConfig = {
   },
   poweredByHeader: false,
 
-  // Security Headers
+  // Security Headers (unified source of truth shared with proxy.ts)
   async headers() {
     return [
       {
@@ -30,50 +31,7 @@ const nextConfig: NextConfig = {
       },
       {
         source: '/(.*)',
-        headers: [
-          {
-            key: 'X-DNS-Prefetch-Control',
-            value: 'on',
-          },
-          {
-            key: 'Strict-Transport-Security',
-            value: 'max-age=63072000; includeSubDomains; preload',
-          },
-          {
-            key: 'X-Frame-Options',
-            value: 'DENY',
-          },
-          {
-            key: 'X-Content-Type-Options',
-            value: 'nosniff',
-          },
-          {
-            key: 'X-XSS-Protection',
-            value: '1; mode=block',
-          },
-          {
-            key: 'Referrer-Policy',
-            value: 'strict-origin-when-cross-origin',
-          },
-          {
-            key: 'Permissions-Policy',
-            value: 'camera=(self), microphone=(), geolocation=(), interest-cohort=(), payment=()',
-          },
-          {
-            key: 'Content-Security-Policy',
-            value: [
-              "default-src 'self'",
-              isDev ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'" : "script-src 'self' 'unsafe-inline'",
-              "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-              "img-src 'self' data: blob:",
-              "font-src 'self' https://fonts.gstatic.com data:",
-              "connect-src 'self'",
-              "frame-ancestors 'none'",
-              "base-uri 'self'",
-              "form-action 'self'",
-            ].join('; '),
-          },
-        ],
+        headers: getSecurityHeaders(isDev),
       },
     ];
   },

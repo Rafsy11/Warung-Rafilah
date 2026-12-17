@@ -13,6 +13,8 @@ import FahinexLogo from '@/components/brand/FahinexLogo';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import { slugifyStoreName } from '@/lib/store-settings-types';
 import { jakartaDate } from '@/lib/date';
+import { downloadCsv } from '@/lib/csv-export';
+import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import { SkeletonCardGrid, SkeletonTableRows } from '@/components/ui/Skeleton';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -74,7 +76,9 @@ function formatPaymentMethod(method: string): string {
     cash: 'Tunai',
     qris: 'QRIS',
     split: 'Gabungan',
+    debt: 'Bon',
     bon: 'Bon',
+    transfer: 'Transfer',
   };
   return map[method.toLowerCase()] ?? method;
 }
@@ -199,6 +203,7 @@ export default function ReportsPage() {
   
   const [showTxs, setShowTxs]               = useState(false);
   const [userRole, setUserRole]             = useState('');
+  const [authChecked, setAuthChecked]       = useState(false);
   const [dark, setDark]                     = useState(true);
 
   useEffect(() => {
@@ -224,137 +229,149 @@ export default function ReportsPage() {
     setDark(nextDark);
   };
 
-  // Auth guard
+  // Auth guard — gate report fetches until owner role is confirmed
   useEffect(() => {
-    fetch('/api/auth/me')
+    const controller = new AbortController();
+    fetch('/api/auth/me', { signal: controller.signal })
       .then(r => r.json())
       .then(d => {
-        setUserRole(d.role ?? '');
-        if (d.role !== 'owner') router.replace('/');
+        const role = d.role ?? '';
+        setUserRole(role);
+        setAuthChecked(true);
+        if (role !== 'owner') router.replace('/');
       })
-      .catch(() => router.replace('/'));
+      .catch(err => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        router.replace('/');
+      });
+    return () => controller.abort();
   }, [router]);
 
-  const fetchWarung = useCallback(async (d: string) => {
+  const fetchWarung = useCallback(async (d: string, signal?: AbortSignal) => {
     setLoadingWarung(true);
     try {
-      const res = await fetch(`/api/sales/daily-summary?date=${d}`);
+      const res = await fetch(`/api/sales/daily-summary?date=${d}`, { signal });
       if (res.ok) setWarung(await res.json());
-    } catch { /* silent */ } finally {
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+    } finally {
       setLoadingWarung(false);
     }
   }, []);
 
-  const fetchTransactions = useCallback(async (d: string) => {
+  const fetchTransactions = useCallback(async (d: string, signal?: AbortSignal) => {
     setLoadingTxs(true);
     try {
-      const res = await fetch(`/api/sales?date=${d}&limit=50`);
+      const res = await fetch(`/api/sales?date=${d}&limit=50`, { signal });
       if (res.ok) {
         const data = await res.json();
         setTransactions(data.items ?? []);
       }
-    } catch { /* silent */ } finally {
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+    } finally {
       setLoadingTxs(false);
     }
   }, []);
 
-  const fetchPerformance = useCallback(async (d: string) => {
+  const fetchPerformance = useCallback(async (d: string, signal?: AbortSignal) => {
     setLoadingPerformance(true);
     try {
-      const res = await fetch(`/api/sales/product-performance?date=${d}`);
+      const res = await fetch(`/api/sales/product-performance?date=${d}`, { signal });
       if (res.ok) {
         const data = await res.json();
         setPerformance(data.items ?? []);
       }
-    } catch { /* silent */ } finally {
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+    } finally {
       setLoadingPerformance(false);
     }
   }, []);
 
-  const fetchNetProfit = useCallback(async (d: string) => {
+  const fetchNetProfit = useCallback(async (d: string, signal?: AbortSignal) => {
     setLoadingNetProfit(true);
     try {
-      const res = await fetch(`/api/reports/net-profit?date=${d}`);
+      const res = await fetch(`/api/reports/net-profit?date=${d}`, { signal });
       if (res.ok) setNetProfit(await res.json());
-    } catch { /* silent */ } finally {
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+    } finally {
       setLoadingNetProfit(false);
     }
   }, []);
 
-  const fetchExpiringProducts = useCallback(async () => {
+  const fetchExpiringProducts = useCallback(async (signal?: AbortSignal) => {
     try {
-      const res = await fetch('/api/products/expiring-soon?days=7');
+      const res = await fetch('/api/products/expiring-soon?days=7', { signal });
       if (res.ok) {
         const data = await res.json();
         setExpiringProducts(data.items ?? []);
       }
-    } catch { /* silent */ }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+    }
   }, []);
 
   const reload = useCallback((d: string) => {
-    fetchWarung(d);
-    fetchTransactions(d);
-    fetchExpiringProducts();
-    if (activeTab === 'profit') fetchPerformance(d);
-    if (activeTab === 'net-profit') fetchNetProfit(d);
+    void fetchWarung(d);
+    void fetchTransactions(d);
+    void fetchExpiringProducts();
+    if (activeTab === 'profit') void fetchPerformance(d);
+    if (activeTab === 'net-profit') void fetchNetProfit(d);
   }, [fetchWarung, fetchTransactions, fetchPerformance, fetchNetProfit, fetchExpiringProducts, activeTab]);
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      reload(date);
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [date, reload]);
+  // Base date-bound fetches (only run after owner auth confirmed; NOT re-triggered by tab switches)
+  useDeferredEffect(() => {
+    if (!authChecked || userRole !== 'owner') return;
+    const controller = new AbortController();
+    void fetchWarung(date, controller.signal);
+    void fetchTransactions(date, controller.signal);
+    void fetchExpiringProducts(controller.signal);
+    return () => controller.abort();
+  }, [authChecked, userRole, date, fetchWarung, fetchTransactions, fetchExpiringProducts]);
 
-  useEffect(() => {
+  // Tab-specific fetch (only runs for active secondary tab)
+  useDeferredEffect(() => {
+    if (!authChecked || userRole !== 'owner') return;
+    if (activeTab !== 'profit' && activeTab !== 'net-profit') return;
+    const controller = new AbortController();
     if (activeTab === 'profit') {
-      const timer = setTimeout(() => {
-        fetchPerformance(date);
-      }, 0);
-      return () => clearTimeout(timer);
+      void fetchPerformance(date, controller.signal);
     } else if (activeTab === 'net-profit') {
-      const timer = setTimeout(() => {
-        fetchNetProfit(date);
-      }, 0);
-      return () => clearTimeout(timer);
+      void fetchNetProfit(date, controller.signal);
     }
-  }, [activeTab, date, fetchPerformance, fetchNetProfit]);
+    return () => controller.abort();
+  }, [authChecked, userRole, activeTab, date, fetchPerformance, fetchNetProfit]);
 
-  // Export CSV logic
+  // Export CSV logic (RFC 4180 + formula-safe + UTF-8 BOM Blob download)
   const handleExportCSV = () => {
-    let csvContent = "data:text/csv;charset=utf-8,";
-    
-    // Header
-    csvContent += `LAPORAN HARIAN POS ${storeSettings.store_name.toUpperCase()} - TANGGAL: ${date}\n\n`;
-    
-    // Penjualan Ritel Section
-    csvContent += "--- LAPORAN PENJUALAN RITEL ---\n";
+    const rows: Array<Array<string | number>> = [
+      [`LAPORAN HARIAN POS ${storeSettings.store_name.toUpperCase()} - TANGGAL: ${date}`],
+      [''],
+      ['--- LAPORAN PENJUALAN RITEL ---'],
+    ];
+
     if (warung) {
-      csvContent += `Total Transaksi,${warung.transaction_count}\n`;
-      csvContent += `Gross Revenue,Rp ${Number(warung.gross_revenue).toLocaleString('id-ID')}\n`;
-      csvContent += `Pendapatan Tunai (Cash),Rp ${Number(warung.cash_revenue || 0).toLocaleString('id-ID')}\n`;
-      csvContent += `Pendapatan QRIS,Rp ${Number(warung.qris_revenue || 0).toLocaleString('id-ID')}\n`;
-      csvContent += `Pendapatan Transfer,Rp ${Number(warung.transfer_revenue || 0).toLocaleString('id-ID')}\n`;
-      csvContent += `Gross Margin,Rp ${Number(warung.gross_margin).toLocaleString('id-ID')}\n\n`;
-      
-      // Transactions List
-      csvContent += "KODE TRANSAKSI,TOTAL,METODE BAYAR,JAM\n";
+      rows.push(
+        ['Total Transaksi', warung.transaction_count],
+        ['Gross Revenue', Number(warung.gross_revenue)],
+        ['Pendapatan Tunai (Cash)', Number(warung.cash_revenue || 0)],
+        ['Pendapatan QRIS', Number(warung.qris_revenue || 0)],
+        ['Pendapatan Transfer', Number(warung.transfer_revenue || 0)],
+        ['Gross Margin', Number(warung.gross_margin)],
+        [''],
+        ['KODE TRANSAKSI', 'TOTAL', 'METODE BAYAR', 'JAM']
+      );
       transactions.forEach(t => {
         const jam = new Date(t.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-        csvContent += `"${t.transaction_code}",${t.total_amount},"${t.payment_method}","${jam}"\n`;
+        rows.push([t.transaction_code, Number(t.total_amount), formatPaymentMethod(t.payment_method), jam]);
       });
-      csvContent += "\n";
     } else {
-      csvContent += "Tidak ada data penjualan ritel.\n\n";
+      rows.push(['Tidak ada data penjualan ritel.']);
     }
 
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `Laporan_POS_${slugifyStoreName(storeSettings.store_name)}_${date}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    downloadCsv(`Laporan_POS_${slugifyStoreName(storeSettings.store_name)}_${date}.csv`, rows);
   };
 
   const isLoading = loadingWarung;

@@ -1,0 +1,32 @@
+# Fahinex POS — Agent Harness Architecture (`cli-anything-fahinex`)
+
+## 1. Target Software Analysis
+
+Fahinex POS is a full-stack retail Point-of-Sale and UMKM inventory/accounting system built on Next.js App Router (`app/`) backed by PostgreSQL (`warung.*` and `core.*` schemas).
+
+- **Real Software Backend:** Running Fahinex POS HTTP server (default `http://localhost:3000`, override via `FAHINEX_API_URL` or `--base-url`).
+- **Authentication:** `POST /api/auth/login` issues an `HttpOnly` signed session cookie (`pos_session` or `SESSION_COOKIE_NAME`) verified server-side against `core.sessions` and `core.users`.
+- **RBAC Enforcement:** `owner` (full catalog, reports, profit, pricing, staff, settings) vs `cashier` (POS checkout, shift management, barcode lookup, own shift receipts).
+- **Error Envelope:** Standardized `{ "error": { "code": "...", "message": "...", "details": ... } }` across all hardened API routes.
+
+## 2. Backend-to-CLI Command Group Mapping
+
+| CLI Group | Subcommands | Fahinex POS API Endpoints |
+| --- | --- | --- |
+| `ops` | `health`, `status` | `GET /api/health`, `GET /api/store-settings/public` |
+| `auth` | `login`, `logout`, `whoami`, `session` | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` |
+| `product` | `list`, `lookup`, `create`, `update`, `delete`, `bulk-delete`, `expiring`, `procurement`, `export-csv` | `/api/products`, `/api/products/lookup`, `/api/products/[id]`, `/api/products/bulk-delete`, `/api/products/expiring-soon`, `/api/products/procurement-list` |
+| `stock` | `adjust`, `movements`, `convert`, `shrinkage` | `/api/products/adjust-stock`, `/api/products/stock-movements`, `/api/products/convert-stock`, `/api/products/shrinkage-summary` |
+| `sales` | `list`, `get`, `summary`, `performance`, `checkout`, `cancel`, `confirm-manual` | `/api/sales`, `/api/sales/[id]`, `/api/sales/daily-summary`, `/api/sales/product-performance`, `/api/sales/cancel`, `/api/sales/confirm-manual` |
+| `shift` | `active`, `open`, `close`, `cash-status`, `history` | `/api/cashier-sessions/active`, `/api/cashier-sessions/open`, `/api/cashier-sessions/close`, `/api/cashier-sessions/cash-status`, `/api/cashier-sessions` |
+| `report` | `net-profit`, `consignment`, `export-net-profit-csv` | `/api/reports/net-profit`, `/api/consignment/ledger` |
+| `customer` | `list`, `create`, `update`, `history`, `pay-debt` | `/api/customers`, `/api/customers/[id]`, `/api/customers/[id]/history`, `/api/customers/[id]/pay-debt` |
+| `settings` | `get`, `public`, `update` | `/api/store-settings`, `/api/store-settings/public` |
+
+## 3. Agent-Native Design Guarantees
+
+1. **Dual-mode execution:** Invoking `cli-anything-fahinex` without arguments starts an interactive `ReplSkin` REPL; invoking with subcommands executes deterministically for agent tool use.
+2. **Global `--json` flag:** Every command outputs clean machine-parseable JSON on stdout and actionable error objects on non-zero exit.
+3. **Safe mutations with `--dry-run`:** Destructive/state-mutating commands (`product delete`, `product bulk-delete`, `stock adjust`, `sales cancel`, `shift close`) support `--dry-run` to preview the exact API request before execution.
+4. **Locked session persistence:** `~/.cli-anything-fahinex/session.json` stores `base_url`, active cookie, and authenticated profile metadata using locked JSON writes (`_locked_save_json`).
+5. **No reimplementation:** Every operational query, checkout, stock mutation, and financial calculation executes directly against the real Fahinex POS backend and its PostgreSQL transaction guarantees.

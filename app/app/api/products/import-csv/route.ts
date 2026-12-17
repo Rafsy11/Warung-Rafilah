@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { beginTransaction } from '@/lib/transaction';
-import { logStockChange } from '@/lib/product-write';
 import { requireAuth, requireRole } from '@/lib/rbac';
+import { enforceRateLimit } from '@/lib/rate-limiter';
 import { getClientIp, getUserAgent, logAudit } from '@/lib/audit-logger';
 import { MAX_CSV_IMPORT_ROWS, type CsvProductRow } from '@/lib/products/csv';
+import { apiError } from '@/lib/api/response';
 
 function validateImportRow(raw: unknown): CsvProductRow | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -37,7 +38,7 @@ function validateImportRow(raw: unknown): CsvProductRow | null {
 
 /**
  * POST /api/products/import-csv
- * Atomically upserts up to 500 validated catalog products from CSV (owner-only).
+ * Atomically batch-upserts up to 500 validated catalog products from CSV (owner-only).
  */
 export async function POST(req: NextRequest) {
   const { errorResponse, userId } = requireAuth(req);
@@ -46,21 +47,23 @@ export async function POST(req: NextRequest) {
   const forbidden = requireRole(req, ['owner']);
   if (forbidden) return forbidden;
 
+  const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/products/import-csv');
+  if (rateLimited) return rateLimited;
+
   let body: { rows?: unknown[] };
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: 'Format JSON tidak valid.' }, { status: 400 });
+    return apiError('bad_request', 'Format JSON tidak valid.', 400);
   }
 
   if (!Array.isArray(body?.rows) || body.rows.length === 0) {
-    return NextResponse.json({ error: 'Daftar produk untuk diimpor kosong.' }, { status: 400 });
+    return apiError('validation_error', 'Daftar produk untuk diimpor kosong.', 400);
   }
   if (body.rows.length > MAX_CSV_IMPORT_ROWS) {
-    return NextResponse.json({ error: `Maksimal ${MAX_CSV_IMPORT_ROWS} produk per batch impor.` }, { status: 400 });
+    return apiError('validation_error', `Maksimal ${MAX_CSV_IMPORT_ROWS} produk per batch impor.`, 400);
   }
 
-  // Deduplicate by barcode (last row wins) while validating each row
   const deduped = new Map<string, CsvProductRow>();
   let invalidCount = 0;
   for (const item of body.rows) {
@@ -73,53 +76,152 @@ export async function POST(req: NextRequest) {
   }
 
   if (deduped.size === 0) {
-    return NextResponse.json({ error: 'Tidak ada baris produk yang valid untuk diimpor.' }, { status: 400 });
+    return apiError('validation_error', 'Tidak ada baris produk yang valid untuk diimpor.', 400);
   }
 
+  const allRows = Array.from(deduped.values());
+  const allBarcodes = allRows.map(r => r.barcode);
+
   const client = await db.connect();
-  let created = 0;
-  let updated = 0;
+  let inTx = false;
 
   try {
     await beginTransaction(client);
+    inTx = true;
 
-    for (const row of deduped.values()) {
-      const existing = await client.query(
-        'SELECT id, stock_qty FROM warung.products WHERE barcode = $1 LIMIT 1',
-        [row.barcode]
-      );
+    await client.query(`SELECT set_config('app.price_change_source', 'bulk_update', true)`);
 
-      if (existing.rows.length > 0) {
-        const prevId = existing.rows[0].id as string;
-        const prevStock = Number(existing.rows[0].stock_qty) || 0;
-        await client.query(
-          `UPDATE warung.products
-           SET name = $1, category = $2, unit = $3, cost_price = $4, sell_price = $5,
-               stock_qty = $6, reorder_threshold = $7, is_active = true, updated_at = NOW()
-           WHERE id = $8`,
-          [row.name, row.category, row.unit, row.cost_price, row.sell_price, row.stock_qty, row.reorder_threshold, prevId]
-        );
-        if (row.stock_qty !== prevStock) {
-          await logStockChange(client, prevId, prevStock, row.stock_qty, userId, 'Impor CSV katalog');
-        }
-        updated++;
+    // 1. Batch-lock existing products by barcode
+    const existingRes = await client.query(
+      'SELECT id, barcode, stock_qty FROM warung.products WHERE barcode = ANY($1::text[]) ORDER BY id ASC FOR UPDATE',
+      [allBarcodes]
+    );
+    const existingMap = new Map<string, { id: string; stock_qty: number }>();
+    for (const row of existingRes.rows as Array<{ id: string; barcode: string; stock_qty: string | number }>) {
+      existingMap.set(row.barcode, { id: row.id, stock_qty: Number(row.stock_qty) || 0 });
+    }
+
+    const toUpdate: Array<CsvProductRow & { id: string; prev_stock: number }> = [];
+    const toInsert: CsvProductRow[] = [];
+
+    for (const row of allRows) {
+      const existing = existingMap.get(row.barcode);
+      if (existing) {
+        toUpdate.push({ ...row, id: existing.id, prev_stock: existing.stock_qty });
       } else {
-        const inserted = await client.query(
-          `INSERT INTO warung.products
-           (barcode, name, category, unit, cost_price, sell_price, stock_qty, reorder_threshold, is_active)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true)
-           RETURNING id`,
-          [row.barcode, row.name, row.category, row.unit, row.cost_price, row.sell_price, row.stock_qty, row.reorder_threshold]
-        );
-        const newId = inserted.rows[0].id as string;
-        if (row.stock_qty > 0) {
-          await logStockChange(client, newId, 0, row.stock_qty, userId, 'Stok awal impor CSV');
-        }
-        created++;
+        toInsert.push(row);
       }
     }
 
+    const movements: Array<{ productId: string; qtyDelta: number; costPrice: number; note: string }> = [];
+
+    // 2. Batch-update existing products
+    if (toUpdate.length > 0) {
+      await client.query(
+        `UPDATE warung.products p
+         SET name = v.name,
+             category = v.category,
+             unit = v.unit,
+             cost_price = v.cost_price,
+             sell_price = v.sell_price,
+             stock_qty = v.stock_qty,
+             reorder_threshold = v.reorder_threshold,
+             is_active = true,
+             updated_at = NOW()
+         FROM (
+           SELECT unnest($1::uuid[]) AS id,
+                  unnest($2::text[]) AS name,
+                  unnest($3::text[]) AS category,
+                  unnest($4::text[]) AS unit,
+                  unnest($5::numeric[]) AS cost_price,
+                  unnest($6::numeric[]) AS sell_price,
+                  unnest($7::numeric[]) AS stock_qty,
+                  unnest($8::int[]) AS reorder_threshold
+         ) v
+         WHERE p.id = v.id`,
+        [
+          toUpdate.map(r => r.id),
+          toUpdate.map(r => r.name),
+          toUpdate.map(r => r.category),
+          toUpdate.map(r => r.unit),
+          toUpdate.map(r => r.cost_price),
+          toUpdate.map(r => r.sell_price),
+          toUpdate.map(r => r.stock_qty),
+          toUpdate.map(r => r.reorder_threshold),
+        ]
+      );
+
+      for (const r of toUpdate) {
+        const delta = r.stock_qty - r.prev_stock;
+        if (delta !== 0) {
+          movements.push({
+            productId: r.id,
+            qtyDelta: delta,
+            costPrice: r.cost_price,
+            note: 'Impor CSV katalog',
+          });
+        }
+      }
+    }
+
+    // 3. Batch-insert new products
+    if (toInsert.length > 0) {
+      const insertedRes = await client.query(
+        `INSERT INTO warung.products
+         (barcode, name, category, unit, cost_price, sell_price, stock_qty, reorder_threshold, is_active)
+         SELECT unnest($1::text[]), unnest($2::text[]), unnest($3::text[]), unnest($4::text[]),
+                unnest($5::numeric[]), unnest($6::numeric[]), unnest($7::numeric[]), unnest($8::int[]), true
+         RETURNING id, barcode`,
+        [
+          toInsert.map(r => r.barcode),
+          toInsert.map(r => r.name),
+          toInsert.map(r => r.category),
+          toInsert.map(r => r.unit),
+          toInsert.map(r => r.cost_price),
+          toInsert.map(r => r.sell_price),
+          toInsert.map(r => r.stock_qty),
+          toInsert.map(r => r.reorder_threshold),
+        ]
+      );
+
+      const insertedByBarcode = new Map<string, string>();
+      for (const row of insertedRes.rows as Array<{ id: string; barcode: string }>) {
+        insertedByBarcode.set(row.barcode, row.id);
+      }
+
+      for (const r of toInsert) {
+        const newId = insertedByBarcode.get(r.barcode);
+        if (newId && r.stock_qty > 0) {
+          movements.push({
+            productId: newId,
+            qtyDelta: r.stock_qty,
+            costPrice: r.cost_price,
+            note: 'Stok awal impor CSV',
+          });
+        }
+      }
+    }
+
+    // 4. Batch-insert stock movements
+    if (movements.length > 0) {
+      await client.query(
+        `INSERT INTO warung.stock_movements (product_id, movement_type, qty_change, cost_price_snapshot, note, created_by)
+         SELECT unnest($1::uuid[]), 'adjustment', unnest($2::numeric[]), unnest($3::numeric[]), unnest($4::text[]), $5`,
+        [
+          movements.map(m => m.productId),
+          movements.map(m => m.qtyDelta),
+          movements.map(m => m.costPrice),
+          movements.map(m => m.note),
+          userId || null,
+        ]
+      );
+    }
+
     await client.query('COMMIT');
+    inTx = false;
+
+    const created = toInsert.length;
+    const updated = toUpdate.length;
 
     await logAudit({
       user_id: userId || undefined,
@@ -133,9 +235,11 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ created, updated, skipped: invalidCount }, { status: 200 });
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
+    if (inTx) {
+      await client.query('ROLLBACK').catch(() => {});
+    }
     console.error('products import-csv error:', err);
-    return NextResponse.json({ error: 'Gagal memproses impor CSV produk.' }, { status: 500 });
+    return apiError('internal_error', 'Gagal memproses impor CSV produk.', 500);
   } finally {
     client.release();
   }

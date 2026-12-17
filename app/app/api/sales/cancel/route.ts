@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireRole } from '@/lib/rbac';
 import { enforceRateLimit } from '@/lib/rate-limiter';
+import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
+import { apiError, parseUuidParam } from '@/lib/api/response';
 
 export async function POST(req: NextRequest) {
   const forbidden = requireRole(req, ['owner', 'cashier']);
@@ -13,70 +15,108 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { saleId } = body;
-
+    const saleId = parseUuidParam(body?.saleId);
     if (!saleId) {
-      return NextResponse.json({ error: 'Missing sale ID' }, { status: 400 });
+      return apiError('invalid_uuid', 'ID transaksi tidak valid atau kosong.', 400);
     }
 
+    const userId = req.headers.get('x-user-id') ?? undefined;
     const client = await db.connect();
-    
+    let inTx = false;
+
     try {
       await beginTransaction(client);
+      inTx = true;
 
-      // Lock sale row
       const saleRes = await client.query(
-        "SELECT id, transaction_code, status, payment_method, cashier_id FROM warung.sales WHERE id = $1 FOR UPDATE",
+        'SELECT id, transaction_code, status, payment_method, cashier_id FROM warung.sales WHERE id = $1 FOR UPDATE',
         [saleId]
       );
 
       if (saleRes.rows.length === 0) {
-        throw new Error('Sale transaction not found');
+        throw new Error('Transaksi penjualan tidak ditemukan.');
       }
 
       const sale = saleRes.rows[0];
 
-      if (req.headers.get('x-user-role') !== 'owner' && sale.cashier_id !== req.headers.get('x-user-id')) throw new Error('Transaksi bukan milik kasir ini.');
-      if (sale.status === 'voided') { await client.query('COMMIT'); return NextResponse.json({ success: true }); }
+      if (req.headers.get('x-user-role') !== 'owner' && sale.cashier_id !== userId) {
+        throw new Error('Transaksi bukan milik kasir ini.');
+      }
+      if (sale.status === 'voided') {
+        await client.query('COMMIT');
+        inTx = false;
+        return NextResponse.json({ success: true });
+      }
       if (sale.status !== 'pending') {
-        throw new Error(`Cannot cancel a sale with status '${sale.status}'`);
+        throw new Error(`Tidak dapat membatalkan transaksi dengan status '${sale.status}'.`);
       }
 
-      // 1. Restore stock for physical items
       const itemsRes = await client.query(
-        "SELECT product_id, qty FROM warung.sale_items WHERE sale_id = $1",
+        'SELECT id, product_id, qty FROM warung.sale_items WHERE sale_id = $1',
         [saleId]
       );
 
-      for (const item of itemsRes.rows) {
+      const allSaleItemIds = itemsRes.rows.map(r => r.id);
+      const physicalItems = itemsRes.rows.filter(r => r.product_id !== null);
+
+      // 1. Batch restore stock & log void_return movements for physical catalog items
+      if (physicalItems.length > 0) {
+        const prodIds = physicalItems.map(r => r.product_id as string);
+        const qtys = physicalItems.map(r => Number(r.qty));
+
         await client.query(
-          "UPDATE warung.products SET stock_qty = stock_qty + $1 WHERE id = $2",
-          [Number(item.qty), item.product_id]
+          `UPDATE warung.products p
+           SET stock_qty = p.stock_qty + v.qty, updated_at = now()
+           FROM (SELECT unnest($1::uuid[]) AS id, unnest($2::numeric[]) AS qty) v
+           WHERE p.id = v.id`,
+          [prodIds, qtys]
+        );
+
+        await client.query(
+          `INSERT INTO warung.stock_movements (product_id, movement_type, qty_change, reference_id, note, created_by)
+           SELECT unnest($1::uuid[]), 'void_return', unnest($2::numeric[]), $3, $4, $5`,
+          [prodIds, qtys, saleId, `Pembatalan ${sale.transaction_code}`, userId || null]
         );
       }
 
-      for (const item of itemsRes.rows) {
-        await client.query("INSERT INTO warung.stock_movements(product_id,movement_type,qty_change,reference_id,note,created_by) VALUES ($1,'void_return',$2,$3,$4,$5)", [item.product_id,Number(item.qty),saleId,'Pembatalan ' + sale.transaction_code,req.headers.get('x-user-id')]);
+      // 2. Clean up orphan unpaid consignment ledger rows linked to voided items
+      if (allSaleItemIds.length > 0) {
+        await client.query(
+          `DELETE FROM warung.consignment_ledger
+           WHERE sale_item_id = ANY($1::bigint[]) AND status = 'unpaid'`,
+          [allSaleItemIds]
+        );
       }
 
-      // 2. Set sale status to 'voided'
-      await client.query(
-        "UPDATE warung.sales SET status = 'voided' WHERE id = $1",
-        [saleId]
-      );
+      // 3. Set sale status to 'voided'
+      await client.query("UPDATE warung.sales SET status = 'voided' WHERE id = $1", [saleId]);
 
       await client.query('COMMIT');
-      return NextResponse.json({ success: true, message: 'Sale cancelled successfully and stock restored.' });
+      inTx = false;
 
+      void logAudit({
+        user_id: userId,
+        action: 'sale_cancel',
+        resource_type: 'sale',
+        resource_id: saleId,
+        ip_address: getClientIp(req),
+        user_agent: getUserAgent(req),
+        status: 'success',
+        metadata: { transaction_code: sale.transaction_code, restored_items: physicalItems.length },
+      });
+
+      return NextResponse.json({ success: true, message: 'Sale cancelled successfully and stock restored.' });
     } catch (txError) {
-      await client.query('ROLLBACK');
+      if (inTx) {
+        await client.query('ROLLBACK').catch(() => {});
+      }
       const err = txError as { message?: string };
-      return NextResponse.json({ error: 'Cancellation failed', details: err.message || 'Unknown error' }, { status: 400 });
+      return apiError('cancel_failed', err.message || 'Pembatalan transaksi gagal.', 400);
     } finally {
       client.release();
     }
   } catch (err) {
     console.error('Error cancelling sale:', err);
-    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
+    return apiError('internal_error', 'Gagal membatalkan transaksi.', 500);
   }
 }

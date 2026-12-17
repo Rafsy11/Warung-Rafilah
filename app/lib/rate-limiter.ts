@@ -1,8 +1,12 @@
+import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 
+const MAX_STORE_ENTRIES = 10_000;
+const CLEANUP_INTERVAL_MS = 10 * 60 * 1000;
+const CLEANUP_RETENTION_MS = 5 * 60 * 1000;
+
 /**
- * Advanced Rate Limiter with Sliding Window
- * Lebih akurat daripada fixed window counter
+ * Advanced Rate Limiter with Sliding Window and bounded memory storage.
  */
 
 interface RateLimitEntry {
@@ -16,10 +20,9 @@ class RateLimiter {
   private cleanupInterval: NodeJS.Timeout | null = null;
 
   constructor() {
-    // Cleanup expired entries setiap 10 menit
     this.cleanupInterval = setInterval(() => {
       this.cleanup();
-    }, 10 * 60 * 1000);
+    }, CLEANUP_INTERVAL_MS);
     this.cleanupInterval.unref?.();
   }
 
@@ -34,24 +37,29 @@ class RateLimiter {
     const now = Date.now();
     let entry = this.store.get(key);
 
-    // Initialize if not exists
     if (!entry) {
+      if (this.store.size >= MAX_STORE_ENTRIES) {
+        this.cleanup();
+      }
+      while (this.store.size >= MAX_STORE_ENTRIES) {
+        const oldestKey = this.store.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.store.delete(oldestKey);
+      }
       entry = { count: 0, resetAt: now + windowMs, attempts: [] };
       this.store.set(key, entry);
     }
 
-    // Filter out attempts outside the sliding window
     entry.attempts = entry.attempts.filter(timestamp => now - timestamp < windowMs);
+    entry.resetAt = now + windowMs;
 
-    // Check if limit exceeded
     if (entry.attempts.length >= limit) {
       return true;
     }
 
-    // Add current attempt
     entry.attempts.push(now);
     entry.count = entry.attempts.length;
-    
+
     return false;
   }
 
@@ -66,7 +74,6 @@ class RateLimiter {
       return limit;
     }
 
-    // Filter valid attempts
     const validAttempts = entry.attempts.filter(timestamp => now - timestamp < windowMs);
     return Math.max(0, limit - validAttempts.length);
   }
@@ -84,7 +91,7 @@ class RateLimiter {
   private cleanup(): void {
     const now = Date.now();
     for (const [key, entry] of this.store.entries()) {
-      entry.attempts = entry.attempts.filter(t => t > now - 5 * 60 * 1000);
+      entry.attempts = entry.attempts.filter(t => t > now - CLEANUP_RETENTION_MS);
       if (entry.resetAt < now && entry.attempts.length === 0) {
         this.store.delete(key);
       }
@@ -103,7 +110,7 @@ class RateLimiter {
     const now = Date.now();
     const oldestAttempt = entry.attempts[0];
     const resetTime = oldestAttempt + windowMs;
-    
+
     return Math.max(0, Math.ceil((resetTime - now) / 1000));
   }
 
@@ -119,7 +126,6 @@ class RateLimiter {
   }
 }
 
-// Singleton instance
 export const rateLimiter = new RateLimiter();
 
 /**
@@ -129,20 +135,38 @@ export const RATE_LIMITS = {
   LOGIN: { limit: 5, windowMs: 5 * 60 * 1000 }, // 5 attempts per 5 minutes
   API_GENERAL: { limit: 100, windowMs: 60 * 1000 }, // 100 requests per minute
   API_WRITE: { limit: 30, windowMs: 60 * 1000 }, // 30 writes per minute
+  AI_COMMAND: { limit: 20, windowMs: 60 * 1000 }, // 20 AI prompts per minute
   WEBHOOK: { limit: 50, windowMs: 60 * 1000 }, // 50 webhooks per minute
 } as const;
 
+/**
+ * Derives a stable, spoof-resistant rate-limit actor key.
+ * Trusts proxy IP headers only when `TRUST_PROXY_HEADERS=true`; otherwise isolates LAN terminals by client fingerprint.
+ *
+ * @param req - Incoming HTTP request.
+ * @returns Actor bucket key (`user:<id>`, `ip:<addr>`, or `client:<hash>`).
+ * @example
+ * const actor = getRateLimitActor(req);
+ */
 export function getRateLimitActor(req: Request): string {
   const userId = req.headers.get('x-user-id')?.trim();
   if (userId) {
     return `user:${userId}`;
   }
 
-  const forwardedFor = req.headers.get('x-forwarded-for');
-  const realIp = req.headers.get('x-real-ip');
-  const cfConnectingIp = req.headers.get('cf-connecting-ip');
-  const ip = cfConnectingIp || realIp || forwardedFor?.split(',')[0]?.trim() || 'unknown';
-  return `ip:${ip}`;
+  if (process.env.TRUST_PROXY_HEADERS === 'true') {
+    const forwardedFor = req.headers.get('x-forwarded-for');
+    const realIp = req.headers.get('x-real-ip');
+    const cfConnectingIp = req.headers.get('cf-connecting-ip');
+    const ip = cfConnectingIp || realIp || forwardedFor?.split(',')[0]?.trim();
+    if (ip) {
+      return `ip:${ip}`;
+    }
+  }
+
+  const fingerprintSeed = `${req.headers.get('user-agent') || 'ua'}|${req.headers.get('accept-language') || 'lang'}`;
+  const hash = createHash('sha256').update(fingerprintSeed).digest('hex').slice(0, 12);
+  return `client:${hash}`;
 }
 
 export function enforceRateLimit(

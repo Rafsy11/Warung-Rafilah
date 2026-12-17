@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
   DEFAULT_STORE_SETTINGS,
   normalizeStoreSettings,
@@ -120,8 +120,13 @@ export function StoreSettingsProvider({ children }: { children: React.ReactNode 
     }
   }, []);
 
+  const contextValue = useMemo(
+    () => ({ settings, loading, refreshSettings, updateSettings }),
+    [settings, loading, refreshSettings, updateSettings]
+  );
+
   return (
-    <StoreSettingsContext.Provider value={{ settings, loading, refreshSettings, updateSettings }}>
+    <StoreSettingsContext.Provider value={contextValue}>
       {children}
     </StoreSettingsContext.Provider>
   );

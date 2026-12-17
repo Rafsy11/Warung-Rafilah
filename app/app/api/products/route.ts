@@ -2,44 +2,70 @@ import { beginTransaction } from '@/lib/transaction';
 import { logStockChange, productFields } from '@/lib/product-write';
 import { NextResponse } from 'next/server';
 import { db as pool } from '@/lib/db';
+import { requireRole } from '@/lib/rbac';
+import { enforceRateLimit } from '@/lib/rate-limiter';
+import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
+import { apiError, escapeLikePattern, parseIntQueryParam } from '@/lib/api/response';
+
+const MAX_PRODUCTS_LIMIT = 1000;
+const DEFAULT_PRODUCTS_LIMIT = 500;
 
 export async function GET(req: Request) {
+  const forbidden = requireRole(req, ['owner', 'cashier']);
+  if (forbidden) return forbidden;
+
+  const isOwner = req.headers.get('x-user-role') === 'owner';
   const { searchParams } = new URL(req.url);
-  const search = searchParams.get('search');
-  const limit = parseInt(searchParams.get('limit') || '1000', 10);
+  const rawSearch = searchParams.get('search')?.trim() || '';
+  const limitParsed = parseIntQueryParam(searchParams.get('limit'), {
+    min: 1,
+    max: MAX_PRODUCTS_LIMIT,
+    fallback: DEFAULT_PRODUCTS_LIMIT,
+  });
+  if ('error' in limitParsed) {
+    return apiError('bad_request', `Limit tidak valid: ${limitParsed.error}`, 400);
+  }
+  const limit = limitParsed.value;
 
   try {
-    const countQuery = search
-      ? `SELECT COUNT(*) as total FROM warung.products WHERE is_active = true AND (name ILIKE $1 OR barcode ILIKE $1)`
+    const escapedLike = rawSearch ? `%${escapeLikePattern(rawSearch)}%` : '';
+    const countQuery = rawSearch
+      ? `SELECT COUNT(*) as total FROM warung.products WHERE is_active = true AND (name ILIKE $1 ESCAPE '\\' OR barcode ILIKE $1 ESCAPE '\\' OR similarity(name, $2) > 0.18)`
       : `SELECT COUNT(*) as total FROM warung.products WHERE is_active = true`;
-    const countParams = search ? [`%${search}%`] : [];
-    const countRes = await pool.query(countQuery, countParams);
-    const totalCount = parseInt(countRes.rows[0]?.total || '0', 10);
+    const countParams = rawSearch ? [escapedLike, rawSearch] : [];
+
+    const costColumns = isOwner
+      ? `p.cost_price, p.consignment_cost_share,`
+      : ``;
+
+    const latestPriceSelect = isOwner
+      ? `(SELECT json_build_object(
+           'old_sell_price', h.old_sell_price::float,
+           'new_sell_price', h.new_sell_price::float,
+           'old_cost_price', h.old_cost_price::float,
+           'new_cost_price', h.new_cost_price::float,
+           'changed_at', h.changed_at,
+           'source', h.source
+         )
+         FROM warung.product_price_history h
+         WHERE h.product_id = p.id
+         ORDER BY h.changed_at DESC
+         LIMIT 1
+        ) as latest_price_change,`
+      : `NULL as latest_price_change,`;
 
     let query = `
-      SELECT p.id, p.barcode, p.name, p.category, p.unit, p.cost_price, p.sell_price, p.stock_qty, p.reorder_threshold,
-             p.is_consignment, p.consignment_supplier_name, p.consignment_cost_share, p.nearest_expiry_date,
+      SELECT p.id, p.barcode, p.name, p.category, p.unit, ${costColumns} p.sell_price, p.stock_qty, p.reorder_threshold,
+             p.is_consignment, p.consignment_supplier_name, p.nearest_expiry_date,
              COALESCE(ac.auto_convert_stock, 0)::int AS auto_convert_stock,
              (GREATEST(FLOOR(p.stock_qty)::int, 0) + COALESCE(ac.auto_convert_stock, 0))::int AS effective_stock,
              COALESCE(
-               (SELECT json_agg(t ORDER BY min_qty) 
-                FROM warung.product_pricing_tiers t 
-                WHERE t.product_id = p.id), 
+               (SELECT json_agg(t ORDER BY min_qty)
+                FROM warung.product_pricing_tiers t
+                WHERE t.product_id = p.id),
                '[]'::json
              ) as pricing_tiers,
-             (SELECT json_build_object(
-                'old_sell_price', h.old_sell_price::float,
-                'new_sell_price', h.new_sell_price::float,
-                'old_cost_price', h.old_cost_price::float,
-                'new_cost_price', h.new_cost_price::float,
-                'changed_at', h.changed_at,
-                'source', h.source
-              )
-              FROM warung.product_price_history h
-              WHERE h.product_id = p.id
-              ORDER BY h.changed_at DESC
-              LIMIT 1
-             ) as latest_price_change,
+             ${latestPriceSelect}
              (SELECT json_build_object(
                 'id', d.id,
                 'name', d.name,
@@ -49,7 +75,7 @@ export async function GET(req: Request) {
               )
               FROM warung.discounts d
               WHERE d.product_id = p.id AND d.is_active = true
-               ORDER BY d.created_at, d.id
+              ORDER BY d.created_at, d.id
               LIMIT 1
              ) as active_discount
       FROM warung.products p
@@ -62,30 +88,39 @@ export async function GET(req: Request) {
         LIMIT 1
       ) ac ON true
       WHERE p.is_active = true`;
+
     const params: unknown[] = [];
-    if (search) {
-      query += ` AND (p.name ILIKE $1 OR p.barcode ILIKE $1 OR similarity(p.name, $2) > 0.18)`;
-      params.push(`%${search}%`, search);
-      query += ` ORDER BY CASE WHEN p.barcode = $2 THEN 0 WHEN p.name ILIKE $1 THEN 1 ELSE 2 END, similarity(p.name, $2) DESC, p.name ASC`;
+    if (rawSearch) {
+      query += ` AND (p.name ILIKE $1 ESCAPE '\\' OR p.barcode ILIKE $1 ESCAPE '\\' OR similarity(p.name, $2) > 0.18)`;
+      params.push(escapedLike, rawSearch);
+      query += ` ORDER BY CASE WHEN p.barcode = $2 THEN 0 WHEN p.name ILIKE $1 ESCAPE '\\' THEN 1 ELSE 2 END, similarity(p.name, $2) DESC, p.name ASC`;
     } else {
       query += ` ORDER BY p.name ASC`;
     }
     query += ` LIMIT $${params.length + 1}`;
     params.push(limit);
 
-    const { rows } = await pool.query(query, params);
-    return NextResponse.json({ items: rows, total: totalCount });
-  } catch {
-    return NextResponse.json({ error: { code: 'internal_error', message: 'Database error' } }, { status: 500 });
-  }
+    const [countRes, listRes] = await Promise.all([
+      pool.query(countQuery, countParams),
+      pool.query(query, params),
+    ]);
+    const totalCount = parseInt(countRes.rows[0]?.total || '0', 10);
 
+    return NextResponse.json({ items: listRes.rows, total: totalCount });
+  } catch (err) {
+    console.error('Products GET Error:', err);
+    return apiError('internal_error', 'Gagal memuat daftar produk.', 500);
+  }
 }
 
 export async function POST(req: Request) {
-  const userRole = req.headers.get('x-user-role');
-  if (userRole !== 'owner') {
-    return NextResponse.json({ error: { code: 'forbidden', message: 'Only owner can perform this action' } }, { status: 403 });
-  }
+  const forbidden = requireRole(req, ['owner']);
+  if (forbidden) return forbidden;
+
+  const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/products');
+  if (rateLimited) return rateLimited;
+
+  const userId = req.headers.get('x-user-id') ?? undefined;
 
   try {
     const body = await req.json();
@@ -97,58 +132,122 @@ export async function POST(req: Request) {
         { status: 400 }
       );
     }
-    const { 
-      barcode, name, category, unit, cost_price, sell_price, stock_qty, reorder_threshold,
-      is_consignment, consignment_supplier_name, consignment_cost_share, nearest_expiry_date
+    const {
+      barcode,
+      name,
+      category,
+      unit,
+      cost_price,
+      sell_price,
+      stock_qty,
+      reorder_threshold,
+      is_consignment,
+      consignment_supplier_name,
+      consignment_cost_share,
+      nearest_expiry_date,
     } = parsed.data;
 
     const client = await pool.connect();
+    let inTx = false;
     try {
-    await beginTransaction(client);
-    const { rows: existing } = await client.query('SELECT id, is_active, stock_qty FROM warung.products WHERE barcode = $1 FOR UPDATE', [barcode]);
-    if (existing.length > 0) {
-      const prod = existing[0];
-      if (prod.is_active) {
-        return NextResponse.json({ error: { code: 'barcode_exists', message: 'A product with this barcode already exists.' } }, { status: 409 });
-      } else {
-        // Reactivate and update the soft-deleted product
+      await beginTransaction(client);
+      inTx = true;
+      const { rows: existing } = await client.query(
+        'SELECT id, is_active, stock_qty FROM warung.products WHERE barcode = $1 FOR UPDATE',
+        [barcode]
+      );
+      if (existing.length > 0) {
+        const prod = existing[0];
+        if (prod.is_active) {
+          await client.query('ROLLBACK');
+          inTx = false;
+          return apiError('barcode_exists', 'Produk dengan barcode ini sudah terdaftar.', 409);
+        }
+
         await client.query(`SELECT set_config('app.price_change_source', 'reactivation', true)`);
         const { rows } = await client.query(
-          `UPDATE warung.products 
+          `UPDATE warung.products
            SET name = $1, category = $2, unit = $3, cost_price = $4, sell_price = $5, stock_qty = $6, reorder_threshold = $7,
                is_consignment = $8, consignment_supplier_name = $9, consignment_cost_share = $10, nearest_expiry_date = $11,
                is_active = true, updated_at = now()
            WHERE id = $12 RETURNING *`,
           [
-            name, category, unit, cost_price, sell_price, stock_qty, reorder_threshold,
-            is_consignment || false, consignment_supplier_name || null, consignment_cost_share || 0,
-            nearest_expiry_date || null, prod.id
+            name,
+            category,
+            unit,
+            cost_price,
+            sell_price,
+            stock_qty,
+            reorder_threshold,
+            is_consignment || false,
+            consignment_supplier_name || null,
+            consignment_cost_share || 0,
+            nearest_expiry_date || null,
+            prod.id,
           ]
         );
-        await logStockChange(client, rows[0].id, existing.length ? Number(existing[0].stock_qty) : 0, Number(rows[0].stock_qty), req.headers.get('x-user-id'), 'Stok awal / reaktivasi');
+        await logStockChange(client, rows[0].id, Number(existing[0].stock_qty), Number(rows[0].stock_qty), userId || null, 'Stok awal / reaktivasi');
         await client.query('COMMIT');
+        inTx = false;
+
+        void logAudit({
+          user_id: userId,
+          action: 'product_create',
+          resource_type: 'product',
+          resource_id: rows[0].id,
+          ip_address: getClientIp(req),
+          user_agent: getUserAgent(req),
+          status: 'success',
+          metadata: { reactivated: true, barcode, name },
+        });
         return NextResponse.json(rows[0], { status: 201 });
       }
+
+      const { rows } = await client.query(
+        `INSERT INTO warung.products
+         (barcode, name, category, unit, cost_price, sell_price, stock_qty, reorder_threshold, is_consignment, consignment_supplier_name, consignment_cost_share, nearest_expiry_date)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *`,
+        [
+          barcode,
+          name,
+          category,
+          unit,
+          cost_price,
+          sell_price,
+          stock_qty,
+          reorder_threshold,
+          is_consignment || false,
+          consignment_supplier_name || null,
+          consignment_cost_share || 0,
+          nearest_expiry_date || null,
+        ]
+      );
+
+      await logStockChange(client, rows[0].id, 0, Number(rows[0].stock_qty), userId || null, 'Stok awal / reaktivasi');
+      await client.query('COMMIT');
+      inTx = false;
+
+      void logAudit({
+        user_id: userId,
+        action: 'product_create',
+        resource_type: 'product',
+        resource_id: rows[0].id,
+        ip_address: getClientIp(req),
+        user_agent: getUserAgent(req),
+        status: 'success',
+        metadata: { barcode, name },
+      });
+      return NextResponse.json(rows[0], { status: 201 });
+    } catch (err) {
+      if (inTx) {
+        await client.query('ROLLBACK').catch(() => {});
+      }
+      throw err;
+    } finally {
+      client.release();
     }
-
-    const { rows } = await client.query(
-      `INSERT INTO warung.products 
-       (barcode, name, category, unit, cost_price, sell_price, stock_qty, reorder_threshold, is_consignment, consignment_supplier_name, consignment_cost_share, nearest_expiry_date)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *`,
-      [
-        barcode, name, category, unit, cost_price, sell_price, stock_qty, reorder_threshold,
-        is_consignment || false, consignment_supplier_name || null, consignment_cost_share || 0,
-        nearest_expiry_date || null
-      ]
-    );
-
-    await logStockChange(client, rows[0].id, existing.length ? Number(existing[0].stock_qty) : 0, Number(rows[0].stock_qty), req.headers.get('x-user-id'), 'Stok awal / reaktivasi');
-        await client.query('COMMIT');
-        return NextResponse.json(rows[0], { status: 201 });
-    } finally { await client.query('ROLLBACK'); client.release(); }
   } catch (err: unknown) {
-    console.error("Product Create Error:", err);
-    const message = err instanceof Error ? err.message : 'Database error';
-    return NextResponse.json({ error: { code: 'internal_error', message } }, { status: 500 });
+    console.error('Product Create Error:', err);
+    return apiError('internal_error', 'Gagal menyimpan produk baru.', 500);
   }
 }

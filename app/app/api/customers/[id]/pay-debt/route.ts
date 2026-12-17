@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireRole } from '@/lib/rbac';
 import { enforceRateLimit } from '@/lib/rate-limiter';
+import { apiError, parseUuidParam } from '@/lib/api/response';
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const forbidden = requireRole(req, ['owner', 'cashier']);
@@ -13,31 +14,50 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (rateLimited) return rateLimited;
 
   const userId = req.headers.get('x-user-id');
-  const { id } = await params;
+  const { id: rawId } = await params;
+  const id = parseUuidParam(rawId);
+  if (!id) {
+    return apiError('invalid_uuid', 'Format ID pelanggan tidak valid.', 400);
+  }
+
   try {
     const { amount, note, payment_method = 'cash' } = await req.json();
     const payAmount = Number(amount);
-    if (isNaN(payAmount) || payAmount <= 0) {
-      return NextResponse.json({ error: 'Jumlah pembayaran harus lebih besar dari 0.' }, { status: 400 });
+    if (!Number.isFinite(payAmount) || payAmount <= 0) {
+      return apiError('validation_error', 'Jumlah pembayaran harus lebih besar dari 0.', 400);
     }
 
+    const safeMethod = payment_method === 'qris' || payment_method === 'transfer' ? payment_method : 'cash';
+
     const client = await db.connect();
+    let inTx = false;
     try {
       await beginTransaction(client);
+      inTx = true;
 
-      const newDebt = await payDebt(client, id, payAmount, userId!, note?.trim() || 'Pembayaran hutang', payment_method);
+      const newDebt = await payDebt(
+        client,
+        id,
+        payAmount,
+        userId!,
+        typeof note === 'string' && note.trim() ? note.trim() : 'Pembayaran hutang',
+        safeMethod
+      );
 
       await client.query('COMMIT');
+      inTx = false;
       return NextResponse.json({ success: true, newDebt });
     } catch (e) {
-      await client.query('ROLLBACK');
+      if (inTx) {
+        await client.query('ROLLBACK').catch(() => {});
+      }
       const error = e as Error;
-      return NextResponse.json({ error: error.message || 'Gagal memproses pembayaran.' }, { status: 400 });
+      return apiError('payment_failed', error.message || 'Gagal memproses pembayaran.', 400);
     } finally {
       client.release();
     }
   } catch (err) {
     console.error('pay-debt POST error:', err);
-    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
+    return apiError('internal_error', 'Gagal memproses pembayaran hutang.', 500);
   }
 }

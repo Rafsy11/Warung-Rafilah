@@ -1,0 +1,55 @@
+# cli-anything-fahinex
+
+Agent-native CLI harness and interactive REPL for **Fahinex POS**.
+
+## Prerequisites
+
+1. **Fahinex POS backend** running (default `http://localhost:3000`, or set `FAHINEX_API_URL`) backed by PostgreSQL migrated through `025_backend_integrity_and_indexes.sql`.
+2. **Python 3.10+** (`py` / `python3`) or `uv`.
+
+## Installation
+
+```bash
+cd agent-harness
+uv tool install --editable .
+# or with pip:
+python -m pip install -e .
+```
+
+Verify installation:
+
+```bash
+cli-anything-fahinex --version
+cli-anything-fahinex --help
+```
+
+## Quick Usage
+
+```bash
+# Interactive REPL (default mode)
+cli-anything-fahinex
+
+# Check server health as JSON
+cli-anything-fahinex --json ops health
+
+# Authenticate (persists HttpOnly session cookie in ~/.cli-anything-fahinex/session.json)
+cli-anything-fahinex --json auth login --username admin --pin <PIN>
+
+# Inspect catalog, shifts, and operational P&L
+cli-anything-fahinex --json product list --limit 25
+cli-anything-fahinex --json shift cash-status
+cli-anything-fahinex --json report net-profit --start-date 2026-05-01 --end-date 2026-05-31
+
+# Preview mutating actions safely with --dry-run
+cli-anything-fahinex --json stock adjust --product-id <UUID> --type restock --qty 10 --dry-run
+```
+
+## Running Tests
+
+```bash
+# Fast offline unit tests
+pytest -v cli_anything/fahinex/tests/test_core.py
+
+# Full E2E + installed CLI subprocess verification
+CLI_ANYTHING_FORCE_INSTALLED=1 pytest -v -s cli_anything/fahinex/tests/test_full_e2e.py
+```

@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireRole } from '@/lib/rbac';
 import { enforceRateLimit } from '@/lib/rate-limiter';
+import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
+import { apiError, parseUuidParam } from '@/lib/api/response';
 
 export async function POST(req: NextRequest) {
   const forbidden = requireRole(req, ['owner', 'cashier']);
@@ -13,55 +15,77 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { saleId } = body;
-
+    const saleId = parseUuidParam(body?.saleId);
     if (!saleId) {
-      return NextResponse.json({ error: 'Missing sale ID' }, { status: 400 });
+      return apiError('invalid_uuid', 'ID transaksi tidak valid atau kosong.', 400);
     }
 
+    const userId = req.headers.get('x-user-id') ?? undefined;
     const client = await db.connect();
-    
+    let inTx = false;
+
     try {
       await beginTransaction(client);
+      inTx = true;
 
-      // Lock sale row
       const saleRes = await client.query(
-        "SELECT id, transaction_code, status, total_amount, cashier_id, session_id FROM warung.sales WHERE id = $1 FOR UPDATE",
+        'SELECT id, transaction_code, status, total_amount, cashier_id, session_id FROM warung.sales WHERE id = $1 FOR UPDATE',
         [saleId]
       );
 
       if (saleRes.rows.length === 0) {
-        throw new Error('Sale transaction not found');
+        throw new Error('Transaksi penjualan tidak ditemukan.');
       }
 
       const sale = saleRes.rows[0];
 
-      if (req.headers.get('x-user-role') !== 'owner' && sale.cashier_id !== req.headers.get('x-user-id')) throw new Error('Transaksi bukan milik kasir ini.');
-      if (sale.status === 'completed') { await client.query('COMMIT'); return NextResponse.json({ success: true }); }
-      const session = await client.query("SELECT status FROM warung.cashier_sessions WHERE id=$1 FOR UPDATE", [sale.session_id]);
-      if (session.rows[0]?.status !== 'open') throw new Error('Shift asal sudah ditutup. Transaksi perlu direkonsiliasi pemilik sebelum dikonfirmasi.');
+      if (req.headers.get('x-user-role') !== 'owner' && sale.cashier_id !== userId) {
+        throw new Error('Transaksi bukan milik kasir ini.');
+      }
+      if (sale.status === 'completed') {
+        await client.query('COMMIT');
+        inTx = false;
+        return NextResponse.json({ success: true });
+      }
+      const session = await client.query('SELECT status FROM warung.cashier_sessions WHERE id=$1 FOR UPDATE', [sale.session_id]);
+      if (session.rows[0]?.status !== 'open') {
+        throw new Error('Shift asal sudah ditutup. Transaksi perlu direkonsiliasi pemilik sebelum dikonfirmasi.');
+      }
       if (sale.status !== 'pending') {
-        throw new Error(`Cannot manually confirm a sale with status '${sale.status}'`);
+        throw new Error(`Tidak dapat mengonfirmasi transaksi dengan status '${sale.status}'.`);
       }
 
-      // 1. Update sale status to 'completed' and set payment_received
       await client.query(
         "UPDATE warung.sales SET status = 'completed', payment_received = CASE WHEN payment_received > 0 THEN payment_received ELSE total_amount END WHERE id = $1",
         [saleId]
       );
 
       await client.query('COMMIT');
-      return NextResponse.json({ success: true, message: 'Sale confirmed manually.' });
+      inTx = false;
 
+      void logAudit({
+        user_id: userId,
+        action: 'transaction_manual_confirm',
+        resource_type: 'sale',
+        resource_id: saleId,
+        ip_address: getClientIp(req),
+        user_agent: getUserAgent(req),
+        status: 'success',
+        metadata: { transaction_code: sale.transaction_code },
+      });
+
+      return NextResponse.json({ success: true, message: 'Sale confirmed manually.' });
     } catch (txError) {
-      await client.query('ROLLBACK');
+      if (inTx) {
+        await client.query('ROLLBACK').catch(() => {});
+      }
       const err = txError as { message?: string };
-      return NextResponse.json({ error: 'Manual confirmation failed', details: err.message || 'Unknown error' }, { status: 400 });
+      return apiError('manual_confirm_failed', err.message || 'Konfirmasi manual gagal.', 400);
     } finally {
       client.release();
     }
   } catch (err) {
     console.error('Error in confirm-manual:', err);
-    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
+    return apiError('internal_error', 'Gagal memproses konfirmasi manual.', 500);
   }
 }

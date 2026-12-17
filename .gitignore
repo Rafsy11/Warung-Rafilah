@@ -59,3 +59,11 @@ app/rust/app-cases/replay-report.md
 app/rust/**/*.journal.jsonl
 
 .agents/skills/modern-web-guidance
+
+# Python CLI-Anything harness build & cache artifacts
+agent-harness/**/__pycache__/
+agent-harness/*.egg-info/
+agent-harness/build/
+agent-harness/dist/
+agent-harness/.pytest_cache/
+agent-harness/.venv/

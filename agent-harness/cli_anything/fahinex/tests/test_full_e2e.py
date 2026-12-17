@@ -1,0 +1,242 @@
+"""End-to-end subprocess and HTTP contract tests for installed `cli-anything-fahinex`."""
+
+from __future__ import annotations
+
+import http.server
+import json
+import os
+import shutil
+import socketserver
+import subprocess
+import sys
+import tempfile
+import threading
+import uuid
+from typing import Any
+
+import pytest
+
+
+def _resolve_cli(name: str) -> list[str]:
+    """Resolve installed CLI executable; fail loudly when CLI_ANYTHING_FORCE_INSTALLED=1."""
+    force = os.environ.get("CLI_ANYTHING_FORCE_INSTALLED", "").strip() == "1"
+    path = shutil.which(name)
+    if path:
+        print(f"[_resolve_cli] Using installed binary: {path}")
+        return [path]
+    if force:
+        raise RuntimeError(
+            f"{name} not found in PATH while CLI_ANYTHING_FORCE_INSTALLED=1. "
+            "Install with: pip install -e agent-harness (or uv tool install -e agent-harness)."
+        )
+    module = "cli_anything.fahinex"
+    print(f"[_resolve_cli] Falling back to module: {sys.executable} -m {module}")
+    return [sys.executable, "-m", module]
+
+
+class _FahinexTestServerHandler(http.server.BaseHTTPRequestHandler):
+    """Lightweight local HTTP server mirroring Fahinex POS wire protocol for deterministic subprocess E2E."""
+
+    VALID_COOKIE = "pos_session=e2e-signed-token"
+
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+        return
+
+    def _send_json(self, status: int, body: dict[str, Any], headers: dict[str, str] | None = None) -> None:
+        raw = json.dumps(body).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _is_authed(self) -> bool:
+        return self.VALID_COOKIE in (self.headers.get("Cookie") or "")
+
+    def do_GET(self) -> None:
+        path = self.path.split("?", 1)[0]
+        if path == "/api/health":
+            self._send_json(200, {"status": "ok", "uptime_seconds": 42.5})
+            return
+        if path == "/api/store-settings/public":
+            self._send_json(200, {"store_name": "Fahinex Test Mart", "store_phone": "08123456789"})
+            return
+        if not self._is_authed():
+            self._send_json(401, {"error": {"code": "unauthorized", "message": "Sesi tidak valid."}})
+            return
+        if path == "/api/auth/me":
+            self._send_json(200, {"id": "owner-uuid", "username": "admin", "full_name": "Owner E2E", "role": "owner"})
+            return
+        if path == "/api/products":
+            self._send_json(
+                200,
+                {
+                    "total": 2,
+                    "items": [
+                        {
+                            "id": str(uuid.uuid4()),
+                            "barcode": "89910001",
+                            "name": "Kopi Hitam #1",
+                            "category": "Minuman",
+                            "unit": "pcs",
+                            "cost_price": 1200,
+                            "sell_price": 2000,
+                            "stock_qty": 40,
+                            "effective_stock": 40,
+                            "reorder_threshold": 10,
+                        },
+                        {
+                            "id": str(uuid.uuid4()),
+                            "barcode": "89910002",
+                            "name": "=FORMULA_CHECK",
+                            "category": "Snack",
+                            "unit": "pcs",
+                            "cost_price": 3000,
+                            "sell_price": 4500,
+                            "stock_qty": 15,
+                            "effective_stock": 15,
+                            "reorder_threshold": 5,
+                        },
+                    ],
+                },
+            )
+            return
+        if path == "/api/reports/net-profit":
+            self._send_json(
+                200,
+                {
+                    "startDate": "2026-05-01",
+                    "endDate": "2026-05-31",
+                    "gross_revenue": 2_400_000,
+                    "total_cogs": 1_700_000,
+                    "total_discounts": 50_000,
+                    "gross_margin": 650_000,
+                    "shrinkage_loss": 20_000,
+                    "consignment_cost": 100_000,
+                    "net_profit": 630_000,
+                    "balance_sheet": {
+                        "total_receivable": 150_000,
+                        "total_inventory_valuation": 8_000_000,
+                        "total_store_wealth": 8_150_000,
+                    },
+                },
+            )
+            return
+        self._send_json(404, {"error": {"code": "not_found", "message": "Route not found"}})
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length") or "0")
+        raw = self.rfile.read(length) if length > 0 else b"{}"
+        body = json.loads(raw.decode("utf-8") or "{}")
+        path = self.path.split("?", 1)[0]
+
+        if path == "/api/auth/login":
+            if body.get("username") == "admin" and body.get("pin") == "123456":
+                self._send_json(
+                    200,
+                    {"user": {"id": "owner-uuid", "username": "admin", "full_name": "Owner E2E", "role": "owner"}},
+                    headers={"Set-Cookie": f"{self.VALID_COOKIE}; Path=/; HttpOnly"},
+                )
+            else:
+                self._send_json(401, {"error": {"code": "invalid_credentials", "message": "Username atau password salah."}})
+            return
+
+        if path == "/api/auth/logout":
+            self._send_json(200, {"ok": True}, headers={"Clear-Site-Data": '"cookies", "storage", "cache"'})
+            return
+
+        self._send_json(404, {"error": {"code": "not_found", "message": "Route not found"}})
+
+
+@pytest.fixture(scope="module")
+def e2e_server_url():
+    with socketserver.TCPServer(("127.0.0.1", 0), _FahinexTestServerHandler) as httpd:
+        port = httpd.server_address[1]
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        yield f"http://127.0.0.1:{port}"
+        httpd.shutdown()
+
+
+class TestCLISubprocessE2E:
+    CLI_BASE = _resolve_cli("cli-anything-fahinex")
+
+    def _run(self, args: list[str], *, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [*self.CLI_BASE, *args],
+            input=input_text,
+            text=True,
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+
+    def test_version_help_and_repl_exit(self):
+        ver = self._run(["--version"])
+        assert ver.returncode == 0
+        assert "1.0.0" in ver.stdout
+
+        repl = self._run([], input_text="help\nquit\n")
+        assert repl.returncode == 0
+        assert "fahinex" in repl.stdout.lower()
+
+    def test_full_auth_catalog_and_csv_export_workflow(self, e2e_server_url: str):
+        with tempfile.TemporaryDirectory() as tmp:
+            session_file = os.path.join(tmp, "e2e-session.json")
+            base_args = ["--json", "--base-url", e2e_server_url, "--session", session_file]
+
+            # 1. Health check
+            health = self._run([*base_args, "ops", "health"])
+            assert health.returncode == 0, health.stderr
+            assert json.loads(health.stdout)["status"] == "ok"
+
+            # 2. Unauthenticated request fails loudly with structured JSON
+            unauth = self._run([*base_args, "auth", "whoami"])
+            assert unauth.returncode != 0
+            err_payload = json.loads(unauth.stdout)
+            assert err_payload["ok"] is False
+            assert err_payload["error"]["status"] == 401
+
+            # 3. Login persists cookie
+            login = self._run([*base_args, "auth", "login", "--username", "admin", "--pin", "123456"])
+            assert login.returncode == 0, login.stderr
+            assert json.loads(login.stdout)["authenticated"] is True
+
+            # 4. Authenticated whoami & product list
+            whoami = self._run([*base_args, "auth", "whoami"])
+            assert whoami.returncode == 0, whoami.stderr
+            assert json.loads(whoami.stdout)["user"]["full_name"] == "Owner E2E"
+
+            # 5. Real CSV catalog export + programmatic artifact verification
+            catalog_csv = os.path.join(tmp, "fahinex-catalog.csv")
+            export_cat = self._run([*base_args, "product", "export-csv", catalog_csv])
+            assert export_cat.returncode == 0, export_cat.stderr
+            cat_meta = json.loads(export_cat.stdout)
+            assert cat_meta["rows_exported"] == 2
+            assert os.path.exists(catalog_csv)
+            raw_cat = open(catalog_csv, "rb").read()
+            assert raw_cat.startswith(b"\xef\xbb\xbf")
+            decoded_cat = raw_cat.decode("utf-8-sig")
+            assert "Kopi Hitam #1" in decoded_cat
+            assert "'=FORMULA_CHECK" in decoded_cat
+            print(f"\n  Catalog CSV artifact: {catalog_csv} ({len(raw_cat)} bytes)")
+
+            # 6. Real P&L CSV export + verification
+            pnl_csv = os.path.join(tmp, "fahinex-pnl.csv")
+            export_pnl = self._run(
+                [*base_args, "report", "export-net-profit-csv", pnl_csv, "--start-date", "2026-05-01", "--end-date", "2026-05-31"]
+            )
+            assert export_pnl.returncode == 0, export_pnl.stderr
+            pnl_meta = json.loads(export_pnl.stdout)
+            assert pnl_meta["net_profit"] == 630_000
+            raw_pnl = open(pnl_csv, "rb").read()
+            assert raw_pnl.startswith(b"\xef\xbb\xbf")
+            assert "630000" in raw_pnl.decode("utf-8-sig")
+            print(f"  Net-Profit CSV artifact: {pnl_csv} ({len(raw_pnl)} bytes)")
+
+            # 7. Logout revokes session
+            logout = self._run([*base_args, "auth", "logout"])
+            assert logout.returncode == 0
+            assert json.loads(logout.stdout)["authenticated"] is False

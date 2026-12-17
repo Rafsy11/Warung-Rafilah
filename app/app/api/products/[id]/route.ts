@@ -2,6 +2,10 @@ import { beginTransaction } from '@/lib/transaction';
 import { productFields, logStockChange } from '@/lib/product-write';
 import { NextResponse } from 'next/server';
 import { db as pool } from '@/lib/db';
+import { requireRole } from '@/lib/rbac';
+import { enforceRateLimit } from '@/lib/rate-limiter';
+import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
+import { apiError, parseUuidParam } from '@/lib/api/response';
 
 const allowedUpdateColumns = new Set([
   'barcode',
@@ -19,30 +23,38 @@ const allowedUpdateColumns = new Set([
 ]);
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const userRole = req.headers.get('x-user-role');
-  if (userRole !== 'owner') {
-    return NextResponse.json({ error: { code: 'forbidden', message: 'Only owner can perform this action' } }, { status: 403 });
+  const forbidden = requireRole(req, ['owner']);
+  if (forbidden) return forbidden;
+
+  const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/products/[id]');
+  if (rateLimited) return rateLimited;
+
+  const { id: rawId } = await params;
+  const id = parseUuidParam(rawId);
+  if (!id) {
+    return apiError('invalid_uuid', 'Format ID produk tidak valid.', 400);
   }
 
-  const { id } = await params;
+  const userId = req.headers.get('x-user-id') ?? undefined;
+
   try {
     const body = await req.json();
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
-      return NextResponse.json({ error: { code: 'bad_request', message: 'Invalid update payload' } }, { status: 400 });
+      return apiError('bad_request', 'Payload pembaruan tidak valid.', 400);
     }
 
     const validated = productFields.partial().strict().safeParse(body);
-    if (!validated.success) return NextResponse.json({ error: { message: 'Nilai produk tidak valid.', details: validated.error.issues } }, { status: 400 });
-    const entries = Object.entries(validated.data);
-    const invalidColumns = entries
-      .map(([key]) => key)
-      .filter((key) => !allowedUpdateColumns.has(key));
-
-    if (invalidColumns.length > 0) {
+    if (!validated.success) {
       return NextResponse.json(
-        { error: { code: 'bad_request', message: 'Invalid update fields', fields: invalidColumns } },
+        { error: { code: 'validation_error', message: 'Nilai produk tidak valid.', details: validated.error.issues } },
         { status: 400 }
       );
+    }
+
+    const entries = Object.entries(validated.data);
+    const invalidColumns = entries.map(([key]) => key).filter(key => !allowedUpdateColumns.has(key));
+    if (invalidColumns.length > 0) {
+      return apiError('bad_request', 'Field pembaruan tidak diizinkan.', 400, { fields: invalidColumns });
     }
 
     const updates: string[] = [];
@@ -55,25 +67,61 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       idx++;
     }
 
-    if (updates.length === 0) return NextResponse.json({ error: { code: 'bad_request', message: 'No updates provided' } }, { status: 400 });
+    if (updates.length === 0) {
+      return apiError('bad_request', 'Tidak ada field yang diperbarui.', 400);
+    }
 
+    updates.push('updated_at = now()');
     values.push(id);
     const query = `UPDATE warung.products SET ${updates.join(', ')} WHERE id = $${idx} RETURNING *`;
-    
+
     const client = await pool.connect();
+    let inTx = false;
     try {
-    await beginTransaction(client);
-    const before = await client.query('SELECT stock_qty FROM warung.products WHERE id=$1 FOR UPDATE', [id]);
-    const { rows } = await client.query(query, values);
-    if (rows.length === 0) return NextResponse.json({ error: { code: 'not_found', message: 'Product not found' } }, { status: 404 });
-    
-    await logStockChange(client, id, Number(before.rows[0].stock_qty), Number(rows[0].stock_qty), req.headers.get('x-user-id'), 'Penyesuaian stok melalui editor produk');
-    await client.query('COMMIT');
-    return NextResponse.json(rows[0]);
-    } finally { await client.query('ROLLBACK'); client.release(); }
+      await beginTransaction(client);
+      inTx = true;
+      const before = await client.query('SELECT stock_qty FROM warung.products WHERE id=$1 FOR UPDATE', [id]);
+      if (before.rows.length === 0) {
+        await client.query('ROLLBACK');
+        inTx = false;
+        return apiError('not_found', 'Produk tidak ditemukan.', 404);
+      }
+
+      const { rows } = await client.query(query, values);
+      await logStockChange(
+        client,
+        id,
+        Number(before.rows[0].stock_qty),
+        Number(rows[0].stock_qty),
+        userId || null,
+        'Penyesuaian stok melalui editor produk'
+      );
+      await client.query('COMMIT');
+      inTx = false;
+
+      void logAudit({
+        user_id: userId,
+        action: 'product_update',
+        resource_type: 'product',
+        resource_id: id,
+        ip_address: getClientIp(req),
+        user_agent: getUserAgent(req),
+        status: 'success',
+        metadata: { updated_fields: entries.map(([k]) => k) },
+      });
+
+      return NextResponse.json(rows[0]);
+    } catch (err) {
+      if (inTx) {
+        await client.query('ROLLBACK').catch(() => {});
+      }
+      throw err;
+    } finally {
+      client.release();
+    }
   } catch (err) {
     console.error('Product PUT/PATCH Error:', err);
-    return NextResponse.json({ error: { code: 'internal_error', message: 'Database error' } }, { status: 500 });
+    return apiError('internal_error', 'Gagal memperbarui data produk.', 500);
   }
 }
 
@@ -82,17 +130,39 @@ export async function PUT(req: Request, context: { params: Promise<{ id: string 
 }
 
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const userRole = req.headers.get('x-user-role');
-  if (userRole !== 'owner') {
-    return NextResponse.json({ error: { code: 'forbidden', message: 'Only owner can perform this action' } }, { status: 403 });
+  const forbidden = requireRole(req, ['owner']);
+  if (forbidden) return forbidden;
+
+  const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/products/[id]');
+  if (rateLimited) return rateLimited;
+
+  const { id: rawId } = await params;
+  const id = parseUuidParam(rawId);
+  if (!id) {
+    return apiError('invalid_uuid', 'Format ID produk tidak valid.', 400);
   }
 
-  const { id } = await params;
   try {
-    const { rows } = await pool.query(`UPDATE warung.products SET is_active = false WHERE id = $1 RETURNING *`, [id]);
-    if (rows.length === 0) return NextResponse.json({ error: { code: 'not_found', message: 'Product not found' } }, { status: 404 });
+    const { rows } = await pool.query(
+      `UPDATE warung.products SET is_active = false, updated_at = now() WHERE id = $1 RETURNING id, name`,
+      [id]
+    );
+    if (rows.length === 0) return apiError('not_found', 'Produk tidak ditemukan.', 404);
+
+    void logAudit({
+      user_id: req.headers.get('x-user-id') ?? undefined,
+      action: 'product_delete',
+      resource_type: 'product',
+      resource_id: id,
+      ip_address: getClientIp(req),
+      user_agent: getUserAgent(req),
+      status: 'success',
+      metadata: { product_name: rows[0].name },
+    });
+
     return NextResponse.json({ ok: true });
-  } catch {
-    return NextResponse.json({ error: { code: 'internal_error', message: 'Database error' } }, { status: 500 });
+  } catch (err) {
+    console.error('Product DELETE Error:', err);
+    return apiError('internal_error', 'Gagal menghapus produk.', 500);
   }
 }

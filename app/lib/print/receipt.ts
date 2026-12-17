@@ -21,20 +21,7 @@ export interface WarungReceiptData {
   timestamp: Date | string;
 }
 
-export interface AgentReceiptData {
-  type: 'agent';
-  transaction_code: string;
-  operator: string;
-  service_label: string;
-  customer_phone?: string;
-  amount: number;
-  admin_fee: number;
-  total_charge: number;
-  commission: number;
-  timestamp: Date | string;
-}
-
-export type ReceiptData = WarungReceiptData | AgentReceiptData;
+export type ReceiptData = WarungReceiptData;
 
 function escapeHtml(text: string): string {
   return text
@@ -134,21 +121,6 @@ export function buildPrintableReceiptHtml(
       <div class="row total"><span>TOTAL</span><span>${fmtRp(data.total)}</span></div>
       <hr />
       ${paymentHtml}
-    `;
-  } else {
-    bodyRows = `
-      <div class="center bold">${escapeHtml(data.service_label.toUpperCase())}</div>
-      <hr />
-      <div class="meta">
-        <div class="row"><span>Tgl</span><span>${escapeHtml(dateStr)} ${escapeHtml(timeStr)}</span></div>
-        <div class="row"><span>Opr</span><span>${escapeHtml(data.operator)}</span></div>
-        <div class="row"><span>Struk</span><span>${escapeHtml(data.transaction_code)}</span></div>
-        ${data.customer_phone ? `<div class="row"><span>No. HP</span><span>${escapeHtml(data.customer_phone)}</span></div>` : ''}
-      </div>
-      <hr />
-      <div class="row"><span>Nominal</span><span>${fmtRp(data.amount)}</span></div>
-      <div class="row"><span>Biaya Admin</span><span>${fmtRp(data.admin_fee)}</span></div>
-      <div class="row total"><span>TOTAL</span><span>${fmtRp(data.total_charge)}</span></div>
     `;
   }
 

@@ -1,13 +1,16 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import { Package, Trash2, Plus, Search, Loader2, Tag, Edit2, AlertCircle, Save, Camera, Upload, Download, FileSpreadsheet } from 'lucide-react';
-import CameraScannerModal from '../CameraScannerModal';
 import ModalDialog from '@/components/ui/ModalDialog';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { SkeletonTableRows } from '@/components/ui/Skeleton';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import { slugifyStoreName } from '@/lib/store-settings-types';
+import { extractApiError } from '@/lib/api/client';
+
+const CameraScannerModal = dynamic(() => import('../CameraScannerModal'), { ssr: false });
 import {
   exportProductsToCsv,
   parseProductsCsv,
@@ -95,7 +98,7 @@ export default function ProductManagementTab({
   // Expiry date state
   const [nearestExpiryDate, setNearestExpiryDate] = useState('');
 
-  const handleOpenAddForm = () => {
+  const handleOpenAddForm = useCallback(() => {
     setEditingProduct(null);
     setBarcode('');
     setName('');
@@ -111,9 +114,9 @@ export default function ProductManagementTab({
     setNearestExpiryDate('');
     setFormError('');
     setShowForm(true);
-  };
+  }, []);
 
-  const handleOpenEditForm = (prod: Product) => {
+  const handleOpenEditForm = useCallback((prod: Product) => {
     setEditingProduct(prod);
     setBarcode(prod.barcode);
     setName(prod.name);
@@ -129,7 +132,7 @@ export default function ProductManagementTab({
     setNearestExpiryDate(prod.nearest_expiry_date ? prod.nearest_expiry_date.substring(0, 10) : '');
     setFormError('');
     setShowForm(true);
-  };
+  }, []);
 
   // Listen to scanner events
   useEffect(() => {
@@ -146,7 +149,7 @@ export default function ProductManagementTab({
       }
     }, 150);
     return () => clearTimeout(timer);
-  }, [scannedBarcode, products]);
+  }, [scannedBarcode, products, handleOpenEditForm, handleOpenAddForm, onToast]);
 
   const handleExportProductsCsv = () => {
     if (products.length === 0) {
@@ -273,13 +276,18 @@ export default function ProductManagementTab({
       confirmLabel: 'Nonaktifkan Semua',
       onConfirm: async () => {
         setSaving(true);
-        let successCount = 0;
         try {
-          for (const id of selectedProductIds) {
-            const res = await fetch(`/api/products/${id}`, { method: 'DELETE' });
-            if (res.ok) successCount++;
+          const res = await fetch('/api/products/bulk-delete', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ids: selectedProductIds }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            onToast(extractApiError(data, 'Gagal menonaktifkan produk secara massal.').message, 'error');
+            return;
           }
-          onToast(`Berhasil menonaktifkan ${successCount} produk.`, 'success');
+          onToast(data.message || `Berhasil menonaktifkan ${count} produk.`, 'success');
           setSelectedProductIds([]);
           fetchProducts(searchQuery);
         } catch {
@@ -568,7 +576,7 @@ export default function ProductManagementTab({
                       {prod.latest_price_change && (() => {
                         const lpc = prod.latest_price_change;
                         const diff = lpc.new_sell_price - lpc.old_sell_price;
-                        if (diff === 0) return null;
+                        if (diff === 0 || lpc.old_sell_price <= 0) return null;
                         const pct = ((diff / lpc.old_sell_price) * 100).toFixed(0);
                         const isUp = diff > 0;
                         return (
@@ -659,11 +667,11 @@ export default function ProductManagementTab({
                         {prod.latest_price_change && (() => {
                           const lpc = prod.latest_price_change;
                           const diff = lpc.new_sell_price - lpc.old_sell_price;
-                          if (diff === 0) return null;
+                          if (diff === 0 || lpc.old_sell_price <= 0) return null;
                           const pct = ((diff / lpc.old_sell_price) * 100).toFixed(0);
                           const isUp = diff > 0;
                           const ago = (() => {
-                            const ms = Date.now() - new Date(lpc.changed_at).getTime();
+                            const ms = Math.max(0, nowDate.getTime() - new Date(lpc.changed_at).getTime());
                             const m = Math.floor(ms / 60000);
                             if (m < 60) return `${m}m lalu`;
                             const h = Math.floor(m / 60);
@@ -714,7 +722,7 @@ export default function ProductManagementTab({
                           aria-label={`Restok cepat ${prod.name}`}
                           onKeyDown={async (e) => {
                             if (e.key === 'Enter') {
-                              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                              if (e.nativeEvent.isComposing) return;
                               e.preventDefault();
                               const inputVal = (e.target as HTMLInputElement).value;
                               const qtyNum = Number(inputVal);

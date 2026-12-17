@@ -16,8 +16,10 @@ type CacheListener = (products: CachedProduct[]) => void;
 let cachedProducts: CachedProduct[] = [];
 let barcodeMap = new Map<string, CachedProduct>();
 let lastFetchedAt = 0;
+let inflightRefresh: Promise<CachedProduct[]> | null = null;
 const listeners = new Set<CacheListener>();
 const CACHE_TTL_MS = 3 * 60 * 1000; // 3 minutes TTL
+const FETCH_TIMEOUT_MS = 15_000;
 
 function notifyCacheListeners(items: CachedProduct[]): void {
   for (const listener of listeners) {
@@ -41,37 +43,54 @@ export function subscribeProductCache(listener: CacheListener): () => void {
 }
 
 /**
- * Fetch and populate product cache from API
+ * Fetch and populate product cache from API with in-flight promise deduplication.
+ *
+ * @param force - Bypass TTL cache and start a fresh fetch (still coalesces concurrent forced refreshes).
+ * @returns Latest array of cached products.
+ * @example
+ * const products = await refreshProductCache();
  */
 export async function refreshProductCache(force = false): Promise<CachedProduct[]> {
   const now = Date.now();
-  if (!force && cachedProducts.length > 0 && (now - lastFetchedAt) < CACHE_TTL_MS) {
+  if (!force && cachedProducts.length > 0 && now - lastFetchedAt < CACHE_TTL_MS) {
     return cachedProducts;
   }
 
-  try {
-    const res = await fetch('/api/products?limit=1000');
-    if (!res.ok) return cachedProducts;
+  if (inflightRefresh) {
+    return inflightRefresh;
+  }
 
-    const data = await res.json();
-    const items: CachedProduct[] = data.items || [];
+  inflightRefresh = (async () => {
+    try {
+      const res = await fetch('/api/products?limit=1000', {
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
+      if (!res.ok) return cachedProducts;
 
-    const newBarcodeMap = new Map<string, CachedProduct>();
-    for (const item of items) {
-      if (item.barcode) {
-        newBarcodeMap.set(item.barcode.trim(), item);
+      const data = await res.json();
+      const items: CachedProduct[] = data.items || [];
+
+      const newBarcodeMap = new Map<string, CachedProduct>();
+      for (const item of items) {
+        if (item.barcode) {
+          newBarcodeMap.set(item.barcode.trim(), item);
+        }
       }
-    }
 
-    cachedProducts = items;
-    barcodeMap = newBarcodeMap;
-    lastFetchedAt = now;
-    notifyCacheListeners(cachedProducts);
-    return cachedProducts;
-  } catch (err) {
-    console.warn('Failed to refresh local product cache:', err);
-    return cachedProducts;
-  }
+      cachedProducts = items;
+      barcodeMap = newBarcodeMap;
+      lastFetchedAt = Date.now();
+      notifyCacheListeners(cachedProducts);
+      return cachedProducts;
+    } catch (err) {
+      console.warn('Failed to refresh local product cache:', err);
+      return cachedProducts;
+    } finally {
+      inflightRefresh = null;
+    }
+  })();
+
+  return inflightRefresh;
 }
 
 /**
@@ -81,13 +100,11 @@ export function searchProductsLocal(query: string, limit = 5): CachedProduct[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
 
-  // Match exact barcode first
   const exactBarcode = barcodeMap.get(query.trim());
   if (exactBarcode) {
     return [exactBarcode];
   }
 
-  // Filter by name or barcode prefix
   const matches: CachedProduct[] = [];
   for (const item of cachedProducts) {
     const nameMatch = item.name ? item.name.toLowerCase().includes(q) : false;

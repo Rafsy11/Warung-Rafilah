@@ -1,11 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireRole } from '@/lib/rbac';
+import { apiError, parseIntQueryParam } from '@/lib/api/response';
 
 export async function GET(req: NextRequest) {
   const forbidden = requireRole(req, ['owner', 'cashier']);
   if (forbidden) return forbidden;
-  const days = Number(req.nextUrl.searchParams.get('days') || '7');
+
+  const daysParsed = parseIntQueryParam(req.nextUrl.searchParams.get('days'), {
+    min: 1,
+    max: 365,
+    fallback: 7,
+  });
+  if ('error' in daysParsed) {
+    return apiError('bad_request', `Parameter days tidak valid: ${daysParsed.error}`, 400);
+  }
+  const days = daysParsed.value;
 
   try {
     const { rows } = await db.query(
@@ -22,6 +32,6 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ items: rows, count: rows.length });
   } catch (err) {
     console.error('Error fetching expiring products:', err);
-    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
+    return apiError('internal_error', 'Gagal memuat daftar produk mendekati kadaluarsa.', 500);
   }
 }

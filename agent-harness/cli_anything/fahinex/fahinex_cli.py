@@ -1,0 +1,840 @@
+"""Agent-native Click CLI and interactive ReplSkin REPL for Fahinex POS."""
+
+from __future__ import annotations
+
+import json
+import shlex
+import sys
+from dataclasses import dataclass
+from typing import Any
+
+import click
+
+from cli_anything.fahinex import __version__
+from cli_anything.fahinex.core import (
+    auth as auth_ops,
+    customers as customer_ops,
+    products as product_ops,
+    reports as report_ops,
+    sales as sales_ops,
+    settings as settings_ops,
+    shift as shift_ops,
+    stock as stock_ops,
+)
+from cli_anything.fahinex.utils.api_backend import FahinexApiError, FahinexClient
+from cli_anything.fahinex.utils.repl_skin import ReplSkin
+from cli_anything.fahinex.utils.session import FahinexSession
+
+
+@dataclass
+class CliContext:
+    as_json: bool
+    session: FahinexSession
+    client: FahinexClient
+    skin: ReplSkin
+
+
+def _emit(ctx: CliContext, data: Any, *, title: str | None = None) -> None:
+    if ctx.as_json:
+        click.echo(json.dumps(data, indent=2, ensure_ascii=False, default=str))
+        return
+    if title:
+        ctx.skin.section(title)
+    if isinstance(data, dict):
+        if data.get("dry_run"):
+            ctx.skin.warning("DRY-RUN MODE — tidak ada data yang diubah di server.")
+        for key, value in data.items():
+            if isinstance(value, (dict, list)):
+                ctx.skin.status(str(key), json.dumps(value, ensure_ascii=False, default=str))
+            else:
+                ctx.skin.status(str(key), str(value))
+    else:
+        click.echo(str(data))
+
+
+def _emit_table(ctx: CliContext, data: dict[str, Any], headers: list[str], rows: list[list[str]], *, title: str | None = None) -> None:
+    if ctx.as_json:
+        click.echo(json.dumps(data, indent=2, ensure_ascii=False, default=str))
+        return
+    if title:
+        ctx.skin.section(title)
+    if not rows:
+        ctx.skin.info("Tidak ada data.")
+        return
+    ctx.skin.table(headers, rows)
+
+
+def _handle_error(ctx: CliContext, err: Exception) -> None:
+    if isinstance(err, FahinexApiError):
+        if ctx.as_json:
+            click.echo(json.dumps(err.to_dict(), indent=2, ensure_ascii=False))
+        else:
+            ctx.skin.error(f"[{err.code}] {err}")
+        sys.exit(1)
+    if ctx.as_json:
+        click.echo(
+            json.dumps(
+                {"ok": False, "error": {"code": "cli_error", "message": str(err)}},
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+    else:
+        ctx.skin.error(str(err))
+    sys.exit(1)
+
+
+REPL_COMMANDS = {
+    "ops health": "Check backend DB & migration 025 readiness",
+    "ops status": "Inspect local CLI session & public store info",
+    "auth login": "Sign in with username and PIN",
+    "auth whoami": "Show currently authenticated user",
+    "auth logout": "Revoke server session & clear local cookie",
+    "product list": "List or search active products",
+    "product lookup": "Lookup product by barcode",
+    "product expiring": "List products expiring within N days",
+    "product procurement": "List low-stock reorder items (owner)",
+    "product export-csv": "Export live catalog to UTF-8 BOM CSV",
+    "stock adjust": "Adjust inventory stock (--dry-run supported)",
+    "stock movements": "List recent stock movements (owner)",
+    "sales list": "List completed sales for a date",
+    "sales summary": "Daily sales summary",
+    "shift active": "Inspect active cashier shift",
+    "shift cash-status": "Inspect real-time cash drawer balance",
+    "report net-profit": "Operational P&L & balance sheet (owner)",
+    "customer list": "List active customers and credit balances",
+    "settings get": "Inspect store settings",
+    "help": "Show command reference",
+    "quit / exit": "Leave interactive REPL",
+}
+
+
+def _run_repl(cli_ctx: CliContext) -> None:
+    skin = cli_ctx.skin
+    skin.print_banner()
+    is_tty = bool(hasattr(sys.stdin, "isatty") and sys.stdin.isatty() and hasattr(sys.stdout, "isatty") and sys.stdout.isatty())
+    pt_session = skin.create_prompt_session() if is_tty else None
+
+    while True:
+        user_label = (cli_ctx.session.user or {}).get("username") or "guest"
+        try:
+            line = skin.get_input(
+                pt_session,
+                project_name=user_label,
+                context=cli_ctx.session.base_url.replace("http://", "").replace("https://", ""),
+            )
+        except (EOFError, KeyboardInterrupt):
+            skin.print_goodbye()
+            return
+
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.lower() in ("quit", "exit", "q"):
+            skin.print_goodbye()
+            return
+        if stripped.lower() in ("help", "?"):
+            skin.help(REPL_COMMANDS)
+            continue
+
+        try:
+            tokens = shlex.split(stripped)
+        except ValueError as parse_err:
+            skin.error(f"Syntax error: {parse_err}")
+            continue
+
+        args: list[str] = ["--base-url", cli_ctx.session.base_url, "--session", cli_ctx.session.path]
+        if cli_ctx.as_json:
+            args.append("--json")
+        args.extend(tokens)
+
+        try:
+            cli.main(args=args, prog_name="cli-anything-fahinex", standalone_mode=False)
+        except SystemExit:
+            # Keep REPL alive after subcommand error or --help
+            pass
+        except click.ClickException as ce:
+            ce.show()
+        except Exception as exc:  # noqa: BLE001
+            skin.error(str(exc))
+
+
+@click.group(invoke_without_command=True)
+@click.version_option(__version__, prog_name="cli-anything-fahinex")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Output structured JSON for agents/scripts.")
+@click.option("--base-url", default=None, envvar="FAHINEX_API_URL", help="Fahinex POS server URL (default http://localhost:3000).")
+@click.option("--session", "session_path", default=None, envvar="FAHINEX_SESSION_FILE", help="Path to persistent CLI session JSON.")
+@click.pass_context
+def cli(ctx: click.Context, as_json: bool, base_url: str | None, session_path: str | None) -> None:
+    """Agent-native CLI harness for Fahinex POS."""
+    session = FahinexSession(path=session_path, base_url=base_url)
+    client = FahinexClient(session)
+    skin = ReplSkin("fahinex", version=__version__)
+    ctx.obj = CliContext(as_json=as_json, session=session, client=client, skin=skin)
+
+    if ctx.invoked_subcommand is None:
+        _run_repl(ctx.obj)
+
+
+# ── OPS GROUP ─────────────────────────────────────────────────────────────────
+
+@cli.group()
+def ops() -> None:
+    """Server health and CLI session inspection."""
+
+
+@ops.command("health")
+@click.pass_obj
+def ops_health(ctx: CliContext) -> None:
+    """Check GET /api/health readiness."""
+    try:
+        data = settings_ops.health_check(ctx.client)
+        _emit(ctx, data, title="Fahinex POS Health")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@ops.command("status")
+@click.pass_obj
+def ops_status(ctx: CliContext) -> None:
+    """Show local CLI session summary (base URL, auth status, session path)."""
+    _emit(ctx, ctx.session.public_summary(), title="CLI Session Status")
+
+
+# ── AUTH GROUP ────────────────────────────────────────────────────────────────
+
+@cli.group()
+def auth() -> None:
+    """Authentication and session cookie management."""
+
+
+@auth.command("login")
+@click.option("--username", "-u", required=True, help="Fahinex POS username.")
+@click.option("--pin", "-p", prompt=True, hide_input=True, help="Account password or PIN.")
+@click.option("--remember/--no-remember", default=True, help="Request 30-day session cookie.")
+@click.pass_obj
+def auth_login(ctx: CliContext, username: str, pin: str, remember: bool) -> None:
+    """Sign in to Fahinex POS and persist the signed session cookie."""
+    try:
+        data = auth_ops.login(ctx.client, username, pin, remember_me=remember)
+        _emit(ctx, data, title="Login Berhasil")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@auth.command("logout")
+@click.pass_obj
+def auth_logout(ctx: CliContext) -> None:
+    """Revoke server session and clear local auth token."""
+    try:
+        data = auth_ops.logout(ctx.client)
+        _emit(ctx, data, title="Logout")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@auth.command("whoami")
+@click.pass_obj
+def auth_whoami(ctx: CliContext) -> None:
+    """Verify active session via GET /api/auth/me."""
+    try:
+        data = auth_ops.whoami(ctx.client)
+        _emit(ctx, data, title="Akun Aktif")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+# ── PRODUCT GROUP ─────────────────────────────────────────────────────────────
+
+@cli.group()
+def product() -> None:
+    """Product catalog, barcode lookup, procurement, and CSV export."""
+
+
+@product.command("list")
+@click.option("--search", "-s", default=None, help="Filter by name or barcode.")
+@click.option("--limit", "-l", type=int, default=50, help="Maximum products returned (1-1000).")
+@click.pass_obj
+def product_list(ctx: CliContext, search: str | None, limit: int) -> None:
+    """List active products."""
+    try:
+        data = product_ops.list_products(ctx.client, search=search, limit=limit)
+        items = data.get("items") or []
+        rows = [
+            [
+                str(p.get("barcode", "")),
+                str(p.get("name", "")),
+                str(p.get("sell_price", "")),
+                str(p.get("effective_stock", p.get("stock_qty", ""))),
+                str(p.get("unit", "")),
+            ]
+            for p in items
+        ]
+        _emit_table(ctx, data, ["Barcode", "Nama", "Harga Jual", "Stok Efektif", "Satuan"], rows, title=f"Produk ({len(items)}/{data.get('total', len(items))})")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@product.command("lookup")
+@click.argument("barcode")
+@click.pass_obj
+def product_lookup(ctx: CliContext, barcode: str) -> None:
+    """Lookup active product by exact barcode."""
+    try:
+        data = product_ops.lookup_barcode(ctx.client, barcode)
+        _emit(ctx, data, title=f"Lookup Barcode: {barcode}")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@product.command("create")
+@click.option("--barcode", required=True)
+@click.option("--name", required=True)
+@click.option("--category", default="Lainnya")
+@click.option("--unit", default="pcs")
+@click.option("--cost-price", type=float, required=True)
+@click.option("--sell-price", type=float, required=True)
+@click.option("--stock-qty", type=int, default=0)
+@click.option("--reorder-threshold", type=int, default=5)
+@click.option("--dry-run", is_flag=True, default=False, help="Preview payload without writing.")
+@click.pass_obj
+def product_create(
+    ctx: CliContext,
+    barcode: str,
+    name: str,
+    category: str,
+    unit: str,
+    cost_price: float,
+    sell_price: float,
+    stock_qty: int,
+    reorder_threshold: int,
+    dry_run: bool,
+) -> None:
+    """Create a catalog product (owner-only)."""
+    try:
+        data = product_ops.create_product(
+            ctx.client,
+            barcode=barcode,
+            name=name,
+            category=category,
+            unit=unit,
+            cost_price=cost_price,
+            sell_price=sell_price,
+            stock_qty=stock_qty,
+            reorder_threshold=reorder_threshold,
+            dry_run=dry_run,
+        )
+        _emit(ctx, data, title="Buat Produk")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@product.command("delete")
+@click.argument("product_id")
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def product_delete(ctx: CliContext, product_id: str, dry_run: bool) -> None:
+    """Soft-delete a product by UUID (owner-only)."""
+    try:
+        data = product_ops.delete_product(ctx.client, product_id, dry_run=dry_run)
+        _emit(ctx, data, title="Nonaktifkan Produk")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@product.command("bulk-delete")
+@click.argument("product_ids", nargs=-1, required=True)
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def product_bulk_delete(ctx: CliContext, product_ids: tuple[str, ...], dry_run: bool) -> None:
+    """Batch soft-delete multiple product UUIDs (owner-only)."""
+    try:
+        data = product_ops.bulk_delete_products(ctx.client, list(product_ids), dry_run=dry_run)
+        _emit(ctx, data, title="Nonaktifkan Produk Massal")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@product.command("expiring")
+@click.option("--days", type=int, default=7, help="Lookahead window in days (1-365).")
+@click.pass_obj
+def product_expiring(ctx: CliContext, days: int) -> None:
+    """List products nearing expiry."""
+    try:
+        data = product_ops.expiring_soon(ctx.client, days=days)
+        items = data.get("items") or []
+        rows = [
+            [str(p.get("name", "")), str(p.get("stock_qty", "")), str(p.get("nearest_expiry_date", "")), str(p.get("days_until_expiry", ""))]
+            for p in items
+        ]
+        _emit_table(ctx, data, ["Nama", "Stok", "Tanggal Exp", "Sisa Hari"], rows, title=f"Produk Kadaluarsa <= {days} Hari")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@product.command("procurement")
+@click.pass_obj
+def product_procurement(ctx: CliContext) -> None:
+    """Show low-stock reorder procurement list (owner-only)."""
+    try:
+        data = product_ops.procurement_list(ctx.client)
+        items = data.get("items") or []
+        rows = [
+            [str(p.get("name", "")), str(p.get("stock_qty", "")), str(p.get("suggested_qty", "")), str(p.get("estimated_cost", ""))]
+            for p in items
+        ]
+        _emit_table(ctx, data, ["Nama", "Stok", "Saran Beli", "Estimasi Biaya"], rows, title="Daftar Pengadaan Stok")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@product.command("export-csv")
+@click.argument("output_path")
+@click.option("--search", "-s", default=None)
+@click.option("--limit", "-l", type=int, default=1000)
+@click.pass_obj
+def product_export_csv(ctx: CliContext, output_path: str, search: str | None, limit: int) -> None:
+    """Export live product catalog to UTF-8 BOM RFC 4180 CSV."""
+    try:
+        data = product_ops.export_products_csv(ctx.client, output_path, search=search, limit=limit)
+        _emit(ctx, data, title="Ekspor Katalog CSV")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+# ── STOCK GROUP ───────────────────────────────────────────────────────────────
+
+@cli.group()
+def stock() -> None:
+    """Inventory adjustments, movements, conversion, and shrinkage."""
+
+
+@stock.command("adjust")
+@click.option("--product-id", required=True, help="Product UUID.")
+@click.option("--type", "movement_type", type=click.Choice(stock_ops.VALID_MOVEMENT_TYPES), required=True)
+@click.option("--qty", type=float, required=True, help="Quantity change.")
+@click.option("--note", default="", help="Audit note.")
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def stock_adjust(ctx: CliContext, product_id: str, movement_type: str, qty: float, note: str, dry_run: bool) -> None:
+    """Adjust stock quantity (owner-only)."""
+    try:
+        data = stock_ops.adjust_stock(
+            ctx.client,
+            product_id=product_id,
+            movement_type=movement_type,
+            qty_change=qty,
+            note=note,
+            dry_run=dry_run,
+        )
+        _emit(ctx, data, title="Penyesuaian Stok")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@stock.command("movements")
+@click.pass_obj
+def stock_movements(ctx: CliContext) -> None:
+    """List latest 100 stock movements (owner-only)."""
+    try:
+        data = stock_ops.list_movements(ctx.client)
+        items = data.get("items") or []
+        rows = [
+            [str(m.get("created_at", ""))[:19], str(m.get("product_name", "")), str(m.get("movement_type", "")), str(m.get("qty_change", "")), str(m.get("note", ""))]
+            for m in items[:25]
+        ]
+        _emit_table(ctx, data, ["Waktu", "Produk", "Tipe", "Delta", "Catatan"], rows, title="Riwayat Mutasi Stok")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@stock.command("shrinkage")
+@click.pass_obj
+def stock_shrinkage(ctx: CliContext) -> None:
+    """Show damaged/expired/stolen shrinkage summary (owner-only)."""
+    try:
+        data = stock_ops.shrinkage_summary(ctx.client)
+        _emit(ctx, data, title="Ringkasan Shrinkage")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+# ── SALES GROUP ───────────────────────────────────────────────────────────────
+
+@cli.group()
+def sales() -> None:
+    """Retail transactions, summaries, checkout, and cancellation."""
+
+
+@sales.command("list")
+@click.option("--date", default=None, help="Calendar date YYYY-MM-DD (WIB).")
+@click.option("--limit", type=int, default=50)
+@click.pass_obj
+def sales_list(ctx: CliContext, date: str | None, limit: int) -> None:
+    """List completed sales."""
+    try:
+        data = sales_ops.list_sales(ctx.client, date=date, limit=limit)
+        items = data.get("items") or []
+        rows = [
+            [str(s.get("transaction_code", "")), str(s.get("payment_method", "")), str(s.get("total_amount", "")), str(s.get("status", ""))]
+            for s in items
+        ]
+        _emit_table(ctx, data, ["Kode Transaksi", "Metode", "Total", "Status"], rows, title="Daftar Transaksi")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@sales.command("get")
+@click.argument("sale_id")
+@click.pass_obj
+def sales_get(ctx: CliContext, sale_id: str) -> None:
+    """Get full sale details and receipt payload."""
+    try:
+        data = sales_ops.get_sale(ctx.client, sale_id)
+        _emit(ctx, data, title=f"Detail Transaksi {sale_id}")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@sales.command("summary")
+@click.option("--date", default=None, help="Calendar date YYYY-MM-DD.")
+@click.pass_obj
+def sales_summary(ctx: CliContext, date: str | None) -> None:
+    """Daily sales summary."""
+    try:
+        data = sales_ops.daily_summary(ctx.client, date=date)
+        _emit(ctx, data, title="Ringkasan Penjualan Harian")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@sales.command("performance")
+@click.option("--date", default=None, help="Calendar date YYYY-MM-DD.")
+@click.pass_obj
+def sales_performance(ctx: CliContext, date: str | None) -> None:
+    """Per-product sales performance (owner-only)."""
+    try:
+        data = sales_ops.product_performance(ctx.client, date=date)
+        items = data.get("items") or []
+        rows = [
+            [str(i.get("name", "")), str(i.get("total_qty", "")), str(i.get("total_revenue", "")), str(i.get("total_margin", ""))]
+            for i in items
+        ]
+        _emit_table(ctx, data, ["Produk", "Terjual", "Omset", "Margin"], rows, title="Kinerja Produk")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@sales.command("cancel")
+@click.argument("sale_id")
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def sales_cancel(ctx: CliContext, sale_id: str, dry_run: bool) -> None:
+    """Cancel a pending QRIS/SPLIT sale and restore stock."""
+    try:
+        data = sales_ops.cancel_sale(ctx.client, sale_id, dry_run=dry_run)
+        _emit(ctx, data, title="Batalkan Transaksi")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@sales.command("confirm-manual")
+@click.argument("sale_id")
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def sales_confirm_manual(ctx: CliContext, sale_id: str, dry_run: bool) -> None:
+    """Manually confirm a pending QRIS/SPLIT transaction."""
+    try:
+        data = sales_ops.confirm_manual(ctx.client, sale_id, dry_run=dry_run)
+        _emit(ctx, data, title="Konfirmasi Manual Transaksi")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+# ── SHIFT GROUP ───────────────────────────────────────────────────────────────
+
+@cli.group()
+def shift() -> None:
+    """Cashier shift management and cash drawer monitoring."""
+
+
+@shift.command("active")
+@click.pass_obj
+def shift_active(ctx: CliContext) -> None:
+    """Inspect active shift for current user."""
+    try:
+        data = shift_ops.active_shift(ctx.client)
+        _emit(ctx, data, title="Shift Aktif")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@shift.command("open")
+@click.option("--starting-cash", type=float, required=True, help="Starting cash drawer balance (IDR).")
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def shift_open(ctx: CliContext, starting_cash: float, dry_run: bool) -> None:
+    """Open a new cashier shift."""
+    try:
+        data = shift_ops.open_shift(ctx.client, starting_cash=starting_cash, dry_run=dry_run)
+        _emit(ctx, data, title="Buka Shift Kasir")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@shift.command("close")
+@click.option("--actual-cash", type=float, required=True, help="Counted physical cash in drawer (IDR).")
+@click.option("--notes", default="", help="Optional shift closing notes.")
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def shift_close(ctx: CliContext, actual_cash: float, notes: str, dry_run: bool) -> None:
+    """Close active cashier shift."""
+    try:
+        data = shift_ops.close_shift(ctx.client, actual_cash=actual_cash, notes=notes, dry_run=dry_run)
+        _emit(ctx, data, title="Tutup Shift Kasir")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@shift.command("cash-status")
+@click.pass_obj
+def shift_cash_status(ctx: CliContext) -> None:
+    """Inspect expected cash drawer balance and critical-cash alerts."""
+    try:
+        data = shift_ops.cash_status(ctx.client)
+        _emit(ctx, data, title="Status Kas Laci")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@shift.command("history")
+@click.pass_obj
+def shift_history(ctx: CliContext) -> None:
+    """List shift history."""
+    try:
+        data = shift_ops.shift_history(ctx.client)
+        items = data.get("items") or []
+        rows = [
+            [str(s.get("cashier_name", "")), str(s.get("status", "")), str(s.get("starting_cash", "")), str(s.get("expected_cash", "")), str(s.get("cash_difference", ""))]
+            for s in items[:25]
+        ]
+        _emit_table(ctx, data, ["Kasir", "Status", "Modal", "Ekspektasi", "Selisih"], rows, title="Riwayat Shift")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+# ── REPORT GROUP ──────────────────────────────────────────────────────────────
+
+@cli.group()
+def report() -> None:
+    """Owner accounting reports, P&L, consignment, and CSV exports."""
+
+
+@report.command("net-profit")
+@click.option("--start-date", default=None, help="YYYY-MM-DD (WIB).")
+@click.option("--end-date", default=None, help="YYYY-MM-DD (WIB).")
+@click.pass_obj
+def report_net_profit(ctx: CliContext, start_date: str | None, end_date: str | None) -> None:
+    """Operational net-profit & balance sheet report (owner-only)."""
+    try:
+        data = report_ops.net_profit(ctx.client, start_date=start_date, end_date=end_date)
+        _emit(ctx, data, title="Laporan Laba Rugi Operasional")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@report.command("consignment")
+@click.option("--logs/--summary", "show_logs", default=False, help="Show detailed logs instead of supplier summary.")
+@click.pass_obj
+def report_consignment(ctx: CliContext, show_logs: bool) -> None:
+    """Consignment supplier payable summary or logs (owner-only)."""
+    try:
+        data = report_ops.consignment_ledger(ctx.client, summary=not show_logs)
+        _emit(ctx, data, title="Buku Besar Konsinyasi")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@report.command("export-net-profit-csv")
+@click.argument("output_path")
+@click.option("--start-date", default=None)
+@click.option("--end-date", default=None)
+@click.pass_obj
+def report_export_net_profit_csv(
+    ctx: CliContext,
+    output_path: str,
+    start_date: str | None,
+    end_date: str | None,
+) -> None:
+    """Export operational P&L report to UTF-8 BOM CSV."""
+    try:
+        data = report_ops.export_net_profit_csv(ctx.client, output_path, start_date=start_date, end_date=end_date)
+        _emit(ctx, data, title="Ekspor Laporan Laba Rugi CSV")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+# ── CUSTOMER GROUP ────────────────────────────────────────────────────────────
+
+@cli.group()
+def customer() -> None:
+    """Customer registry and credit/bon payment operations."""
+
+
+@customer.command("list")
+@click.option("--search", "-s", default=None)
+@click.pass_obj
+def customer_list(ctx: CliContext, search: str | None) -> None:
+    """List active customers."""
+    try:
+        data = customer_ops.list_customers(ctx.client, search=search)
+        items = data.get("items") or []
+        rows = [
+            [str(c.get("name", "")), str(c.get("phone") or "-"), str(c.get("current_debt", 0)), str(c.get("credit_limit", 0))]
+            for c in items
+        ]
+        _emit_table(ctx, data, ["Nama", "Telepon", "Hutang", "Limit Kredit"], rows, title="Daftar Pelanggan")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@customer.command("create")
+@click.option("--name", required=True)
+@click.option("--phone", default="")
+@click.option("--address", default="")
+@click.option("--credit-limit", type=float, default=500_000)
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def customer_create(
+    ctx: CliContext,
+    name: str,
+    phone: str,
+    address: str,
+    credit_limit: float,
+    dry_run: bool,
+) -> None:
+    """Create a customer profile (owner-only)."""
+    try:
+        data = customer_ops.create_customer(
+            ctx.client,
+            name=name,
+            phone=phone,
+            address=address,
+            credit_limit=credit_limit,
+            dry_run=dry_run,
+        )
+        _emit(ctx, data, title="Tambah Pelanggan")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@customer.command("pay-debt")
+@click.argument("customer_id")
+@click.option("--amount", type=float, required=True)
+@click.option("--method", "payment_method", type=click.Choice(["cash", "qris", "transfer"]), default="cash")
+@click.option("--note", default="Pembayaran hutang via CLI")
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def customer_pay_debt(
+    ctx: CliContext,
+    customer_id: str,
+    amount: float,
+    payment_method: str,
+    note: str,
+    dry_run: bool,
+) -> None:
+    """Record a customer debt payment."""
+    try:
+        data = customer_ops.pay_debt(
+            ctx.client,
+            customer_id=customer_id,
+            amount=amount,
+            payment_method=payment_method,
+            note=note,
+            dry_run=dry_run,
+        )
+        _emit(ctx, data, title="Pembayaran Hutang")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+# ── SETTINGS GROUP ────────────────────────────────────────────────────────────
+
+@cli.group()
+def settings() -> None:
+    """Store profile and printer/QRIS configuration."""
+
+
+@settings.command("public")
+@click.pass_obj
+def settings_public(ctx: CliContext) -> None:
+    """Read public store branding."""
+    try:
+        data = settings_ops.get_public_settings(ctx.client)
+        _emit(ctx, data, title="Pengaturan Publik Toko")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@settings.command("get")
+@click.pass_obj
+def settings_get(ctx: CliContext) -> None:
+    """Read full authenticated store settings."""
+    try:
+        data = settings_ops.get_settings(ctx.client)
+        _emit(ctx, data, title="Pengaturan Toko")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@settings.command("update")
+@click.option("--store-name", default=None)
+@click.option("--store-address", default=None)
+@click.option("--store-phone", default=None)
+@click.option("--receipt-footer", default=None)
+@click.option("--print-mode", type=click.Choice(["browser", "cups", "bluetooth"]), default=None)
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def settings_update(
+    ctx: CliContext,
+    store_name: str | None,
+    store_address: str | None,
+    store_phone: str | None,
+    receipt_footer: str | None,
+    print_mode: str | None,
+    dry_run: bool,
+) -> None:
+    """Update store profile settings (owner-only)."""
+    patch: dict[str, Any] = {}
+    if store_name is not None:
+        patch["store_name"] = store_name
+    if store_address is not None:
+        patch["store_address"] = store_address
+    if store_phone is not None:
+        patch["store_phone"] = store_phone
+    if receipt_footer is not None:
+        patch["receipt_footer"] = receipt_footer
+    if print_mode is not None:
+        patch["print_mode"] = print_mode
+    if not patch:
+        _handle_error(ctx, ValueError("Sertakan minimal satu opsi untuk diperbarui."))
+    try:
+        data = settings_ops.update_settings(ctx.client, patch, dry_run=dry_run)
+        _emit(ctx, data, title="Perbarui Pengaturan Toko")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+def main() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except OSError:
+                pass
+    cli(prog_name="cli-anything-fahinex")
+
+
+if __name__ == "__main__":
+    main()

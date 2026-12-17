@@ -1,126 +1,128 @@
 import { beginTransaction } from '@/lib/transaction';
 import { NextResponse } from 'next/server';
 import { db as pool } from '@/lib/db';
+import { requireRole } from '@/lib/rbac';
+import { enforceRateLimit } from '@/lib/rate-limiter';
+import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
+import { apiError, parseUuidParam } from '@/lib/api/response';
 
 export async function POST(req: Request) {
-  const userRole = req.headers.get('x-user-role');
-  const userId = req.headers.get('x-user-id');
-  if (userRole !== 'owner') {
-    return NextResponse.json(
-      { error: { code: 'forbidden', message: 'Akses ditolak. Hanya owner yang diizinkan.' } },
-      { status: 403 }
-    );
-  }
+  const forbidden = requireRole(req, ['owner']);
+  if (forbidden) return forbidden;
+
+  const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/products/convert-stock');
+  if (rateLimited) return rateLimited;
+
+  const userId = req.headers.get('x-user-id') ?? undefined;
 
   try {
-    const { sourceProductId, destProductId, sourceQty, ratio, note } = await req.json();
+    const { sourceProductId: rawSource, destProductId: rawDest, sourceQty, ratio, note } = await req.json();
+
+    const sourceProductId = parseUuidParam(rawSource);
+    const destProductId = parseUuidParam(rawDest);
 
     if (!sourceProductId || !destProductId || !sourceQty || !ratio) {
-      return NextResponse.json(
-        { error: { code: 'bad_request', message: 'Parameter tidak lengkap atau tidak valid.' } },
-        { status: 400 }
-      );
+      return apiError('bad_request', 'Parameter tidak lengkap atau ID produk tidak valid.', 400);
     }
 
     const sQty = Number(sourceQty);
     const cRatio = Number(ratio);
 
-    if (isNaN(sQty) || sQty <= 0 || isNaN(cRatio) || cRatio <= 0) {
-      return NextResponse.json(
-        { error: { code: 'bad_request', message: 'Jumlah konversi dan rasio harus lebih besar dari 0.' } },
-        { status: 400 }
-      );
+    if (!Number.isFinite(sQty) || sQty <= 0 || !Number.isFinite(cRatio) || cRatio <= 0) {
+      return apiError('bad_request', 'Jumlah konversi dan rasio harus lebih besar dari 0.', 400);
     }
 
     if (sourceProductId === destProductId) {
-      return NextResponse.json(
-        { error: { code: 'bad_request', message: 'Produk sumber dan produk tujuan tidak boleh sama.' } },
-        { status: 400 }
-      );
+      return apiError('bad_request', 'Produk sumber dan produk tujuan tidak boleh sama.', 400);
     }
 
     const client = await pool.connect();
+    let inTx = false;
     try {
       await beginTransaction(client);
+      inTx = true;
 
-      // 1. Fetch and verify source product stock
       const sourceRes = await client.query(
-        'SELECT id, name, stock_qty FROM warung.products WHERE id = $1 AND is_active = true FOR UPDATE',
+        'SELECT id, name, stock_qty, cost_price FROM warung.products WHERE id = $1 AND is_active = true FOR UPDATE',
         [sourceProductId]
       );
-
       if (sourceRes.rowCount === 0) {
         throw new Error('Produk sumber tidak ditemukan atau tidak aktif.');
       }
 
       const sourceProduct = sourceRes.rows[0];
       const currentStock = Number(sourceProduct.stock_qty);
-
       if (currentStock < sQty) {
         throw new Error(`Stok produk sumber tidak mencukupi. Stok saat ini: ${currentStock}`);
       }
 
-      // 2. Fetch and verify destination product
       const destRes = await client.query(
-        'SELECT id, name FROM warung.products WHERE id = $1 AND is_active = true FOR UPDATE',
+        'SELECT id, name, cost_price FROM warung.products WHERE id = $1 AND is_active = true FOR UPDATE',
         [destProductId]
       );
-
       if (destRes.rowCount === 0) {
         throw new Error('Produk tujuan tidak ditemukan atau tidak aktif.');
       }
 
       const destProduct = destRes.rows[0];
 
-      // 3. Decrease source product stock
       await client.query(
-        'UPDATE warung.products SET stock_qty = stock_qty - $1 WHERE id = $2',
+        'UPDATE warung.products SET stock_qty = stock_qty - $1, updated_at = now() WHERE id = $2',
         [sQty, sourceProductId]
       );
 
-      // 4. Increase destination product stock
       const totalDestQty = sQty * cRatio;
       await client.query(
-        'UPDATE warung.products SET stock_qty = stock_qty + $1 WHERE id = $2',
+        'UPDATE warung.products SET stock_qty = stock_qty + $1, updated_at = now() WHERE id = $2',
         [totalDestQty, destProductId]
       );
 
-      // 5. Insert stock movements
-      const defaultNote = `Konversi produk: ${sQty} bungkus ke ${totalDestQty} batang`;
-      const finalNote = note ? note.trim() : defaultNote;
+      const defaultNote = `Konversi produk: ${sQty} ${sourceProduct.name} ke ${totalDestQty} ${destProduct.name}`;
+      const finalNote = typeof note === 'string' && note.trim() ? note.trim() : defaultNote;
 
-      // Source movement (negative change)
       await client.query(
-        `INSERT INTO warung.stock_movements (product_id, movement_type, qty_change, note, created_by)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [sourceProductId, 'adjustment', -sQty, `${finalNote} (Produk Asal)`, userId]
-      );
-
-      // Destination movement (positive change)
-      await client.query(
-        `INSERT INTO warung.stock_movements (product_id, movement_type, qty_change, note, created_by)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [destProductId, 'adjustment', totalDestQty, `${finalNote} (Produk Tujuan)`, userId]
+        `INSERT INTO warung.stock_movements (product_id, movement_type, qty_change, cost_price_snapshot, note, created_by)
+         VALUES ($1, 'adjustment', $2, $3, $4, $5),
+                ($6, 'adjustment', $7, $8, $9, $5)`,
+        [
+          sourceProductId,
+          -sQty,
+          Number(sourceProduct.cost_price) || 0,
+          `${finalNote} (Produk Asal)`,
+          userId || null,
+          destProductId,
+          totalDestQty,
+          Number(destProduct.cost_price) || 0,
+          `${finalNote} (Produk Tujuan)`,
+        ]
       );
 
       await client.query('COMMIT');
+      inTx = false;
+
+      void logAudit({
+        user_id: userId,
+        action: 'stock_adjust',
+        resource_type: 'product_conversion',
+        resource_id: sourceProductId,
+        ip_address: getClientIp(req),
+        user_agent: getUserAgent(req),
+        status: 'success',
+        metadata: { sourceProductId, destProductId, sQty, totalDestQty },
+      });
+
       return NextResponse.json({ success: true, message: 'Konversi produk berhasil diselesaikan.' });
     } catch (e) {
-      await client.query('ROLLBACK');
+      if (inTx) {
+        await client.query('ROLLBACK').catch(() => {});
+      }
       const error = e as Error;
-      return NextResponse.json(
-        { error: { code: 'transaction_failed', message: error.message || 'Gagal memproses konversi.' } },
-        { status: 400 }
-      );
+      return apiError('transaction_failed', error.message || 'Gagal memproses konversi.', 400);
     } finally {
       client.release();
     }
   } catch (err) {
-    const error = err as Error;
-    console.error('Error in convert-stock endpoint:', error);
-    return NextResponse.json(
-      { error: { code: 'internal_error', message: 'Gagal memproses konversi produk.' } },
-      { status: 500 }
-    );
+    console.error('Error in convert-stock endpoint:', err);
+    return apiError('internal_error', 'Gagal memproses konversi stok.', 500);
   }
 }

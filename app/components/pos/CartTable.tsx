@@ -5,9 +5,11 @@ import type { CartItem } from '@/types/pos';
 import type { HeldCart } from '@/lib/pos/held-carts';
 import { resolveProductStock } from '@/lib/pos/cart-stock';
 import { refreshProductCache, searchProductsLocal, type CachedProduct } from '@/lib/cache/product-cache';
-import CameraScannerModal from '@/components/pos/CameraScannerModal';
+import dynamic from 'next/dynamic';
 import QuickPickPanel from '@/components/pos/QuickPickPanel';
 import ModalDialog from '@/components/ui/ModalDialog';
+
+const CameraScannerModal = dynamic(() => import('@/components/pos/CameraScannerModal'), { ssr: false });
 
 function CartQtyInput({
   itemId,

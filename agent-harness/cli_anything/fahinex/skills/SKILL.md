@@ -1,0 +1,40 @@
+---
+name: cli-anything-fahinex
+description: "Agent-native CLI harness for Fahinex POS. Manage products, stock adjustments, retail sales, cashier shifts, customer credit/bon, P&L reports, CSV exports, and store settings via deterministic --json commands or an interactive REPL."
+---
+
+# cli-anything-fahinex
+
+Programmatic CLI harness wrapping the live **Fahinex POS** HTTP API (`FAHINEX_API_URL`, default `http://localhost:3000`).
+
+## Prerequisites
+
+- Running Fahinex POS backend with PostgreSQL migrated to `025_backend_integrity_and_indexes.sql`.
+- Installed CLI entry point: `cli-anything-fahinex` (`cd agent-harness && uv tool install -e .` or `pip install -e .`).
+
+## Global Flags
+
+- `--json` — Emit machine-parseable JSON for every command (always pass `--json` in agent workflows).
+- `--base-url <URL>` — Override target server URL (or set `FAHINEX_API_URL`).
+- `--session <PATH>` — Override persistent locked session JSON path (or set `FAHINEX_SESSION_FILE`).
+
+## Command Groups
+
+| Group | Purpose | Example |
+| --- | --- | --- |
+| `ops` | Health & local session status | `cli-anything-fahinex --json ops health` |
+| `auth` | Sign in, inspect session, logout | `cli-anything-fahinex --json auth whoami` |
+| `product` | Catalog CRUD, barcode lookup, expiry, procurement, CSV export | `cli-anything-fahinex --json product list --search kopi` |
+| `stock` | Adjust stock, view audit movements, shrinkage | `cli-anything-fahinex --json stock adjust --product-id <UUID> --type restock --qty 12 --dry-run` |
+| `sales` | List/inspect sales, daily summary, performance, cancel/confirm | `cli-anything-fahinex --json sales summary --date 2026-05-15` |
+| `shift` | Active shift, open/close shift, real-time drawer cash status | `cli-anything-fahinex --json shift cash-status` |
+| `report` | Operational P&L, balance sheet, consignment ledger, CSV export | `cli-anything-fahinex --json report net-profit` |
+| `customer` | Customer list, create, record bon/debt payments | `cli-anything-fahinex --json customer list` |
+| `settings` | Inspect/update store branding and printer mode | `cli-anything-fahinex --json settings get` |
+
+## Agent Guidance
+
+1. Always verify reachability with `cli-anything-fahinex --json ops health` before running write workflows.
+2. Check auth state via `cli-anything-fahinex --json auth whoami`; on HTTP `401`, authenticate once with `auth login`.
+3. Use `--dry-run` first on destructive or balance-changing commands (`product delete`, `product bulk-delete`, `stock adjust`, `sales cancel`, `shift close`) to validate the exact request payload.
+4. On any error, the CLI exits non-zero and prints `{ "ok": false, "error": { "code": "...", "message": "...", "status": <HTTP> } }`.

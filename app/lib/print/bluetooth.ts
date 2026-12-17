@@ -3,11 +3,20 @@
  * Connects directly to Bluetooth 58mm/80mm Thermal Printers via Web Bluetooth API.
  */
 
-import type { ReceiptData, WarungReceiptData, AgentReceiptData } from './receipt';
+import type { ReceiptData } from './receipt';
 import { DEFAULT_STORE_SETTINGS, type StoreSettings } from '@/lib/store-settings-types';
 
 const ESC = '\x1B';
 const GS = '\x1D';
+
+function stripControlBytes(input: string | null | undefined, maxLength = 120): string {
+  if (!input) return '';
+  return input
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/[\x00-\x1F\x7F]/g, '')
+    .trim()
+    .slice(0, maxLength);
+}
 
 function formatRp(n: number): string {
   return `Rp ${n.toLocaleString('id-ID')}`;
@@ -33,10 +42,10 @@ export function generateEscPosCommands(
   charWidth = 32,
   store?: Partial<StoreSettings>
 ): Uint8Array {
-  const storeName = (store?.store_name?.trim() || DEFAULT_STORE_SETTINGS.store_name).toUpperCase();
-  const storeAddr = store?.store_address?.trim() || '';
-  const storePhone = store?.store_phone?.trim() || '';
-  const receiptFooter = store?.receipt_footer?.trim() || DEFAULT_STORE_SETTINGS.receipt_footer;
+  const storeName = stripControlBytes(store?.store_name?.trim() || DEFAULT_STORE_SETTINGS.store_name).toUpperCase();
+  const storeAddr = stripControlBytes(store?.store_address?.trim() || '');
+  const storePhone = stripControlBytes(store?.store_phone?.trim() || '');
+  const receiptFooter = stripControlBytes(store?.receipt_footer?.trim() || DEFAULT_STORE_SETTINGS.receipt_footer, 200);
 
   let text = '';
 
@@ -52,53 +61,33 @@ export function generateEscPosCommands(
   if (storePhone) text += `Telp: ${storePhone}\n`;
   text += '-'.repeat(charWidth) + '\n';
 
-  if (data.type === 'warung') {
-    const d = data as WarungReceiptData;
-    const ts = new Date(d.timestamp);
-    const dateStr = `${ts.toLocaleDateString('id-ID')} ${ts.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}`;
+  const ts = new Date(data.timestamp);
+  const dateStr = `${ts.toLocaleDateString('id-ID')} ${ts.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}`;
 
-    text += `${ESC}a\x00`;
-    text += `No   : ${d.transaction_code}\n`;
-    text += `Waktu: ${dateStr}\n`;
-    text += `Kasir: ${d.cashier}\n`;
-    text += '-'.repeat(charWidth) + '\n';
+  text += `${ESC}a\x00`;
+  text += `No   : ${stripControlBytes(data.transaction_code, 64)}\n`;
+  text += `Waktu: ${dateStr}\n`;
+  text += `Kasir: ${stripControlBytes(data.cashier, 64)}\n`;
+  text += '-'.repeat(charWidth) + '\n';
 
-    d.items.forEach(item => {
-      text += `${item.name}\n`;
-      const qtyPrice = `${item.qty} x ${formatRp(item.unit_price)}`;
-      const subtotal = formatRp(item.subtotal);
-      text += padLine(qtyPrice, subtotal, charWidth) + '\n';
-    });
+  data.items.forEach(item => {
+    text += `${stripControlBytes(item.name, 120)}\n`;
+    const qtyPrice = `${item.qty} x ${formatRp(item.unit_price)}`;
+    const subtotal = formatRp(item.subtotal);
+    text += padLine(qtyPrice, subtotal, charWidth) + '\n';
+  });
 
-    text += '-'.repeat(charWidth) + '\n';
-    text += `${ESC}E\x01`;
-    text += padLine('TOTAL', formatRp(d.total), charWidth) + '\n';
-    text += `${ESC}E\x00`;
+  text += '-'.repeat(charWidth) + '\n';
+  text += `${ESC}E\x01`;
+  text += padLine('TOTAL', formatRp(data.total), charWidth) + '\n';
+  text += `${ESC}E\x00`;
 
-    if (d.discount && d.discount > 0) {
-      text += padLine('Hemat', formatRp(d.discount), charWidth) + '\n';
-    }
-
-    text += padLine(`Bayar (${d.payment_method})`, formatRp(d.payment_received), charWidth) + '\n';
-    text += padLine('Kembali', formatRp(d.change), charWidth) + '\n';
-  } else {
-    const d = data as AgentReceiptData;
-    const ts = new Date(d.timestamp);
-    const dateStr = `${ts.toLocaleDateString('id-ID')} ${ts.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}`;
-
-    text += `${ESC}a\x00`;
-    text += `No   : ${d.transaction_code}\n`;
-    text += `Waktu: ${dateStr}\n`;
-    text += `Layanan: ${d.service_label}\n`;
-    if (d.customer_phone) text += `No.HP  : ${d.customer_phone}\n`;
-    text += '-'.repeat(charWidth) + '\n';
-    text += padLine('Nominal', formatRp(d.amount), charWidth) + '\n';
-    text += padLine('Biaya Admin', formatRp(d.admin_fee), charWidth) + '\n';
-    text += '-'.repeat(charWidth) + '\n';
-    text += `${ESC}E\x01`;
-    text += padLine('TOTAL BAYAR', formatRp(d.total_charge), charWidth) + '\n';
-    text += `${ESC}E\x00`;
+  if (data.discount && data.discount > 0) {
+    text += padLine('Hemat', formatRp(data.discount), charWidth) + '\n';
   }
+
+  text += padLine(`Bayar (${stripControlBytes(data.payment_method, 16)})`, formatRp(data.payment_received), charWidth) + '\n';
+  text += padLine('Kembali', formatRp(data.change), charWidth) + '\n';
 
   // Footer
   text += '-'.repeat(charWidth) + '\n';

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 
-export type UserRole = 'owner' | 'cashier' | 'agent_operator';
+export type UserRole = 'owner' | 'cashier';
 
 export function requireRole(req: Request, allowedRoles: readonly UserRole[]) {
   const userRole = req.headers.get('x-user-role');

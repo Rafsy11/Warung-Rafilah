@@ -1,11 +1,20 @@
 import { NextResponse } from 'next/server';
 import { db as pool } from '@/lib/db';
+import { requireRole } from '@/lib/rbac';
+import { apiError, parseUuidParam } from '@/lib/api/response';
 
 export async function GET(
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const { id } = await params;
+  const forbidden = requireRole(req, ['owner']);
+  if (forbidden) return forbidden;
+
+  const { id: rawId } = await params;
+  const id = parseUuidParam(rawId);
+  if (!id) {
+    return apiError('invalid_uuid', 'Format ID produk tidak valid.', 400);
+  }
 
   try {
     const { rows } = await pool.query(
@@ -24,9 +33,6 @@ export async function GET(
     return NextResponse.json({ history: rows });
   } catch (err) {
     console.error('Price history fetch error:', err);
-    return NextResponse.json(
-      { error: { code: 'internal_error', message: 'Database error' } },
-      { status: 500 }
-    );
+    return apiError('internal_error', 'Gagal memuat riwayat harga produk.', 500);
   }
 }

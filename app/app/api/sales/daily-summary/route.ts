@@ -1,15 +1,27 @@
 import { NextResponse } from 'next/server';
 import { db as pool } from '@/lib/db';
 import { requireRole } from '@/lib/rbac';
+import { apiError, parseIsoDateParam } from '@/lib/api/response';
 
 export async function GET(req: Request) {
   const forbidden = requireRole(req, ['owner', 'cashier']);
   if (forbidden) return forbidden;
+
+  const isOwner = req.headers.get('x-user-role') === 'owner';
   const { searchParams } = new URL(req.url);
-  const date = searchParams.get('date');
-  
+  const rawDate = searchParams.get('date');
+  const date = rawDate ? parseIsoDateParam(rawDate) : null;
+
+  if (rawDate && !date) {
+    return apiError('bad_request', 'Format parameter date harus YYYY-MM-DD.', 400);
+  }
+
   try {
-    let query = `SELECT sale_date, transaction_count, gross_revenue, cash_revenue, qris_revenue, transfer_revenue, gross_margin FROM warung.v_daily_summary`;
+    const selectCols = isOwner
+      ? `sale_date, transaction_count, gross_revenue, cash_revenue, qris_revenue, transfer_revenue, gross_margin`
+      : `sale_date, transaction_count, gross_revenue, cash_revenue, qris_revenue, transfer_revenue`;
+
+    let query = `SELECT ${selectCols} FROM warung.v_daily_summary`;
     const params: unknown[] = [];
     if (date) {
       query += ` WHERE sale_date = $1`;
@@ -17,21 +29,23 @@ export async function GET(req: Request) {
     } else {
       query += ` ORDER BY sale_date DESC LIMIT 1`;
     }
-    
+
     const { rows } = await pool.query(query, params);
     if (rows.length === 0) {
-      return NextResponse.json({ 
-        sale_date: date, 
-        transaction_count: 0, 
-        gross_revenue: "0.00", 
-        cash_revenue: "0.00", 
-        qris_revenue: "0.00", 
-        transfer_revenue: "0.00", 
-        gross_margin: "0.00" 
-      });
+      const empty: Record<string, unknown> = {
+        sale_date: date,
+        transaction_count: 0,
+        gross_revenue: '0.00',
+        cash_revenue: '0.00',
+        qris_revenue: '0.00',
+        transfer_revenue: '0.00',
+      };
+      if (isOwner) empty.gross_margin = '0.00';
+      return NextResponse.json(empty);
     }
     return NextResponse.json(rows[0]);
-  } catch {
-    return NextResponse.json({ error: { code: 'internal_error', message: 'Database error' } }, { status: 500 });
+  } catch (err) {
+    console.error('daily-summary GET error:', err);
+    return apiError('internal_error', 'Gagal memuat ringkasan harian.', 500);
   }
 }

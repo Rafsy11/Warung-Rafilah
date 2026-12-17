@@ -2,10 +2,14 @@ import { createHash } from 'node:crypto';
 import { db } from '@/lib/db';
 import { NextRequest, NextResponse } from 'next/server';
 import { getJwtSecret } from '@/lib/runtime-env';
+import { getSecurityHeaders } from '@/lib/security-headers';
 
 const SESSION_COOKIE = process.env.SESSION_COOKIE_NAME || 'pos_session';
-const PUBLIC_PATHS   = ['/login', '/api/auth/login', '/api/health', '/api/store-settings/public', '/manifest.json', '/sw.js', '/offline.html'];
+const PUBLIC_PATHS = ['/login', '/api/auth/login', '/api/health', '/api/store-settings/public', '/manifest.json', '/sw.js', '/offline.html'];
+const STATE_MODIFYING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const JWT_SECRET = getJwtSecret();
+const IS_DEV = process.env.NODE_ENV !== 'production';
+const SECURITY_HEADERS = getSecurityHeaders(IS_DEV);
 
 async function verifyToken(token: string): Promise<Record<string, unknown> | null> {
   try {
@@ -13,8 +17,7 @@ async function verifyToken(token: string): Promise<Record<string, unknown> | nul
     if (!header || !payload || !sig) return null;
 
     const encoder = new TextEncoder();
-    
-    // Import the secret key
+
     const key = await crypto.subtle.importKey(
       'raw',
       encoder.encode(JWT_SECRET),
@@ -23,24 +26,20 @@ async function verifyToken(token: string): Promise<Record<string, unknown> | nul
       ['verify']
     );
 
-    // Convert base64url signature to Uint8Array
     const sigBase64 = sig.replace(/-/g, '+').replace(/_/g, '/');
-    // pad string with '='
     const padLen = (4 - (sigBase64.length % 4)) % 4;
     const paddedSig = sigBase64 + '='.repeat(padLen);
     const sigBytes = Uint8Array.from(atob(paddedSig), c => c.charCodeAt(0));
-    
-    // Verify signature
+
     const dataBytes = encoder.encode(`${header}.${payload}`);
     const isValid = await crypto.subtle.verify('HMAC', key, sigBytes, dataBytes);
     if (!isValid) return null;
 
-    // Check expiration
     const payloadBase64 = payload.replace(/-/g, '+').replace(/_/g, '/');
     const padPayloadLen = (4 - (payloadBase64.length % 4)) % 4;
     const paddedPayload = payloadBase64 + '='.repeat(padPayloadLen);
     const decoded = JSON.parse(atob(paddedPayload));
-    
+
     if (decoded.exp > Math.floor(Date.now() / 1000)) {
       return decoded;
     }
@@ -52,17 +51,62 @@ async function verifyToken(token: string): Promise<Record<string, unknown> | nul
 }
 
 function applySecurityHeaders(res: NextResponse): NextResponse {
-  res.headers.set('X-Frame-Options', 'DENY');
-  res.headers.set('X-Content-Type-Options', 'nosniff');
-  res.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.headers.set('X-XSS-Protection', '1; mode=block');
-  res.headers.set('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
-  res.headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
+  for (const { key, value } of SECURITY_HEADERS) {
+    res.headers.set(key, value);
+  }
   return res;
+}
+
+function verifyFetchMetadataAndCsrf(req: NextRequest, pathname: string): NextResponse | null {
+  if (!pathname.startsWith('/api/') || !STATE_MODIFYING_METHODS.has(req.method)) {
+    return null;
+  }
+
+  // Modern Web Guidance: Reject browser cross-site state mutations before touching DB/auth.
+  // Non-browser API clients (e.g. CLI harness) omit Sec-Fetch-Site and are authenticated via session cookie.
+  const fetchSite = req.headers.get('sec-fetch-site');
+  if (fetchSite && fetchSite.toLowerCase() === 'cross-site') {
+    console.warn(`Fetch Metadata CSRF blocked: sec-fetch-site=${fetchSite} on ${pathname}`);
+    return applySecurityHeaders(
+      NextResponse.json(
+        { error: { code: 'csrf_forbidden', message: 'Permintaan lintas situs ditolak (Fetch Metadata).' } },
+        { status: 403 }
+      )
+    );
+  }
+
+  const origin = req.headers.get('origin') || req.headers.get('referer');
+  const host = req.headers.get('host');
+  if (origin && host) {
+    try {
+      const originHost = new URL(origin).host;
+      if (originHost !== host) {
+        console.warn(`CSRF blocked: origin ${originHost} does not match host ${host}`);
+        return applySecurityHeaders(
+          NextResponse.json(
+            { error: { code: 'csrf_forbidden', message: 'Permintaan ditolak karena ketidaksesuaian asal (CSRF Protection).' } },
+            { status: 403 }
+          )
+        );
+      }
+    } catch {
+      return applySecurityHeaders(
+        NextResponse.json(
+          { error: { code: 'csrf_forbidden', message: 'Origin tidak valid.' } },
+          { status: 403 }
+        )
+      );
+    }
+  }
+
+  return null;
 }
 
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
+
+  const csrfBlocked = verifyFetchMetadataAndCsrf(req, pathname);
+  if (csrfBlocked) return csrfBlocked;
 
   if (
     PUBLIC_PATHS.some(p => pathname === p) ||
@@ -78,13 +122,20 @@ export async function proxy(req: NextRequest) {
     decoded = await verifyToken(token);
     if (decoded) {
       try {
-        const session = await db.query(`SELECT u.role FROM core.sessions s JOIN core.users u ON u.id=s.user_id
-          WHERE s.token_hash=$1 AND s.user_id=$2 AND s.expires_at>now() AND u.is_active=true`,
-          [createHash('sha256').update(token).digest('hex'),decoded.sub]);
+        const session = await db.query(
+          `SELECT u.role FROM core.sessions s JOIN core.users u ON u.id=s.user_id
+           WHERE s.token_hash=$1 AND s.user_id=$2 AND s.expires_at>now() AND u.is_active=true`,
+          [createHash('sha256').update(token).digest('hex'), decoded.sub]
+        );
         if (!session.rows.length || session.rows[0].role !== decoded.role) decoded = null;
       } catch (err) {
         console.error('Session DB check failed:', err instanceof Error ? err.message : err);
-        return NextResponse.json({ error: 'Database belum siap. Coba kembali.' }, { status: 503 });
+        return applySecurityHeaders(
+          NextResponse.json(
+            { error: { code: 'service_unavailable', message: 'Database belum siap. Coba kembali.' } },
+            { status: 503 }
+          )
+        );
       }
     }
   }
@@ -94,30 +145,7 @@ export async function proxy(req: NextRequest) {
   requestHeaders.delete('x-user-id');
   requestHeaders.delete('x-user-role');
 
-  // CSRF Protection on state-modifying API requests
-  if (pathname.startsWith('/api/') && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
-    const origin = req.headers.get('origin') || req.headers.get('referer');
-    const host = req.headers.get('host');
-    if (origin && host) {
-      try {
-        const originHost = new URL(origin).host;
-        if (originHost !== host) {
-          console.warn(`CSRF blocked: origin ${originHost} does not match host ${host}`);
-          return applySecurityHeaders(
-            NextResponse.json(
-              { error: { code: 'csrf_forbidden', message: 'Permintaan ditolak karena ketidaksesuaian asal (CSRF Protection).' } },
-              { status: 403 }
-            )
-          );
-        }
-      } catch {
-        return NextResponse.json({ error: 'Origin tidak valid.' }, { status: 403 });
-      }
-    }
-  }
-
   if (!decoded) {
-
     if (pathname.startsWith('/api/')) {
       return applySecurityHeaders(
         NextResponse.json(
@@ -133,7 +161,7 @@ export async function proxy(req: NextRequest) {
     return applySecurityHeaders(NextResponse.redirect(loginUrl));
   }
 
-  requestHeaders.set('x-user-id',   String(decoded.sub  ?? ''));
+  requestHeaders.set('x-user-id', String(decoded.sub ?? ''));
   requestHeaders.set('x-user-role', String(decoded.role ?? ''));
 
   const response = NextResponse.next({
@@ -147,7 +175,6 @@ export async function proxy(req: NextRequest) {
 
   return applySecurityHeaders(response);
 }
-
 
 export const config = {
   matcher: ['/api/:path*', '/((?!_next/static|_next/image|favicon.ico|.*\\.png|.*\\.svg|.*\\.jpg|.*\\.jpeg).*)'],

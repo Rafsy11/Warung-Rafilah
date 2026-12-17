@@ -1,21 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { requireRole } from '@/lib/rbac';
+import { apiError } from '@/lib/api/response';
 
 const MIN_CASH_CRITICAL_IDR = 100_000;
 
 /**
  * GET /api/cashier-sessions/cash-status
  * Computes physical cash drawer balance for the cashier's currently open retail shift
- * and emits low-cash warnings when drawer cash drops below `MIN_CASH_CRITICAL_IDR`.
+ * using the exact same formula as shift closing (`starting_cash + cash_sales + cash_debt_paid - qris_change_given`).
  *
  * @param req Authenticated NextRequest with `x-user-id` header
  * @returns JSON payload with `{ active_session, current_cash, status, alerts, recommendations }`
  * @example GET /api/cashier-sessions/cash-status
  */
 export async function GET(req: NextRequest) {
+  const forbidden = requireRole(req, ['owner', 'cashier']);
+  if (forbidden) return forbidden;
+
   const cashierId = req.headers.get('x-user-id');
   if (!cashierId) {
-    return NextResponse.json({ error: 'Pengguna tidak terautentikasi.' }, { status: 401 });
+    return apiError('unauthorized', 'Pengguna tidak terautentikasi.', 401);
   }
 
   try {
@@ -38,21 +43,34 @@ export async function GET(req: NextRequest) {
     const sessionId = session.id;
     const startingCash = Number(session.starting_cash) || 0;
 
-    const salesRes = await db.query(
-      `SELECT payment_method,
-              SUM(total_amount)::float as total,
-              SUM(payment_received)::float as payment_received,
-              SUM(split_cash_amount)::float as split_cash
-       FROM warung.sales
-       WHERE session_id = $1 AND (status = 'completed' OR status = 'pending')
-       GROUP BY payment_method`,
-      [sessionId]
-    );
+    const [salesRes, debtPaidRes] = await Promise.all([
+      db.query(
+        `SELECT payment_method,
+                SUM(total_amount)::float as total,
+                SUM(payment_received)::float as payment_received,
+                SUM(change_given)::float as change_given,
+                SUM(split_cash_amount)::float as split_cash
+         FROM warung.sales
+         WHERE session_id = $1 AND status = 'completed'
+         GROUP BY payment_method`,
+        [sessionId]
+      ),
+      db.query(
+        `SELECT COALESCE(SUM(amount), 0)::float as total
+         FROM warung.debt_ledger
+         WHERE entry_type = 'debt_paid' AND payment_method = 'cash' AND session_id = $1`,
+        [sessionId]
+      ),
+    ]);
 
     let cashSales = 0;
+    let qrisCashChange = 0;
+
     for (const row of salesRes.rows) {
       if (row.payment_method === 'cash') {
         cashSales += Number(row.total) || 0;
+      } else if (row.payment_method === 'qris') {
+        qrisCashChange += Number(row.change_given) || 0;
       } else if (row.payment_method === 'split') {
         cashSales += Number(row.split_cash) || 0;
       } else if (row.payment_method === 'debt') {
@@ -60,7 +78,8 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const currentCash = startingCash + cashSales;
+    const totalDebtPaid = Number(debtPaidRes.rows[0]?.total) || 0;
+    const currentCash = startingCash + cashSales + totalDebtPaid - qrisCashChange;
 
     const alerts: string[] = [];
     const recommendations: string[] = [];
@@ -83,6 +102,6 @@ export async function GET(req: NextRequest) {
     });
   } catch (err) {
     console.error('Error in cash status API:', err);
-    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
+    return apiError('internal_error', 'Gagal memantau status kas laci.', 500);
   }
 }

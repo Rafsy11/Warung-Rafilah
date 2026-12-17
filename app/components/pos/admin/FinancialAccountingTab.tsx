@@ -8,6 +8,7 @@ import {
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import { slugifyStoreName } from '@/lib/store-settings-types';
 import { jakartaDate } from '@/lib/date';
+import { downloadCsv } from '@/lib/csv-export';
 import { SkeletonCardGrid } from '@/components/ui/Skeleton';
 
 interface FinancialData {
@@ -52,15 +53,16 @@ export default function FinancialAccountingTab() {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<FinancialData | null>(null);
 
-  const fetchFinancialReport = useCallback(async (start: string, end: string) => {
+  const fetchFinancialReport = useCallback(async (start: string, end: string, signal?: AbortSignal) => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/reports/net-profit?startDate=${start}&endDate=${end}`);
+      const res = await fetch(`/api/reports/net-profit?startDate=${start}&endDate=${end}`, { signal });
       if (res.ok) {
         const json = await res.json();
         setData(json);
       }
     } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
       console.error('Error fetching financial report:', err);
     } finally {
       setLoading(false);
@@ -68,7 +70,9 @@ export default function FinancialAccountingTab() {
   }, []);
 
   useDeferredEffect(() => {
-    fetchFinancialReport(startDate, endDate);
+    const controller = new AbortController();
+    void fetchFinancialReport(startDate, endDate, controller.signal);
+    return () => controller.abort();
   }, [startDate, endDate, fetchFinancialReport]);
 
   const handleRangeChange = (type: 'today' | '7days' | 'month') => {
@@ -94,7 +98,9 @@ export default function FinancialAccountingTab() {
       cash: 'Tunai',
       qris: 'QRIS',
       split: 'Gabungan',
+      debt: 'Bon',
       bon: 'Bon',
+      transfer: 'Transfer',
     };
     return map[method.toLowerCase()] ?? method;
   };
@@ -120,14 +126,10 @@ export default function FinancialAccountingTab() {
       ['TOTAL ESTIMASI KEKAYAAN ASET TOKO', data.balance_sheet.total_store_wealth],
     ];
 
-    const csvContent = "data:text/csv;charset=utf-8," + rows.map(e => e.join(",")).join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `Laporan_Keuangan_${slugifyStoreName(storeSettings.store_name)}_${data.startDate}_sd_${data.endDate}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    downloadCsv(
+      `Laporan_Keuangan_${slugifyStoreName(storeSettings.store_name)}_${data.startDate}_sd_${data.endDate}.csv`,
+      rows
+    );
   };
 
 

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, requireRole } from '@/lib/rbac';
+import { enforceRateLimit } from '@/lib/rate-limiter';
 import { getStoreSettings, updateStoreSettings } from '@/lib/store-settings';
 import { sanitizeStoreSettingsPatch } from '@/lib/store-settings-types';
 import { getClientIp, getUserAgent, logAudit } from '@/lib/audit-logger';
@@ -31,6 +32,9 @@ export async function PATCH(req: NextRequest) {
 
   const forbidden = requireRole(req, ['owner']);
   if (forbidden) return forbidden;
+
+  const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/store-settings');
+  if (rateLimited) return rateLimited;
 
   let body: unknown;
   try {

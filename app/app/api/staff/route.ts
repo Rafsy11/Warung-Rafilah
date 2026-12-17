@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireAuth, requireRole } from '@/lib/rbac';
+import { enforceRateLimit } from '@/lib/rate-limiter';
 import { validateStaffCreateInput } from '@/lib/staff-validation';
 import { getClientIp, getUserAgent, logAudit } from '@/lib/audit-logger';
 
@@ -11,6 +12,9 @@ import { getClientIp, getUserAgent, logAudit } from '@/lib/audit-logger';
 export async function GET(req: NextRequest) {
   const forbidden = requireRole(req, ['owner']);
   if (forbidden) return forbidden;
+
+  const rateLimited = enforceRateLimit(req, 'API_GENERAL', '/api/staff');
+  if (rateLimited) return rateLimited;
 
   try {
     const { rows } = await db.query(
@@ -35,6 +39,9 @@ export async function POST(req: NextRequest) {
 
   const forbidden = requireRole(req, ['owner']);
   if (forbidden) return forbidden;
+
+  const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/staff');
+  if (rateLimited) return rateLimited;
 
   let body: unknown;
   try {
