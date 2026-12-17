@@ -91,6 +91,26 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         return apiError('not_found', 'Produk tidak ditemukan.', 404);
       }
 
+      if (validated.data.barcode) {
+        const { rows: conflictRows } = await client.query(
+          'SELECT id, name, is_active FROM warung.products WHERE LOWER(BTRIM(barcode)) = LOWER(BTRIM($1)) AND id <> $2 FOR UPDATE',
+          [validated.data.barcode, id]
+        );
+        if (conflictRows.length > 0) {
+          const conflict = conflictRows[0];
+          await client.query('ROLLBACK');
+          inTx = false;
+          const msg = conflict.is_active
+            ? `Barcode "${validated.data.barcode}" sudah digunakan oleh produk "${conflict.name}".`
+            : `Barcode "${validated.data.barcode}" sudah pernah terdaftar pada produk nonaktif "${conflict.name}".`;
+          return apiError('barcode_exists', msg, 409, {
+            conflictProductId: conflict.id,
+            conflictProductName: conflict.name,
+            conflictIsActive: Boolean(conflict.is_active),
+          });
+        }
+      }
+
       const { rows } = await client.query(query, values);
       await logStockChange(
         client,
@@ -124,7 +144,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     } finally {
       client.release();
     }
-  } catch (err) {
+  } catch (err: unknown) {
+    if (typeof err === 'object' && err !== null && 'code' in err && (err as { code?: string }).code === '23505') {
+      return apiError('barcode_exists', 'Barcode ini sudah digunakan oleh produk lain.', 409);
+    }
     console.error('Product PUT/PATCH Error:', err);
     return apiError('internal_error', 'Gagal memperbarui data produk.', 500);
   }

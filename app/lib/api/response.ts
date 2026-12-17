@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { jakartaDate } from '@/lib/date';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
@@ -146,4 +147,27 @@ export function wibDateRangeBounds(startDate: string, endDate: string = startDat
     String(nextDayUtc.getUTCDate()).padStart(2, '0'),
   ].join('-');
   return [`${startDate}T00:00:00+07:00`, `${nextDateStr}T00:00:00+07:00`];
+}
+
+/**
+ * Rejects ISO calendar dates (`YYYY-MM-DD`) that fall after the current WIB business date.
+ *
+ * @param isoDate - Validated `YYYY-MM-DD` string.
+ * @param fieldLabel - Localized descriptor for error reporting (e.g. `'mulai'`, `'akhir'`).
+ * @returns HTTP 400 `NextResponse` if the date is in the future, otherwise `null`.
+ * @example
+ * const futureErr = rejectFutureIsoDate(endDate, 'akhir');
+ * if (futureErr) return futureErr;
+ */
+export function rejectFutureIsoDate(isoDate: string, fieldLabel = 'laporan'): NextResponse | null {
+  const today = jakartaDate();
+  if (isoDate > today) {
+    return apiError(
+      'future_date_not_allowed',
+      `Tanggal ${fieldLabel} (${isoDate}) tidak boleh melebihi hari ini (${today}).`,
+      400,
+      { maxDate: today, receivedDate: isoDate }
+    );
+  }
+  return null;
 }

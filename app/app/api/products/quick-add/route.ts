@@ -14,7 +14,12 @@ const quickAddSchema = z.object({
   sell_price: z.number().finite().positive(),
   cost_price: z.number().finite().nonnegative(),
   stock_qty: z.number().int().positive().max(1_000_000),
-  category: z.string().trim().max(50).optional().default('Lainnya'),
+  category: z
+    .string()
+    .trim()
+    .max(50)
+    .optional()
+    .transform(v => (v && v.length > 0 ? v : 'Lainnya')),
 });
 
 export async function POST(request: NextRequest) {
@@ -49,7 +54,7 @@ export async function POST(request: NextRequest) {
       inTx = true;
 
       const { rows: existing } = await client.query(
-        'SELECT id, is_active, stock_qty FROM warung.products WHERE barcode = $1 FOR UPDATE',
+        'SELECT id, name, barcode, is_active, stock_qty FROM warung.products WHERE LOWER(BTRIM(barcode)) = LOWER(BTRIM($1)) FOR UPDATE',
         [barcode]
       );
 
@@ -58,7 +63,12 @@ export async function POST(request: NextRequest) {
         if (prod.is_active) {
           await client.query('ROLLBACK');
           inTx = false;
-          return apiError('barcode_exists', 'Produk dengan barcode ini sudah terdaftar.', 409);
+          return apiError(
+            'barcode_exists',
+            `Barcode "${barcode}" sudah digunakan oleh produk "${prod.name}".`,
+            409,
+            { conflictProductId: prod.id, conflictProductName: prod.name }
+          );
         }
 
         await client.query(`SELECT set_config('app.price_change_source', 'quick_add', true)`);
@@ -133,7 +143,10 @@ export async function POST(request: NextRequest) {
     } finally {
       client.release();
     }
-  } catch (err) {
+  } catch (err: unknown) {
+    if (typeof err === 'object' && err !== null && 'code' in err && (err as { code?: string }).code === '23505') {
+      return apiError('barcode_exists', 'Barcode ini sudah digunakan oleh produk lain.', 409);
+    }
     console.error('Quick-add product error:', err);
     return apiError('internal_error', 'Gagal menyimpan produk.', 500);
   }

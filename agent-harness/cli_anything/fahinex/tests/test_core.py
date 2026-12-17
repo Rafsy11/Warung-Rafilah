@@ -341,3 +341,60 @@ def test_click_cli_runner_help_and_dry_run_json():
             "split_payment_enabled": True,
             "transfer_payment_enabled": False,
         }
+
+
+def test_product_custom_category_expiry_and_future_date_guards():
+    called = False
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        if req.url.path in ("/api/exports/products", "/api/exports/daily-report", "/api/exports/financial"):
+            return httpx.Response(
+                200,
+                content=b"PK\x03\x04mock-xlsx-payload",
+                headers={"content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},
+            )
+        return httpx.Response(404)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        _, client = _make_client(tmp, handler)
+        # 1. Custom category + expiry-date dry-run never hits backend
+        prod_dry = product_ops.create_product(
+            client,
+            barcode="89977001",
+            name="Nugget Ayam 500g",
+            category="Frozen Food",
+            cost_price=28_000,
+            sell_price=35_000,
+            stock_qty=10,
+            nearest_expiry_date="2026-12-31",
+            dry_run=True,
+        )
+        assert prod_dry["dry_run"] is True
+        assert prod_dry["payload"]["category"] == "Frozen Food"
+        assert prod_dry["payload"]["nearest_expiry_date"] == "2026-12-31"
+
+        # 2. Future WIB dates are rejected client-side before sending any HTTP request
+        with pytest.raises(ValueError, match="tidak boleh melebihi hari ini"):
+            report_ops.net_profit(client, start_date="2099-01-01", end_date="2099-01-05")
+        with pytest.raises(ValueError, match="tidak boleh melebihi hari ini"):
+            report_ops.export_daily_report_xlsx(client, os.path.join(tmp, "future.xlsx"), date="2099-01-01")
+        with pytest.raises(ValueError, match="tidak boleh melebihi hari ini"):
+            report_ops.export_financial_xlsx(client, os.path.join(tmp, "future-fin.xlsx"), start_date="2026-05-01", end_date="2099-01-01")
+        with pytest.raises(ValueError, match="tidak boleh melebihi hari ini"):
+            sales_ops.daily_summary(client, date="2099-01-01")
+        assert called is False
+
+        # 3. Native Excel (.xlsx) exports write valid PK zip bytes
+        p_xlsx = os.path.join(tmp, "catalog.xlsx")
+        d_xlsx = os.path.join(tmp, "daily.xlsx")
+        f_xlsx = os.path.join(tmp, "financial.xlsx")
+        r_p = product_ops.export_products_xlsx(client, p_xlsx)
+        r_d = report_ops.export_daily_report_xlsx(client, d_xlsx, date="2026-05-01")
+        r_f = report_ops.export_financial_xlsx(client, f_xlsx, start_date="2026-05-01", end_date="2026-05-31")
+        assert called is True
+        for path, meta in ((p_xlsx, r_p), (d_xlsx, r_d), (f_xlsx, r_f)):
+            assert meta["ok"] is True
+            assert meta["format"] == "xlsx"
+            assert open(path, "rb").read().startswith(b"PK\x03\x04")

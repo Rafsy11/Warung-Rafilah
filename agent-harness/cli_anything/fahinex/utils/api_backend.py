@@ -167,3 +167,56 @@ class FahinexClient:
     def delete(self, path: str, *, json_body: Any = None) -> dict[str, Any]:
         data, _ = self.request("DELETE", path, json_body=json_body)
         return data
+
+    def get_bytes(
+        self,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        accept: str = "*/*",
+    ) -> tuple[bytes, dict[str, str]]:
+        """Download binary export artifacts (e.g., .xlsx workbooks) from Fahinex POS."""
+        url = f"{self.session.base_url}{path if path.startswith('/') else '/' + path}"
+        clean_params = {k: v for k, v in (params or {}).items() if v is not None}
+
+        try:
+            with httpx.Client(
+                timeout=self.timeout,
+                cookies=self._build_cookies(),
+                transport=self._transport,
+                follow_redirects=False,
+            ) as client:
+                response = client.request(
+                    "GET",
+                    url,
+                    params=clean_params or None,
+                    headers={"Accept": accept},
+                )
+        except httpx.TimeoutException as exc:
+            raise FahinexApiError(
+                f"Koneksi ke Fahinex POS ({self.session.base_url}) melebihi batas waktu ({self.timeout}s).",
+                status_code=0,
+                code="timeout",
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise FahinexApiError(
+                f"Tidak dapat terhubung ke Fahinex POS di {self.session.base_url}. "
+                "Pastikan server Next.js (`npm run dev` / `npm start`) sedang aktif.",
+                status_code=0,
+                code="connection_error",
+                details=str(exc),
+            ) from exc
+
+        if response.status_code >= 400:
+            payload: Any = None
+            if response.content:
+                try:
+                    payload = response.json()
+                except ValueError:
+                    payload = {"raw_text": response.text[:500]}
+            code, msg, details = extract_error_payload(payload, response.status_code)
+            if response.status_code == 401:
+                msg = f"{msg} Jalankan `cli-anything-fahinex auth login` terlebih dahulu."
+            raise FahinexApiError(msg, status_code=response.status_code, code=code, details=details)
+
+        return response.content, dict(response.headers)

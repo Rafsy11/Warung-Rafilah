@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { requireAuth, requireRole } from '@/lib/rbac';
 import { withTenantRead } from '@/lib/transaction';
-import { apiError, parseIsoDateParam, wibDateRangeBounds } from '@/lib/api/response';
+import { apiError, parseIsoDateParam, rejectFutureIsoDate, wibDateRangeBounds } from '@/lib/api/response';
 import { jakartaDate } from '@/lib/date';
 import { slugifyStoreName } from '@/lib/store-settings-types';
 import {
@@ -33,6 +33,8 @@ export async function GET(req: NextRequest) {
   if (!date) {
     return apiError('bad_request', 'Format parameter date harus YYYY-MM-DD.', 400);
   }
+  const futureErr = rejectFutureIsoDate(date, 'laporan harian');
+  if (futureErr) return futureErr;
 
   const [startIso, endIso] = wibDateRangeBounds(date);
 

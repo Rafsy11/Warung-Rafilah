@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from cli_anything.fahinex.core.reports import validate_not_future_wib_date
 from cli_anything.fahinex.utils.api_backend import FahinexClient
 
 
@@ -20,12 +21,14 @@ def get_sale(client: FahinexClient, sale_id: str) -> dict[str, Any]:
 
 def daily_summary(client: FahinexClient, *, date: str | None = None) -> dict[str, Any]:
     """Get daily revenue/margin summary via GET /api/sales/daily-summary."""
-    return client.get("/api/sales/daily-summary", params={"date": date})
+    valid_date = validate_not_future_wib_date(date, "ringkasan harian")
+    return client.get("/api/sales/daily-summary", params={"date": valid_date})
 
 
 def product_performance(client: FahinexClient, *, date: str | None = None) -> dict[str, Any]:
     """Get per-product revenue/margin performance via GET /api/sales/product-performance (owner-only)."""
-    return client.get("/api/sales/product-performance", params={"date": date})
+    valid_date = validate_not_future_wib_date(date, "kinerja produk")
+    return client.get("/api/sales/product-performance", params={"date": valid_date})
 
 
 VALID_PAYMENT_METHODS = ("CASH", "QRIS", "TRANSFER", "SPLIT")

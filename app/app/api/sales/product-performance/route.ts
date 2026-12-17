@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireRole, resolveTenantContext } from '@/lib/rbac';
 import { tenantQuery } from '@/lib/transaction';
 import { jakartaDate } from '@/lib/date';
-import { apiError, parseIsoDateParam, wibDateRangeBounds } from '@/lib/api/response';
+import { apiError, parseIsoDateParam, rejectFutureIsoDate, wibDateRangeBounds } from '@/lib/api/response';
 
 export async function GET(req: Request) {
   const forbidden = requireRole(req, ['owner']);
@@ -18,6 +18,8 @@ export async function GET(req: Request) {
   if (!date) {
     return apiError('bad_request', 'Format parameter date harus YYYY-MM-DD.', 400);
   }
+  const futureErr = rejectFutureIsoDate(date, 'kinerja produk');
+  if (futureErr) return futureErr;
 
   const [startIso, endIso] = wibDateRangeBounds(date);
 

@@ -37,8 +37,11 @@ cli-anything-fahinex --json auth login --username admin --pin <PIN>
 
 # Inspect catalog, shifts, and operational P&L
 cli-anything-fahinex --json product list --limit 25
+cli-anything-fahinex --json product export-xlsx ./katalog-produk.xlsx
 cli-anything-fahinex --json shift cash-status
 cli-anything-fahinex --json report net-profit --start-date 2026-05-01 --end-date 2026-05-31
+cli-anything-fahinex --json report export-financial-xlsx ./laporan-keuangan.xlsx --start-date 2026-05-01 --end-date 2026-05-31
+cli-anything-fahinex --json report export-daily-xlsx ./laporan-harian.xlsx --date 2026-05-31
 
 # Preview mutating actions safely with --dry-run
 cli-anything-fahinex --json stock adjust --product-id <UUID> --type restock --qty 10 --dry-run

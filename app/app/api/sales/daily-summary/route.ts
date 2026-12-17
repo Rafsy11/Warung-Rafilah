@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireRole, resolveTenantContext } from '@/lib/rbac';
 import { tenantQuery } from '@/lib/transaction';
-import { apiError, parseIsoDateParam } from '@/lib/api/response';
+import { apiError, parseIsoDateParam, rejectFutureIsoDate } from '@/lib/api/response';
 
 export async function GET(req: Request) {
   const forbidden = requireRole(req, ['owner', 'cashier']);
@@ -18,6 +18,10 @@ export async function GET(req: Request) {
 
   if (rawDate && !date) {
     return apiError('bad_request', 'Format parameter date harus YYYY-MM-DD.', 400);
+  }
+  if (date) {
+    const futureErr = rejectFutureIsoDate(date, 'ringkasan harian');
+    if (futureErr) return futureErr;
   }
 
   try {

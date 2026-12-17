@@ -24,11 +24,11 @@ Programmatic CLI harness wrapping the live **Fahinex POS** HTTP API (`FAHINEX_AP
 | --- | --- | --- |
 | `ops` | Health & local session status | `cli-anything-fahinex --json ops health` |
 | `auth` | Sign in, inspect session, logout | `cli-anything-fahinex --json auth whoami` |
-| `product` | Catalog CRUD, barcode lookup, expiry, procurement, CSV export | `cli-anything-fahinex --json product list --search kopi` |
+| `product` | Catalog CRUD (`--expiry-date`, custom `--category`), barcode lookup, expiry, procurement, CSV & Excel (`.xlsx`) export | `cli-anything-fahinex --json product export-xlsx ./katalog.xlsx` |
 | `stock` | Adjust stock, view audit movements, shrinkage | `cli-anything-fahinex --json stock adjust --product-id <UUID> --type restock --qty 12 --dry-run` |
 | `sales` | List/inspect sales, daily summary, performance, cancel/confirm | `cli-anything-fahinex --json sales summary --date 2026-05-15` |
 | `shift` | Active shift, open/close shift, real-time drawer cash status | `cli-anything-fahinex --json shift cash-status` |
-| `report` | Operational P&L, balance sheet, consignment ledger, CSV export | `cli-anything-fahinex --json report net-profit` |
+| `report` | Operational P&L, balance sheet, consignment ledger, CSV & Excel (`.xlsx`) exports (WIB future dates rejected) | `cli-anything-fahinex --json report export-financial-xlsx ./pnl.xlsx` |
 | `outlet` | List tenant branches, create new branch (`--dry-run`), switch active branch | `cli-anything-fahinex --json outlet list` |
 | `tenant` | Export sanitized full-tenant JSON snapshot across all outlets | `cli-anything-fahinex --json tenant export ./snapshot.json` |
 | `settings` | Inspect/update store profile, payment toggles (`--split-payment`, `--transfer-payment`), printer mode, and paper width (`58`/`80`) | `cli-anything-fahinex --json settings update --split-payment --paper-width 80 --dry-run` |

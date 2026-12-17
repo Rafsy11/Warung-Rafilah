@@ -9,6 +9,7 @@
    - Dry-run safety (`--dry-run` returns exact HTTP method/path/payload without firing HTTP writes, including `settings update` payment toggles & paper width, and `outlet create`).
    - Cookie rotation on `outlet switch` and JSON artifact verification for `tenant export`.
    - CSV formula neutralization and UTF-8 BOM export integrity (without retired debt/receivable lines).
+   - Custom category + `--expiry-date` payload validation, WIB future-date rejection on historical reports/summaries, and native `.xlsx` workbook downloads (`PK\x03\x04` signature check).
    - Click `CliRunner` invocation for `--json`, `--version`, and `--help` across all 10 command groups.
 
 2. **End-to-End & Installed CLI Subprocess Tests (`test_full_e2e.py`)** — Verifies:

@@ -217,3 +217,17 @@ export function getProductByBarcodeLocal(barcode: string): CachedProduct | undef
   const entry = scopeCaches.get(activeScopeKey);
   return entry?.barcodeMap.get(barcode.trim());
 }
+
+/**
+ * Returns cached products for the active tenant/outlet scope (optionally truncated to `limit`).
+ *
+ * @param limit - Optional maximum number of products to return.
+ * @returns Snapshot array of cached products in the active scope.
+ * @example
+ * const allProducts = getAllCachedProducts(15);
+ */
+export function getAllCachedProducts(limit?: number): CachedProduct[] {
+  const entry = scopeCaches.get(activeScopeKey);
+  if (!entry || entry.products.length === 0) return [];
+  return typeof limit === 'number' ? entry.products.slice(0, limit) : [...entry.products];
+}

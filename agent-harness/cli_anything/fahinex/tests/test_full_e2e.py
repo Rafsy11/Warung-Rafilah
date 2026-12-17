@@ -148,6 +148,14 @@ class _FahinexTestServerHandler(http.server.BaseHTTPRequestHandler):
                 },
             )
             return
+        if path in ("/api/exports/products", "/api/exports/daily-report", "/api/exports/financial"):
+            raw = b"PK\x03\x04fahinex-e2e-xlsx"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+            return
         self._send_json(404, {"error": {"code": "not_found", "message": "Route not found"}})
 
     def do_POST(self) -> None:
@@ -171,6 +179,14 @@ class _FahinexTestServerHandler(http.server.BaseHTTPRequestHandler):
             self._send_json(200, {"ok": True}, headers={"Clear-Site-Data": '"cookies", "storage", "cache"'})
             return
 
+        if path in ("/api/exports/products", "/api/exports/daily-report", "/api/exports/financial"):
+            raw = b"PK\x03\x04fahinex-e2e-xlsx"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+            return
         self._send_json(404, {"error": {"code": "not_found", "message": "Route not found"}})
 
 
@@ -298,6 +314,52 @@ class TestCLISubprocessE2E:
             snap_data = json.loads(open(export_json, encoding="utf-8").read())
             assert snap_data["schema_version"] == "fahinex-export-v1"
             print(f"  Tenant JSON snapshot artifact: {export_json} ({export_meta['file_size']} bytes)")
+
+            # 6d. Custom category + expiry-date dry-run & future-date CLI rejection
+            prod_dry = self._run(
+                [
+                    *base_args,
+                    "product",
+                    "create",
+                    "--barcode",
+                    "89988001",
+                    "--name",
+                    "Sosis Frozen",
+                    "--category",
+                    "Frozen Food",
+                    "--cost-price",
+                    "18000",
+                    "--sell-price",
+                    "24000",
+                    "--stock-qty",
+                    "15",
+                    "--expiry-date",
+                    "2026-12-31",
+                    "--dry-run",
+                ]
+            )
+            assert prod_dry.returncode == 0, prod_dry.stderr
+            prod_dry_json = json.loads(prod_dry.stdout)
+            assert prod_dry_json["payload"]["category"] == "Frozen Food"
+            assert prod_dry_json["payload"]["nearest_expiry_date"] == "2026-12-31"
+
+            future_rep = self._run([*base_args, "report", "net-profit", "--start-date", "2099-01-01"])
+            assert future_rep.returncode != 0
+            future_err = json.loads(future_rep.stdout)
+            assert future_err["ok"] is False
+            assert "tidak boleh melebihi hari ini" in future_err["error"]["message"]
+
+            # 6e. Native Excel (.xlsx) exports via subprocess
+            prod_xlsx = os.path.join(tmp, "catalog.xlsx")
+            daily_xlsx = os.path.join(tmp, "daily.xlsx")
+            fin_xlsx = os.path.join(tmp, "financial.xlsx")
+            res_px = self._run([*base_args, "product", "export-xlsx", prod_xlsx])
+            res_dx = self._run([*base_args, "report", "export-daily-xlsx", daily_xlsx, "--date", "2026-05-01"])
+            res_fx = self._run([*base_args, "report", "export-financial-xlsx", fin_xlsx, "--start-date", "2026-05-01", "--end-date", "2026-05-31"])
+            for res, path in ((res_px, prod_xlsx), (res_dx, daily_xlsx), (res_fx, fin_xlsx)):
+                assert res.returncode == 0, res.stderr
+                assert json.loads(res.stdout)["format"] == "xlsx"
+                assert open(path, "rb").read().startswith(b"PK\x03\x04")
 
             # 7. Logout revokes session
             logout = self._run([*base_args, "auth", "logout"])

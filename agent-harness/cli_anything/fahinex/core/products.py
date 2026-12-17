@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import csv
+from datetime import datetime
 import os
 from typing import Any
 
 from cli_anything.fahinex.utils.api_backend import FahinexClient
+
+XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 def _escape_csv_formula(value: Any) -> str:
@@ -34,25 +37,33 @@ def create_product(
     *,
     barcode: str,
     name: str,
-    category: str = "Lainnya",
+    category: str = "Umum",
     unit: str = "pcs",
     cost_price: float = 0,
     sell_price: float = 0,
     stock_qty: int = 0,
     reorder_threshold: int = 5,
+    nearest_expiry_date: str | None = None,
     dry_run: bool = False,
 ) -> dict[str, Any]:
-    """Create a product via POST /api/products (owner-only)."""
-    body = {
+    """Create a product via POST /api/products (owner-only), supporting custom categories and expiry dates."""
+    body: dict[str, Any] = {
         "barcode": barcode.strip(),
         "name": name.strip(),
-        "category": category.strip(),
-        "unit": unit.strip(),
+        "category": category.strip() or "Umum",
+        "unit": unit.strip() or "pcs",
         "cost_price": cost_price,
         "sell_price": sell_price,
         "stock_qty": stock_qty,
         "reorder_threshold": reorder_threshold,
     }
+    if nearest_expiry_date is not None and nearest_expiry_date.strip():
+        cleaned_exp = nearest_expiry_date.strip()
+        try:
+            datetime.strptime(cleaned_exp, "%Y-%m-%d")
+        except ValueError as exc:
+            raise ValueError("Format --expiry-date harus YYYY-MM-DD.") from exc
+        body["nearest_expiry_date"] = cleaned_exp
     if dry_run:
         return {"dry_run": True, "method": "POST", "path": "/api/products", "payload": body}
     data, _ = client.post("/api/products", json_body=body)
@@ -157,4 +168,22 @@ def export_products_csv(
         "output": abs_path,
         "rows_exported": len(items),
         "file_size": file_size,
+    }
+
+
+def export_products_xlsx(client: FahinexClient, output_path: str) -> dict[str, Any]:
+    """Download styled multi-sheet catalog workbook (.xlsx) from GET /api/exports/products (owner-only)."""
+    content, _ = client.get_bytes("/api/exports/products", accept=XLSX_MIME)
+    if not content.startswith(b"PK\x03\x04"):
+        raise ValueError("Respons server bukan file Excel (.xlsx) yang valid.")
+    abs_path = os.path.abspath(output_path)
+    os.makedirs(os.path.dirname(abs_path), exist_ok=True)
+    with open(abs_path, "wb") as f:
+        f.write(content)
+    client.session.record_action(f"product export-xlsx {os.path.basename(abs_path)}")
+    return {
+        "ok": True,
+        "output": abs_path,
+        "format": "xlsx",
+        "file_size": os.path.getsize(abs_path),
     }

@@ -46,6 +46,8 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import OnboardingChecklist from '@/components/pos/OnboardingChecklist';
+import type { ExpiringProductItem } from '@/components/pos/ExpiryAlertModal';
+import { jakartaDate } from '@/lib/date';
 
 const AdminWorkspace = dynamic(() => import('@/components/pos/AdminWorkspace'), { ssr: false });
 const QrisPaymentModal = dynamic(() => import('@/components/pos/QrisPaymentModal'), { ssr: false });
@@ -55,8 +57,14 @@ const QuickAddProductModal = dynamic(() => import('@/components/pos/QuickAddProd
 const KeyboardShortcutsModal = dynamic(() => import('@/components/pos/KeyboardShortcutsModal'), { ssr: false });
 const CalculatorModal = dynamic(() => import('@/components/pos/CalculatorModal'), { ssr: false });
 const ShiftSalesModal = dynamic(() => import('@/components/pos/ShiftSalesModal'), { ssr: false });
+const ExpiryAlertModal = dynamic(() => import('@/components/pos/ExpiryAlertModal'), { ssr: false });
 
 const VISIBILITY_CATALOG_REFRESH_COOLDOWN_MS = 30_000;
+const EXPIRY_ALERT_WINDOW_DAYS = 7;
+
+function buildExpiryDismissKey(tenantId: string, outletId: string): string {
+  return `pos-expiry-dismissed:${tenantId || 'default'}:${outletId || 'default'}`;
+}
 
 export default function PosDashboard() {
   const [mode, setMode]     = useState<PosMode>('warung');
@@ -179,6 +187,22 @@ export default function PosDashboard() {
   const [isShiftHistoryOpen, setIsShiftHistoryOpen] = useState(false);
   const [isPaymentDrawerOpen, setIsPaymentDrawerOpen] = useState(false);
   const [heldCarts, setHeldCarts] = useState<HeldCart[]>([]);
+  const [expiringItems, setExpiringItems] = useState<ExpiringProductItem[]>([]);
+  const [showExpiryModal, setShowExpiryModal] = useState(false);
+  const expiryPromptedScopeRef = useRef('');
+
+  const fetchExpiringAlertItems = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/products/expiring-soon?days=${EXPIRY_ALERT_WINDOW_DAYS}`, {
+        cache: 'no-store',
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      setExpiringItems(Array.isArray(data.items) ? (data.items as ExpiringProductItem[]) : []);
+    } catch {
+      // Non-blocking alert fetch
+    }
+  }, []);
 
 
   const fetchCashStatus = useCallback(async () => {
@@ -280,9 +304,10 @@ export default function PosDashboard() {
             })
             .catch(() => {});
         }
+        void fetchExpiringAlertItems();
       })
       .catch(() => setCheckingSession(false));
-  }, [fetchCashStatus]);
+  }, [fetchCashStatus, fetchExpiringAlertItems]);
 
   const refreshOutlets = useCallback(async () => {
     try {
@@ -322,6 +347,8 @@ export default function PosDashboard() {
         setDiscount(0);
         setPendingPrintReceipt(null);
         setOutletId(targetOutletId);
+        expiryPromptedScopeRef.current = '';
+        setShowExpiryModal(false);
         clearProductCache();
         setProductCacheScope(tenantId, targetOutletId);
 
@@ -330,6 +357,7 @@ export default function PosDashboard() {
           refreshProductCache(true),
           fetchActiveDiscounts(),
           refreshOutlets(),
+          fetchExpiringAlertItems(),
         ]);
 
         const sessionRes = await fetch('/api/cashier-sessions/active', { cache: 'no-store' });
@@ -362,8 +390,29 @@ export default function PosDashboard() {
       fetchActiveDiscounts,
       refreshOutlets,
       fetchCashStatus,
+      fetchExpiringAlertItems,
     ]
   );
+
+  // Trigger non-spammy proactive expiry alert modal once per scope/session after shift is active
+  useDeferredEffect(() => {
+    if (!userId || checkingSession || !activeSession) return;
+    if (pendingQrisSale || quickAddBarcode) return;
+    if (expiringItems.length === 0) return;
+    const scopeKey = `${tenantId}:${outletId}`;
+    if (expiryPromptedScopeRef.current === scopeKey) return;
+    try {
+      const dismissedDate = localStorage.getItem(buildExpiryDismissKey(tenantId, outletId));
+      if (dismissedDate === jakartaDate()) {
+        expiryPromptedScopeRef.current = scopeKey;
+        return;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    expiryPromptedScopeRef.current = scopeKey;
+    setShowExpiryModal(true);
+  }, [userId, tenantId, outletId, checkingSession, activeSession, pendingQrisSale, quickAddBarcode, expiringItems.length]);
 
   useDeferredEffect(() => {
     if (activeSession) {
@@ -563,6 +612,53 @@ export default function PosDashboard() {
           'warning'
         );
       }
+    } catch {
+      showToast('Koneksi bermasalah. Periksa server.', 'error');
+    }
+  }, [applyCart, showToast]);
+
+  // ── Catalog selection with explicit quantity (from Kasir Tambah Barang modal) ─
+  const handleAddCatalogItemWithQty = useCallback(async (barcode: string, qty: number) => {
+    const safeQty = Math.max(1, Math.floor(qty));
+    try {
+      const res = await fetch(`/api/products/lookup?barcode=${encodeURIComponent(barcode)}`);
+      if (res.status === 404) {
+        setQuickAddBarcode(barcode);
+        return;
+      }
+      if (!res.ok) {
+        showToast('Gagal membaca produk dari katalog. Coba lagi.', 'error');
+        return;
+      }
+      const { data } = await res.json();
+      const existingBefore = cartRef.current.find(i => i.id === data.id);
+      const targetQty = (existingBefore?.qty ?? 0) + safeQty;
+      const firstStep = addScannedProductToCart(cartRef.current, data);
+
+      if (firstStep.status === 'out_of_stock') {
+        if (firstStep.cart !== cartRef.current) applyCart(firstStep.cart);
+        showToast(`Stok "${firstStep.productName}" sedang habis (0).`, 'warning');
+        return;
+      }
+      if (firstStep.status === 'max_reached') {
+        if (firstStep.cart !== cartRef.current) applyCart(firstStep.cart);
+        showToast(
+          `Stok "${firstStep.productName}" hanya tersedia ${firstStep.availableStock} unit (maksimal tercapai).`,
+          'warning'
+        );
+        return;
+      }
+
+      if (firstStep.item && targetQty > firstStep.item.qty) {
+        const qtyStep = updateCartQuantity(firstStep.cart, firstStep.item.id, targetQty);
+        applyCart(qtyStep.cart);
+        if (qtyStep.status === 'clamped') {
+          showToast(`Stok "${qtyStep.itemName}" hanya tersedia ${qtyStep.maxStock} unit.`, 'warning');
+        }
+        return;
+      }
+
+      applyCart(firstStep.cart);
     } catch {
       showToast('Koneksi bermasalah. Periksa server.', 'error');
     }
@@ -1018,6 +1114,7 @@ export default function PosDashboard() {
             onRestoreHeldCart={handleRestoreHeldCart}
             onDeleteHeldCart={handleDeleteHeldCart}
             onScan={handleScan}
+            onAddCatalogItemWithQty={handleAddCatalogItemWithQty}
             onRemove={handleRemove}
             onBulkRemove={handleBulkRemove}
             onChangeQty={handleChangeQty}
@@ -1191,6 +1288,31 @@ export default function PosDashboard() {
           onClose={() => setQuickAddBarcode(null)}
         />
       )}
+
+      {/* Proactive Expiry Alert Popup — shown once per session when expiring/expired items exist */}
+      <ExpiryAlertModal
+        open={showExpiryModal && expiringItems.length > 0}
+        items={expiringItems}
+        isOwner={userRole === 'owner'}
+        onClose={() => setShowExpiryModal(false)}
+        onDismissForToday={() => {
+          try {
+            localStorage.setItem(buildExpiryDismissKey(tenantId, outletId), jakartaDate());
+          } catch {
+            // ignore storage errors
+          }
+          setShowExpiryModal(false);
+          showToast('Pengingat kedaluwarsa disembunyikan sampai besok.', 'info');
+        }}
+        onManageProducts={
+          userRole === 'owner'
+            ? () => {
+                setAdminInitialTab('products');
+                handleModeChange('admin');
+              }
+            : undefined
+        }
+      />
 
       {/* Non-blocking Print Receipt Confirmation Dialog */}
       <ConfirmDialog

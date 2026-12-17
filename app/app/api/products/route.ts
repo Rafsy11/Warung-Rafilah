@@ -9,6 +9,7 @@ import { apiError, escapeLikePattern, parseIntQueryParam } from '@/lib/api/respo
 
 const MAX_PRODUCTS_LIMIT = 1000;
 const DEFAULT_PRODUCTS_LIMIT = 500;
+const DEFAULT_REORDER_THRESHOLD = 5;
 
 export async function GET(req: Request) {
   const forbidden = requireRole(req, ['owner', 'cashier']);
@@ -158,13 +159,17 @@ export async function POST(req: Request) {
       nearest_expiry_date,
     } = parsed.data;
 
+    const normalizedCategory = category?.trim() || 'Umum';
+    const normalizedUnit = unit?.trim() || 'pcs';
+    const normalizedReorder = reorder_threshold ?? DEFAULT_REORDER_THRESHOLD;
+
     const client = await pool.connect();
     let inTx = false;
     try {
       await beginTransaction(client, tenantCtx);
       inTx = true;
       const { rows: existing } = await client.query(
-        'SELECT id, is_active, stock_qty FROM warung.products WHERE barcode = $1 FOR UPDATE',
+        'SELECT id, name, barcode, is_active, stock_qty FROM warung.products WHERE LOWER(BTRIM(barcode)) = LOWER(BTRIM($1)) FOR UPDATE',
         [barcode]
       );
       if (existing.length > 0) {
@@ -172,7 +177,12 @@ export async function POST(req: Request) {
         if (prod.is_active) {
           await client.query('ROLLBACK');
           inTx = false;
-          return apiError('barcode_exists', 'Produk dengan barcode ini sudah terdaftar.', 409);
+          return apiError(
+            'barcode_exists',
+            `Barcode "${barcode}" sudah digunakan oleh produk "${prod.name}".`,
+            409,
+            { conflictProductId: prod.id, conflictProductName: prod.name }
+          );
         }
 
         await client.query(`SELECT set_config('app.price_change_source', 'reactivation', true)`);
@@ -184,12 +194,12 @@ export async function POST(req: Request) {
            WHERE id = $12 RETURNING *`,
           [
             name,
-            category,
-            unit,
+            normalizedCategory,
+            normalizedUnit,
             cost_price,
             sell_price,
             stock_qty,
-            reorder_threshold,
+            normalizedReorder,
             is_consignment || false,
             consignment_supplier_name || null,
             consignment_cost_share || 0,
@@ -222,12 +232,12 @@ export async function POST(req: Request) {
         [
           barcode,
           name,
-          category,
-          unit,
+          normalizedCategory,
+          normalizedUnit,
           cost_price,
           sell_price,
           stock_qty,
-          reorder_threshold,
+          normalizedReorder,
           is_consignment || false,
           consignment_supplier_name || null,
           consignment_cost_share || 0,
@@ -260,6 +270,9 @@ export async function POST(req: Request) {
       client.release();
     }
   } catch (err: unknown) {
+    if (typeof err === 'object' && err !== null && 'code' in err && (err as { code?: string }).code === '23505') {
+      return apiError('barcode_exists', 'Barcode ini sudah digunakan oleh produk lain.', 409);
+    }
     console.error('Product Create Error:', err);
     return apiError('internal_error', 'Gagal menyimpan produk baru.', 500);
   }

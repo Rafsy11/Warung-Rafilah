@@ -9,6 +9,7 @@ import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import { slugifyStoreName } from '@/lib/store-settings-types';
 import { jakartaDate } from '@/lib/date';
 import { downloadServerFile } from '@/lib/download-file';
+import { extractApiError } from '@/lib/api/client';
 import { useToast } from '@/components/ui/ToastProvider';
 import { SkeletonCardGrid } from '@/components/ui/Skeleton';
 
@@ -62,6 +63,9 @@ export default function FinancialAccountingTab() {
       if (res.ok) {
         const json = await res.json();
         setData(json);
+      } else {
+        const errBody = await res.json().catch(() => ({}));
+        showToast(extractApiError(errBody, 'Gagal memuat laporan keuangan.').message, 'error');
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
@@ -69,7 +73,7 @@ export default function FinancialAccountingTab() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [showToast]);
 
   useDeferredEffect(() => {
     const controller = new AbortController();
@@ -184,9 +188,21 @@ export default function FinancialAccountingTab() {
               type="date"
               aria-label="Tanggal mulai"
               value={startDate}
+              max={endDate && endDate < todayStr ? endDate : todayStr}
               onChange={(e) => {
+                const raw = e.target.value;
+                if (!raw) return;
+                const latestToday = jakartaDate();
+                let nextStart = raw;
+                if (nextStart > latestToday) {
+                  nextStart = latestToday;
+                  showToast('Tanggal laporan tidak boleh melebihi hari ini.', 'error');
+                }
                 setDateRangeType('custom');
-                setStartDate(e.target.value);
+                setStartDate(nextStart);
+                if (endDate && nextStart > endDate) {
+                  setEndDate(nextStart);
+                }
               }}
               className="bg-transparent text-on-surface outline-none font-mono text-xs"
             />
@@ -195,9 +211,22 @@ export default function FinancialAccountingTab() {
               type="date"
               aria-label="Tanggal selesai"
               value={endDate}
+              min={startDate}
+              max={todayStr}
               onChange={(e) => {
+                const raw = e.target.value;
+                if (!raw) return;
+                const latestToday = jakartaDate();
+                let nextEnd = raw;
+                if (nextEnd > latestToday) {
+                  nextEnd = latestToday;
+                  showToast('Tanggal laporan tidak boleh melebihi hari ini.', 'error');
+                }
                 setDateRangeType('custom');
-                setEndDate(e.target.value);
+                setEndDate(nextEnd);
+                if (startDate && nextEnd < startDate) {
+                  setStartDate(nextEnd);
+                }
               }}
               className="bg-transparent text-on-surface outline-none font-mono text-xs"
             />

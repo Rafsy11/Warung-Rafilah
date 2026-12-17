@@ -399,7 +399,17 @@ export default function ReportsPage() {
               aria-label="Pilih tanggal laporan"
               value={date}
               max={todayISO()}
-              onChange={e => setDate(e.target.value)}
+              onChange={e => {
+                const raw = e.target.value;
+                if (!raw) return;
+                const latestToday = todayISO();
+                if (raw > latestToday) {
+                  setDate(latestToday);
+                  showToast('Tanggal laporan tidak boleh melebihi hari ini.', 'error');
+                  return;
+                }
+                setDate(raw);
+              }}
               className="bg-surface-dim border border-outline-variant rounded-lg px-2.5 py-1.5 text-on-surface font-mono text-xs font-medium focus:border-primary outline-none transition-colors shrink-0"
             />
             <button

@@ -1,8 +1,15 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { Loader2, PackagePlus } from 'lucide-react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { AlertTriangle, Loader2, PackagePlus } from 'lucide-react';
 import ModalDialog from '@/components/ui/ModalDialog';
+import CategoryCombobox from '@/components/ui/CategoryCombobox';
+import { getAllCachedProducts } from '@/lib/cache/product-cache';
+import {
+  mergeCategoryOptions,
+  normalizeCategoryDisplay,
+  sanitizeNumericFieldInput,
+} from '@/lib/pos/product-input-validation';
 
 interface QuickAddProductModalProps {
   barcode: string;
@@ -16,11 +23,6 @@ interface QuickAddProductModalProps {
   onClose: () => void;
 }
 
-const DEFAULT_CATEGORIES = [
-  'Makanan', 'Minuman', 'Snack', 'Bumbu Dapur', 'Rokok',
-  'Sabun & Deterjen', 'ATK', 'Obat', 'Es Krim', 'Lainnya',
-] as const;
-
 /**
  * Quick Add Product Modal — triggered when barcode scanner returns 404.
  * Uses native top-layer ModalDialog for consistent Escape, backdrop, and focus handling.
@@ -30,11 +32,21 @@ export default function QuickAddProductModal({ barcode, onSaved, onClose }: Quic
   const [priceStr, setPriceStr] = useState('');
   const [costStr, setCostStr]   = useState('');
   const [stockStr, setStockStr] = useState('');
-  const [category, setCategory] = useState('Lainnya');
+  const [category, setCategory] = useState('Umum');
+  const [fieldWarnings, setFieldWarnings] = useState<{
+    cost?: string;
+    stock?: string;
+    price?: string;
+  }>({});
   const [saving, setSaving]     = useState(false);
   const [error, setError]       = useState('');
   const nameRef = useRef<HTMLInputElement>(null);
   const priceRef = useRef<HTMLInputElement>(null);
+
+  const categoryOptions = useMemo(
+    () => mergeCategoryOptions(getAllCachedProducts(), [category]),
+    [category]
+  );
 
   useEffect(() => {
     let isMounted = true;
@@ -45,7 +57,7 @@ export default function QuickAddProductModal({ barcode, onSaved, onClose }: Quic
           const data = await res.json();
           if (isMounted && data.status === 'ada_di_kamus' && data.preset) {
             setName(data.preset.nama_barang || '');
-            if (data.preset.kategori) setCategory(data.preset.kategori);
+            if (data.preset.kategori) setCategory(normalizeCategoryDisplay(data.preset.kategori));
             setTimeout(() => priceRef.current?.focus(), 60);
             return;
           }
@@ -61,10 +73,25 @@ export default function QuickAddProductModal({ barcode, onSaved, onClose }: Quic
     return () => { isMounted = false; };
   }, [barcode]);
 
-  const price = parseInt(priceStr.replace(/\D/g, ''), 10) || 0;
-  const cost = Number(costStr);
-  const stock = Number(stockStr);
+  const price = parseInt(priceStr, 10) || 0;
+  const cost = costStr === '' ? NaN : parseInt(costStr, 10);
+  const stock = stockStr === '' ? NaN : parseInt(stockStr, 10);
+  const isPriceBelowCost = price > 0 && Number.isFinite(cost) && cost > 0 && price < cost;
   const canSubmit = name.trim().length > 0 && price > 0 && costStr !== '' && Number.isFinite(cost) && cost >= 0 && Number.isInteger(stock) && stock > 0 && !saving;
+
+  const handleNumericChange = (
+    field: 'cost' | 'stock' | 'price',
+    rawValue: string,
+    setter: React.Dispatch<React.SetStateAction<string>>,
+    kind: 'currency' | 'quantity'
+  ) => {
+    const result = sanitizeNumericFieldInput(rawValue, { kind });
+    setter(result.digits);
+    setFieldWarnings(prev => ({
+      ...prev,
+      [field]: result.warning ?? undefined,
+    }));
+  };
 
   const handleSubmit = useCallback(async (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,21 +101,23 @@ export default function QuickAddProductModal({ barcode, onSaved, onClose }: Quic
     setError('');
 
     try {
+      const normalizedCategory = category.trim() || 'Umum';
       const res = await fetch('/api/products/quick-add', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          barcode,
+          barcode: barcode.trim(),
           name: name.trim(),
           sell_price: price,
           cost_price: cost,
           stock_qty: stock,
-          category,
+          category: normalizedCategory,
         }),
       });
 
       if (res.status === 409) {
-        setError('Barcode ini sudah terdaftar di database.');
+        const data = await res.json().catch(() => ({}));
+        setError(data.error?.message || 'Barcode ini sudah terdaftar di database.');
         return;
       }
       if (!res.ok) {
@@ -187,16 +216,23 @@ export default function QuickAddProductModal({ barcode, onSaved, onClose }: Quic
             </label>
             <input
               id="input-quick-add-cost"
-              type="number"
+              type="text"
               inputMode="numeric"
-              min="0"
-              step="1"
               required
               disabled={saving}
-              value={costStr}
-              onChange={e => setCostStr(e.target.value)}
-              className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-sm font-mono text-on-surface focus:border-primary outline-none"
+              placeholder="Contoh: 2500"
+              value={costStr ? Number(costStr).toLocaleString('id-ID') : ''}
+              onChange={e => handleNumericChange('cost', e.target.value, setCostStr, 'currency')}
+              className={`w-full bg-surface-dim border rounded-lg px-3 py-2.5 text-sm font-mono text-on-surface focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/40 ${
+                fieldWarnings.cost ? 'border-warning' : 'border-outline-variant'
+              }`}
             />
+            {fieldWarnings.cost && (
+              <p role="status" className="text-[11px] text-warning flex items-start gap-1 leading-snug">
+                <AlertTriangle size={12} className="shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{fieldWarnings.cost}</span>
+              </p>
+            )}
           </div>
           <div className="flex flex-col gap-1.5">
             <label htmlFor="input-quick-add-stock" className="text-xs font-semibold text-on-surface-variant">
@@ -204,22 +240,29 @@ export default function QuickAddProductModal({ barcode, onSaved, onClose }: Quic
             </label>
             <input
               id="input-quick-add-stock"
-              type="number"
+              type="text"
               inputMode="numeric"
-              min="1"
-              step="1"
               required
               disabled={saving}
-              value={stockStr}
-              onChange={e => setStockStr(e.target.value)}
-              className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-sm font-mono text-on-surface focus:border-primary outline-none"
+              placeholder="Contoh: 12"
+              value={stockStr ? Number(stockStr).toLocaleString('id-ID') : ''}
+              onChange={e => handleNumericChange('stock', e.target.value, setStockStr, 'quantity')}
+              className={`w-full bg-surface-dim border rounded-lg px-3 py-2.5 text-sm font-mono text-on-surface focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/40 ${
+                fieldWarnings.stock ? 'border-warning' : 'border-outline-variant'
+              }`}
             />
+            {fieldWarnings.stock && (
+              <p role="status" className="text-[11px] text-warning flex items-start gap-1 leading-snug">
+                <AlertTriangle size={12} className="shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{fieldWarnings.stock}</span>
+              </p>
+            )}
           </div>
         </div>
 
         <div className="flex flex-col gap-1.5">
           <label htmlFor="input-quick-add-price" className="text-xs font-semibold text-on-surface-variant">
-            Harga Jual <span className="text-error">*</span>
+            Harga Jual per unit <span className="text-error">*</span>
           </label>
           <div className="relative">
             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-sm font-semibold">
@@ -230,31 +273,43 @@ export default function QuickAddProductModal({ barcode, onSaved, onClose }: Quic
               ref={priceRef}
               type="text"
               inputMode="numeric"
-              value={priceStr ? Number(priceStr.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
-              onChange={e => setPriceStr(e.target.value.replace(/[^0-9]/g, ''))}
-              placeholder="0"
-              className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 pl-10 text-on-surface font-mono text-sm font-bold focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/40"
+              value={priceStr ? Number(priceStr).toLocaleString('id-ID') : ''}
+              onChange={e => handleNumericChange('price', e.target.value, setPriceStr, 'currency')}
+              placeholder="Contoh: 3500"
+              className={`w-full bg-surface-dim border rounded-lg px-3 py-2.5 pl-10 text-on-surface font-mono text-sm font-bold focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/40 ${
+                fieldWarnings.price ? 'border-warning' : 'border-outline-variant'
+              }`}
               disabled={saving}
               required
             />
           </div>
+          {fieldWarnings.price && (
+            <p role="status" className="text-[11px] text-warning flex items-start gap-1 leading-snug">
+              <AlertTriangle size={12} className="shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{fieldWarnings.price}</span>
+            </p>
+          )}
+          {!fieldWarnings.price && isPriceBelowCost && (
+            <p role="status" className="text-[11px] text-warning flex items-start gap-1 leading-snug">
+              <AlertTriangle size={12} className="shrink-0 mt-0.5" aria-hidden="true" />
+              <span>Perhatian: harga jual lebih rendah dari modal per unit.</span>
+            </p>
+          )}
         </div>
 
         <div className="flex flex-col gap-1.5">
           <label htmlFor="select-quick-add-category" className="text-xs font-semibold text-on-surface-variant">
             Kategori
           </label>
-          <select
+          <CategoryCombobox
             id="select-quick-add-category"
             value={category}
-            onChange={e => setCategory(e.target.value)}
-            className="fahinex-select px-3 py-2.5 text-sm w-full"
+            onChange={setCategory}
+            options={categoryOptions}
+            placeholder="Pilih atau ketik kategori baru..."
             disabled={saving}
-          >
-            {DEFAULT_CATEGORIES.map(c => (
-              <option key={c} value={c}>{c}</option>
-            ))}
-          </select>
+            inputClassName="w-full bg-surface-dim border border-outline-variant rounded-lg pl-3 pr-9 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/50 focus:outline-none focus:border-primary transition-colors disabled:opacity-50"
+          />
         </div>
 
         {error && (

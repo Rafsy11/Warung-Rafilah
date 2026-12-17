@@ -15,11 +15,11 @@ Fahinex POS is a full-stack retail Point-of-Sale and UMKM inventory/accounting s
 | --- | --- | --- |
 | `ops` | `health`, `status` | `GET /api/health`, `GET /api/store-settings/public` |
 | `auth` | `login`, `logout`, `whoami`, `session` | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` |
-| `product` | `list`, `lookup`, `create`, `update`, `delete`, `bulk-delete`, `expiring`, `procurement`, `export-csv` | `/api/products`, `/api/products/lookup`, `/api/products/[id]`, `/api/products/bulk-delete`, `/api/products/expiring-soon`, `/api/products/procurement-list` |
+| `product` | `list`, `lookup`, `create` (`--expiry-date`, custom `--category`), `update`, `delete`, `bulk-delete`, `expiring`, `procurement`, `export-csv`, `export-xlsx` | `/api/products`, `/api/products/lookup`, `/api/products/[id]`, `/api/products/bulk-delete`, `/api/products/expiring-soon`, `/api/products/procurement-list`, `/api/exports/products` |
 | `stock` | `adjust`, `movements`, `convert`, `shrinkage` | `/api/products/adjust-stock`, `/api/products/stock-movements`, `/api/products/convert-stock`, `/api/products/shrinkage-summary` |
 | `sales` | `list`, `get`, `summary`, `performance`, `checkout`, `cancel`, `confirm-manual` | `/api/sales`, `/api/sales/[id]`, `/api/sales/daily-summary`, `/api/sales/product-performance`, `/api/sales/cancel`, `/api/sales/confirm-manual` |
 | `shift` | `active`, `open`, `close`, `cash-status`, `history` | `/api/cashier-sessions/active`, `/api/cashier-sessions/open`, `/api/cashier-sessions/close`, `/api/cashier-sessions/cash-status`, `/api/cashier-sessions` |
-| `report` | `net-profit`, `consignment`, `export-net-profit-csv` | `/api/reports/net-profit`, `/api/consignment/ledger` |
+| `report` | `net-profit`, `consignment`, `export-net-profit-csv`, `export-daily-xlsx`, `export-financial-xlsx` (WIB future-date guarded) | `/api/reports/net-profit`, `/api/consignment/ledger`, `/api/exports/daily-report`, `/api/exports/financial` |
 | `outlet` | `list`, `create`, `switch` | `/api/outlets`, `/api/auth/switch-outlet` |
 | `tenant` | `export` | `/api/tenant/export` |
 | `settings` | `get`, `public`, `update` (`--split-payment`, `--transfer-payment`, `--paper-width`) | `/api/store-settings`, `/api/store-settings/public` |

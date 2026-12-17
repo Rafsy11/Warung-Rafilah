@@ -1,15 +1,42 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, useId } from 'react';
 import dynamic from 'next/dynamic';
-import { Package, Trash2, Plus, Search, Loader2, Tag, Edit2, AlertCircle, Save, Camera, Upload, Download, FileSpreadsheet } from 'lucide-react';
+import { Package, Trash2, Plus, Search, Loader2, Tag, Edit2, AlertCircle, AlertTriangle, Save, Camera, Upload, Download, FileSpreadsheet, ChevronDown } from 'lucide-react';
+import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import ModalDialog from '@/components/ui/ModalDialog';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import CategoryCombobox from '@/components/ui/CategoryCombobox';
+import ExpiryAlertModal, { type ExpiringProductItem } from '@/components/pos/ExpiryAlertModal';
 import { SkeletonTableRows } from '@/components/ui/Skeleton';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import { slugifyStoreName } from '@/lib/store-settings-types';
+import { jakartaDate } from '@/lib/date';
 import { extractApiError } from '@/lib/api/client';
 import { downloadServerFile } from '@/lib/download-file';
+import {
+  detectDoubledBarcodeScan,
+  findDuplicateBarcodeProduct,
+  mergeCategoryOptions,
+  normalizeBarcodeInput,
+  normalizeCategoryDisplay,
+  sanitizeNumericFieldInput,
+} from '@/lib/pos/product-input-validation';
+
+const ADMIN_SEARCH_DROPDOWN_LIMIT = 10;
+const ADMIN_SEARCH_MIN_CHARS = 2;
+const ADMIN_SEARCH_DEBOUNCE_MS = 300;
+const EXPIRING_WINDOW_DAYS = 7;
+const MS_PER_DAY = 86_400_000;
+
+function diffCalendarDays(targetIso: string, baseIso: string): number {
+  const [ty, tm, td] = targetIso.slice(0, 10).split('-').map(Number);
+  const [by, bm, bd] = baseIso.slice(0, 10).split('-').map(Number);
+  if (!ty || !tm || !td || !by || !bm || !bd) return Number.POSITIVE_INFINITY;
+  const targetUtc = Date.UTC(ty, tm - 1, td);
+  const baseUtc = Date.UTC(by, bm - 1, bd);
+  return Math.round((targetUtc - baseUtc) / MS_PER_DAY);
+}
 
 const CameraScannerModal = dynamic(() => import('../CameraScannerModal'), { ssr: false });
 import {
@@ -41,11 +68,20 @@ export default function ProductManagementTab({
 }: ProductManagementTabProps) {
   const { settings: storeSettings } = useStoreSettings();
   const csvFileInputRef = useRef<HTMLInputElement>(null);
+  const searchContainerRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const hasMountedSearchRef = useRef(false);
+  const searchListboxId = useId();
   const [nowDate] = useState(() => new Date());
-  const [sevenDaysLater] = useState(() => new Date(Date.now() + 7 * 24 * 60 * 60 * 1000));
+  const [sevenDaysLater] = useState(() => new Date(Date.now() + EXPIRING_WINDOW_DAYS * MS_PER_DAY));
+  const todayIso = jakartaDate(nowDate);
 
   const [saving, setSaving] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchDropdownOpen, setSearchDropdownOpen] = useState(false);
+  const [searchActiveIdx, setSearchActiveIdx] = useState(-1);
+  const [allKnownProducts, setAllKnownProducts] = useState<Product[]>(products);
+  const [expiryModalOpen, setExpiryModalOpen] = useState(false);
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
   const [cameraScanTarget, setCameraScanTarget] = useState<'search' | 'form' | null>(null);
   const [csvModalOpen, setCsvModalOpen] = useState(false);
@@ -64,18 +100,84 @@ export default function ProductManagementTab({
   } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
 
+  // Keep a full catalog snapshot whenever unfiltered products refresh
+  useDeferredEffect(() => {
+    if (searchQuery.trim() === '') {
+      setAllKnownProducts(products);
+    }
+  }, [products, searchQuery]);
+
+  // Debounced live table filtering when user types in search input
+  useEffect(() => {
+    if (!hasMountedSearchRef.current) {
+      hasMountedSearchRef.current = true;
+      return;
+    }
+    const timer = setTimeout(() => {
+      void fetchProducts(searchQuery.trim());
+    }, ADMIN_SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [searchQuery, fetchProducts]);
+
+  // Close search dropdown on outside pointer click
+  useEffect(() => {
+    if (!searchDropdownOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (searchContainerRef.current && !searchContainerRef.current.contains(event.target as Node)) {
+        setSearchDropdownOpen(false);
+        setSearchActiveIdx(-1);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [searchDropdownOpen]);
+
+  const catalogPool = allKnownProducts.length > 0 ? allKnownProducts : products;
+
+  const expiringAlertItems = useMemo<ExpiringProductItem[]>(() => {
+    const items: ExpiringProductItem[] = [];
+    for (const p of catalogPool) {
+      if (!p.nearest_expiry_date) continue;
+      const daysUntil = diffCalendarDays(p.nearest_expiry_date, todayIso);
+      if (daysUntil <= EXPIRING_WINDOW_DAYS) {
+        items.push({
+          id: p.id,
+          barcode: p.barcode,
+          name: p.name,
+          category: p.category,
+          unit: p.unit,
+          stock_qty: p.stock_qty,
+          nearest_expiry_date: p.nearest_expiry_date,
+          days_until_expiry: daysUntil,
+        });
+      }
+    }
+    items.sort((a, b) => Number(a.days_until_expiry) - Number(b.days_until_expiry));
+    return items;
+  }, [catalogPool, todayIso]);
+
+  const searchDropdownOptions = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return catalogPool.slice(0, ADMIN_SEARCH_DROPDOWN_LIMIT);
+    const matches: Product[] = [];
+    for (const prod of catalogPool) {
+      const nameHit = prod.name.toLowerCase().includes(q);
+      const barcodeHit = prod.barcode.toLowerCase().includes(q);
+      const catHit = normalizeCategoryDisplay(prod.category).toLowerCase().includes(q);
+      if (nameHit || barcodeHit || catHit) {
+        matches.push(prod);
+        if (matches.length >= ADMIN_SEARCH_DROPDOWN_LIMIT) break;
+      }
+    }
+    return matches;
+  }, [catalogPool, searchQuery]);
 
   // Computed stats from existing products data — no extra fetch needed
   const stats = useMemo(() => {
     const total = totalProductsCount !== undefined && totalProductsCount > 0 ? totalProductsCount : products.length;
     const lowStock = products.filter(p => Number(p.stock_qty) <= Number(p.reorder_threshold)).length;
-    const expiringSoon = products.filter(p => {
-      if (!p.nearest_expiry_date) return false;
-      const exp = new Date(p.nearest_expiry_date);
-      return exp <= sevenDaysLater && exp >= nowDate;
-    }).length;
-    return { total, lowStock, expiringSoon };
-  }, [products, totalProductsCount, nowDate, sevenDaysLater]);
+    return { total, lowStock, expiringSoon: expiringAlertItems.length };
+  }, [products, totalProductsCount, expiringAlertItems.length]);
 
 
   const [showForm, setShowForm] = useState(false);
@@ -84,13 +186,20 @@ export default function ProductManagementTab({
   // Field states (Product)
   const [barcode, setBarcode] = useState('');
   const [name, setName] = useState('');
-  const [category, setCategory] = useState('general');
+  const [category, setCategory] = useState('Umum');
   const [unit, setUnit] = useState('pcs');
   const [costPrice, setCostPrice] = useState('');
   const [sellPrice, setSellPrice] = useState('');
   const [stockQty, setStockQty] = useState('');
   const [reorderThreshold, setReorderThreshold] = useState('5');
   const [formError, setFormError] = useState('');
+  const [fieldWarnings, setFieldWarnings] = useState<{
+    cost?: string;
+    sell?: string;
+    stock?: string;
+    reorder?: string;
+    consignmentCost?: string;
+  }>({});
 
   // Consignment form states
   const [isConsignment, setIsConsignment] = useState(false);
@@ -100,11 +209,46 @@ export default function ProductManagementTab({
   // Expiry date state
   const [nearestExpiryDate, setNearestExpiryDate] = useState('');
 
+  const categoryOptions = useMemo(
+    () => mergeCategoryOptions(catalogPool, [category]),
+    [catalogPool, category]
+  );
+
+  const duplicateBarcodeProduct = useMemo(
+    () => findDuplicateBarcodeProduct(barcode, catalogPool, editingProduct?.id),
+    [barcode, catalogPool, editingProduct?.id]
+  );
+
+  const doubledBarcodeCandidate = useMemo(
+    () => (editingProduct ? null : detectDoubledBarcodeScan(barcode)),
+    [barcode, editingProduct]
+  );
+
+  const isSellBelowCost = useMemo(() => {
+    const costNum = costPrice ? Number(costPrice) : 0;
+    const sellNum = sellPrice ? Number(sellPrice) : 0;
+    return costNum > 0 && sellNum > 0 && sellNum < costNum;
+  }, [costPrice, sellPrice]);
+
+  const handleNumericFieldChange = (
+    field: 'cost' | 'sell' | 'stock' | 'reorder' | 'consignmentCost',
+    rawValue: string,
+    setter: React.Dispatch<React.SetStateAction<string>>,
+    kind: 'currency' | 'quantity'
+  ) => {
+    const result = sanitizeNumericFieldInput(rawValue, { kind });
+    setter(result.digits);
+    setFieldWarnings(prev => ({
+      ...prev,
+      [field]: result.warning ?? undefined,
+    }));
+  };
+
   const handleOpenAddForm = useCallback(() => {
     setEditingProduct(null);
     setBarcode('');
     setName('');
-    setCategory('general');
+    setCategory('Umum');
     setUnit('pcs');
     setCostPrice('');
     setSellPrice('');
@@ -115,6 +259,7 @@ export default function ProductManagementTab({
     setConsignmentCostShare('');
     setNearestExpiryDate('');
     setFormError('');
+    setFieldWarnings({});
     setShowForm(true);
   }, []);
 
@@ -122,7 +267,7 @@ export default function ProductManagementTab({
     setEditingProduct(prod);
     setBarcode(prod.barcode);
     setName(prod.name);
-    setCategory(prod.category);
+    setCategory(normalizeCategoryDisplay(prod.category));
     setUnit(prod.unit);
     setCostPrice(prod.cost_price ? Math.round(Number(prod.cost_price)).toString() : '');
     setSellPrice(prod.sell_price ? Math.round(Number(prod.sell_price)).toString() : '');
@@ -130,28 +275,31 @@ export default function ProductManagementTab({
     setReorderThreshold(prod.reorder_threshold ? Math.round(Number(prod.reorder_threshold)).toString() : '5');
     setIsConsignment(!!prod.is_consignment);
     setConsignmentSupplierName(prod.consignment_supplier_name || '');
-    setConsignmentCostShare(prod.consignment_cost_share ? prod.consignment_cost_share.toString() : '');
+    setConsignmentCostShare(prod.consignment_cost_share ? Math.round(Number(prod.consignment_cost_share)).toString() : '');
     setNearestExpiryDate(prod.nearest_expiry_date ? prod.nearest_expiry_date.substring(0, 10) : '');
     setFormError('');
+    setFieldWarnings({});
     setShowForm(true);
   }, []);
 
   // Listen to scanner events
   useEffect(() => {
     if (!scannedBarcode) return;
-    const existing = products.find(p => p.barcode === scannedBarcode.code);
+    const rawCode = normalizeBarcodeInput(scannedBarcode.code);
+    const dedupedCode = detectDoubledBarcodeScan(rawCode) ?? rawCode;
+    const existing = findDuplicateBarcodeProduct(dedupedCode, catalogPool);
     const timer = setTimeout(() => {
       if (existing) {
         handleOpenEditForm(existing);
         onToast(`Produk terdaftar dipindai: ${existing.name}`, 'success');
       } else {
         handleOpenAddForm();
-        setBarcode(scannedBarcode.code);
-        onToast(`Barcode baru terdeteksi: ${scannedBarcode.code}`, 'success');
+        setBarcode(dedupedCode);
+        onToast(`Barcode baru terdeteksi: ${dedupedCode}`, 'success');
       }
     }, 150);
     return () => clearTimeout(timer);
-  }, [scannedBarcode, products, handleOpenEditForm, handleOpenAddForm, onToast]);
+  }, [scannedBarcode, catalogPool, handleOpenEditForm, handleOpenAddForm, onToast]);
 
   const handleExportProductsExcel = async () => {
     if (exportingExcel) return;
@@ -275,7 +423,51 @@ export default function ProductManagementTab({
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    fetchProducts(searchQuery);
+    setSearchDropdownOpen(false);
+    setSearchActiveIdx(-1);
+    void fetchProducts(searchQuery.trim());
+  };
+
+  const handleSelectSearchOption = (prod: Product) => {
+    setSearchQuery(prod.name);
+    setSearchDropdownOpen(false);
+    setSearchActiveIdx(-1);
+    void fetchProducts(prod.name);
+  };
+
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing) return;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!searchDropdownOpen) {
+        setSearchDropdownOpen(true);
+        setSearchActiveIdx(searchDropdownOptions.length > 0 ? 0 : -1);
+      } else if (searchDropdownOptions.length > 0) {
+        setSearchActiveIdx(prev => (prev + 1) % searchDropdownOptions.length);
+      }
+      return;
+    }
+
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (searchDropdownOpen && searchDropdownOptions.length > 0) {
+        setSearchActiveIdx(prev => (prev <= 0 ? searchDropdownOptions.length - 1 : prev - 1));
+      }
+      return;
+    }
+
+    if (e.key === 'Enter' && searchDropdownOpen && searchActiveIdx >= 0 && searchDropdownOptions[searchActiveIdx]) {
+      e.preventDefault();
+      handleSelectSearchOption(searchDropdownOptions[searchActiveIdx]);
+      return;
+    }
+
+    if (e.key === 'Escape' && searchDropdownOpen) {
+      e.preventDefault();
+      setSearchDropdownOpen(false);
+      setSearchActiveIdx(-1);
+    }
   };
 
   const handleToggleSelectAllProducts = () => {
@@ -375,8 +567,18 @@ export default function ProductManagementTab({
 
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!barcode || !name || !sellPrice || !stockQty) {
-      setFormError('Harap lengkapi semua kolom wajib (*).');
+    const cleanedBarcode = normalizeBarcodeInput(barcode);
+    const cleanedName = name.trim();
+    const cleanedCategory = category.trim() || 'Umum';
+    const cleanedUnit = unit.trim() || 'pcs';
+
+    if (!cleanedBarcode || !cleanedName || !sellPrice || !stockQty) {
+      setFormError('Harap lengkapi semua kolom wajib (*) dengan angka yang valid.');
+      return;
+    }
+
+    if (duplicateBarcodeProduct) {
+      setFormError(`Barcode "${cleanedBarcode}" sudah digunakan oleh produk "${duplicateBarcodeProduct.name}".`);
       return;
     }
 
@@ -402,7 +604,7 @@ export default function ProductManagementTab({
       return;
     }
 
-    if (isConsignment && (!consignmentSupplierName || !consignmentCostShare)) {
+    if (isConsignment && (!consignmentSupplierName.trim() || !consignmentCostShare)) {
       setFormError('Untuk produk konsinyasi, harap lengkapi nama penitip dan setoran.');
       return;
     }
@@ -420,16 +622,16 @@ export default function ProductManagementTab({
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          barcode,
-          name,
-          category,
-          unit,
+          barcode: cleanedBarcode,
+          name: cleanedName,
+          category: cleanedCategory,
+          unit: cleanedUnit,
           cost_price: costPriceNum,
           sell_price: sellPriceNum,
           stock_qty: stockQtyNum,
           reorder_threshold: reorderThresholdNum,
           is_consignment: isConsignment,
-          consignment_supplier_name: isConsignment ? consignmentSupplierName : null,
+          consignment_supplier_name: isConsignment ? consignmentSupplierName.trim() : null,
           consignment_cost_share: isConsignment ? supplierCostShareNum : null,
           nearest_expiry_date: nearestExpiryDate ? nearestExpiryDate.substring(0, 10) : null,
         }),
@@ -539,45 +741,178 @@ export default function ProductManagementTab({
             </p>
           </div>
 
-          <div id="stat-hampir-exp" className="px-2.5 sm:px-4 py-2.5 sm:py-3 flex flex-col gap-0.5 sm:gap-1 min-w-0">
-            <p className="text-[0.6875rem] sm:text-xs font-medium text-on-surface-variant truncate">Hampir exp.</p>
+          <button
+            id="stat-hampir-exp"
+            type="button"
+            onClick={() => {
+              if (expiringAlertItems.length > 0) setExpiryModalOpen(true);
+            }}
+            disabled={expiringAlertItems.length === 0}
+            className={`px-2.5 sm:px-4 py-2.5 sm:py-3 flex flex-col gap-0.5 sm:gap-1 min-w-0 text-left transition-colors ${
+              expiringAlertItems.length > 0
+                ? 'hover:bg-surface-container-high/70 cursor-pointer'
+                : 'cursor-default'
+            }`}
+            title={expiringAlertItems.length > 0 ? 'Klik untuk melihat daftar barang hampir/sudah kedaluwarsa' : 'Tidak ada barang mendekati kedaluwarsa'}
+          >
+            <p className="text-[0.6875rem] sm:text-xs font-medium text-on-surface-variant truncate flex items-center gap-1.5">
+              <span>Hampir exp.</span>
+              {expiringAlertItems.length > 0 && (
+                <span className="text-[10px] font-semibold text-error underline underline-offset-2 hidden sm:inline">
+                  Lihat
+                </span>
+              )}
+            </p>
             <p className={`font-bold font-mono text-lg sm:text-xl leading-tight tabular-nums ${stats.expiringSoon > 0 ? 'text-error' : 'text-on-surface'}`}>
               {loading ? '—' : stats.expiringSoon}
             </p>
-          </div>
+          </button>
         </div>
 
-        {/* Search Bar */}
+        {/* Search Bar with Combobox Dropdown */}
+        <search className="mb-3 sm:mb-4 shrink-0 max-w-2xl">
+          <form onSubmit={handleSearchSubmit} className="flex gap-2">
+            <div ref={searchContainerRef} className="relative flex-1 min-w-0">
+              <input
+                ref={searchInputRef}
+                id="admin-product-search-input"
+                type="text"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded={searchDropdownOpen}
+                aria-controls={searchListboxId}
+                aria-activedescendant={
+                  searchDropdownOpen && searchActiveIdx >= 0 && searchDropdownOptions[searchActiveIdx]
+                    ? `${searchListboxId}-opt-${searchActiveIdx}`
+                    : undefined
+                }
+                autoComplete="off"
+                enterKeyHint="search"
+                placeholder="Cari nama, kategori, atau barcode (min. 2 huruf / klik ▾)..."
+                value={searchQuery}
+                onChange={e => {
+                  const val = e.target.value;
+                  setSearchQuery(val);
+                  if (val.trim().length >= ADMIN_SEARCH_MIN_CHARS) {
+                    setSearchDropdownOpen(true);
+                    setSearchActiveIdx(0);
+                  } else {
+                    setSearchDropdownOpen(false);
+                    setSearchActiveIdx(-1);
+                  }
+                }}
+                onKeyDown={handleSearchKeyDown}
+                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-9 pr-16 text-on-surface text-sm focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/70"
+              />
+              <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none" aria-hidden="true" />
+              <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => setCameraScanTarget('search')}
+                  className="pos-camera-trigger min-w-[var(--target-size)] min-h-[var(--target-size)] items-center justify-center text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer rounded-md"
+                  title="Scan Barcode via Kamera HP untuk Cari Produk"
+                  aria-label="Scan Barcode Kamera Admin"
+                >
+                  <Camera size={17} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onMouseDown={e => e.preventDefault()}
+                  onClick={() => {
+                    setSearchDropdownOpen(prev => {
+                      const next = !prev;
+                      if (next) {
+                        setSearchActiveIdx(-1);
+                        searchInputRef.current?.focus();
+                      }
+                      return next;
+                    });
+                  }}
+                  aria-label={searchDropdownOpen ? 'Tutup daftar opsi produk' : 'Tampilkan daftar opsi produk'}
+                  title="Pilih dari daftar produk"
+                  className="p-1.5 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer"
+                >
+                  <ChevronDown
+                    size={16}
+                    aria-hidden="true"
+                    className={`transition-transform duration-150 ${searchDropdownOpen ? 'rotate-180' : ''}`}
+                  />
+                </button>
+              </div>
 
-        <form onSubmit={handleSearchSubmit} className="flex gap-2 mb-3 sm:mb-4 shrink-0 max-w-2xl">
-          <div className="relative flex-1 min-w-0">
-            <input
-              id="admin-product-search-input"
-              type="text"
-              enterKeyHint="search"
-              placeholder="Cari nama atau barcode..."
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-9 pr-12 text-on-surface text-sm focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/70"
-            />
-            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant" aria-hidden="true" />
+              {searchDropdownOpen && (
+                <ul
+                  id={searchListboxId}
+                  role="listbox"
+                  aria-label="Daftar pilihan produk"
+                  className="absolute left-0 right-0 top-full mt-1.5 z-40 max-h-72 overflow-y-auto overscroll-contain rounded-xl border border-outline-variant bg-surface-container-lowest shadow-xl py-1"
+                >
+                  {searchDropdownOptions.length === 0 ? (
+                    <li className="px-3.5 py-3 text-xs text-on-surface-variant text-center">
+                      Produk tidak ditemukan untuk &ldquo;{searchQuery.trim()}&rdquo;.
+                    </li>
+                  ) : (
+                    searchDropdownOptions.map((prod, idx) => {
+                      const isActive = idx === searchActiveIdx;
+                      return (
+                        <li
+                          key={prod.id}
+                          id={`${searchListboxId}-opt-${idx}`}
+                          role="option"
+                          aria-selected={isActive}
+                          onMouseDown={e => {
+                            e.preventDefault();
+                            handleSelectSearchOption(prod);
+                          }}
+                          onMouseEnter={() => setSearchActiveIdx(idx)}
+                          className={`px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                            isActive ? 'bg-primary/10 text-on-surface' : 'hover:bg-surface-container-low text-on-surface'
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-semibold text-on-surface truncate">{prod.name}</div>
+                            <div className="text-[11px] text-on-surface-variant flex flex-wrap items-center gap-x-2 mt-0.5">
+                              <span className="font-mono">{prod.barcode}</span>
+                              <span aria-hidden="true">·</span>
+                              <span>{normalizeCategoryDisplay(prod.category)}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="tabular-nums">Stok: {Number(prod.stock_qty)} {prod.unit}</span>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="font-mono text-xs font-semibold text-on-surface tabular-nums">
+                              Rp {Number(prod.sell_price).toLocaleString('id-ID')}
+                            </span>
+                            <button
+                              type="button"
+                              onMouseDown={e => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setSearchDropdownOpen(false);
+                                setSearchActiveIdx(-1);
+                                handleOpenEditForm(prod);
+                              }}
+                              className="px-2 py-1 rounded-md text-[11px] font-semibold bg-surface-container-high hover:bg-primary hover:text-on-primary text-on-surface transition-colors cursor-pointer"
+                            >
+                              Edit
+                            </button>
+                          </div>
+                        </li>
+                      );
+                    })
+                  )}
+                </ul>
+              )}
+            </div>
             <button
-              type="button"
-              onClick={() => setCameraScanTarget('search')}
-              className="pos-camera-trigger absolute right-0.5 top-1/2 -translate-y-1/2 min-w-[var(--target-size)] min-h-[var(--target-size)] items-center justify-center text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer rounded-md"
-              title="Scan Barcode via Kamera HP untuk Cari Produk"
-              aria-label="Scan Barcode Kamera Admin"
+              type="submit"
+              className="bg-surface-container-high border border-outline-variant text-on-surface text-xs font-semibold rounded-lg px-4 hover:bg-surface-container-highest transition-colors cursor-pointer shrink-0"
             >
-              <Camera size={17} aria-hidden="true" />
+              Cari
             </button>
-          </div>
-          <button
-            type="submit"
-            className="bg-surface-container-high border border-outline-variant text-on-surface text-xs font-semibold rounded-lg px-4 hover:bg-surface-container-highest transition-colors cursor-pointer shrink-0"
-          >
-            Cari
-          </button>
-        </form>
+          </form>
+        </search>
 
 
         {/* Product Table */}
@@ -599,7 +934,7 @@ export default function ProductManagementTab({
                       <div className="flex flex-col min-w-0">
                         <span className="font-semibold text-sm text-on-surface leading-tight">{prod.name}</span>
                         <span className="font-mono text-[0.6875rem] text-on-surface-variant mt-0.5">
-                          {prod.barcode} · <span className="font-medium capitalize">{prod.category || 'Umum'}</span>
+                          {prod.barcode} · <span className="font-medium">{normalizeCategoryDisplay(prod.category)}</span>
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
@@ -708,7 +1043,7 @@ export default function ProductManagementTab({
                         )}
                       </div>
                     </td>
-                    <td className="p-3 capitalize text-xs text-on-surface-variant">{prod.category}</td>
+                    <td className="p-3 text-xs text-on-surface-variant">{normalizeCategoryDisplay(prod.category)}</td>
                     <td className="p-3 text-right font-mono text-xs text-on-surface-variant tabular-nums">
                       Rp {Number(prod.cost_price || 0).toLocaleString('id-ID')}
                     </td>
@@ -894,9 +1229,18 @@ export default function ProductManagementTab({
                   type="text"
                   autoFocus={!editingProduct}
                   value={barcode}
-                  onChange={e => setBarcode(e.target.value)}
+                  onChange={e => {
+                    const cleaned = e.target.value.replace(/[\x00-\x1F\x7F]/g, '');
+                    setBarcode(cleaned);
+                  }}
                   placeholder="Contoh: 89912345"
-                  className="w-full bg-surface-dim border border-outline-variant rounded-lg pl-3 pr-11 py-2.5 text-on-surface text-sm focus:border-signal-teal outline-none transition-colors font-mono"
+                  className={`w-full bg-surface-dim border rounded-lg pl-3 pr-11 py-2.5 text-on-surface text-sm focus:border-signal-teal outline-none transition-colors font-mono ${
+                    duplicateBarcodeProduct
+                      ? 'border-error'
+                      : doubledBarcodeCandidate
+                        ? 'border-warning'
+                        : 'border-outline-variant'
+                  }`}
                   required
                   disabled={saving || editingProduct !== null}
                 />
@@ -912,6 +1256,36 @@ export default function ProductManagementTab({
                   </button>
                 )}
               </div>
+              {doubledBarcodeCandidate && (
+                <div role="status" className="mt-1 rounded-lg border border-warning/30 bg-warning-container/60 text-on-warning-container px-2.5 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5">
+                    <AlertTriangle size={13} className="shrink-0" aria-hidden="true" />
+                    <span>Digit barcode terdeteksi ganda.</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setBarcode(doubledBarcodeCandidate)}
+                    className="font-semibold underline underline-offset-2 hover:opacity-80 cursor-pointer"
+                  >
+                    Rapikan ({doubledBarcodeCandidate})
+                  </button>
+                </div>
+              )}
+              {duplicateBarcodeProduct && (
+                <div role="alert" className="mt-1 rounded-lg border border-error/30 bg-error-container text-on-error-container px-2.5 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <AlertCircle size={13} className="shrink-0" aria-hidden="true" />
+                    <span className="truncate">Sudah dipakai oleh <strong>{duplicateBarcodeProduct.name}</strong></span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEditForm(duplicateBarcodeProduct)}
+                    className="font-semibold underline underline-offset-2 hover:opacity-80 cursor-pointer shrink-0"
+                  >
+                    Edit Produk Ini
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="flex flex-col gap-1.5">
@@ -938,19 +1312,15 @@ export default function ProductManagementTab({
               <label htmlFor="product-modal-category" className="text-xs font-semibold text-on-surface-variant">
                 Kategori
               </label>
-              <select
+              <CategoryCombobox
                 id="product-modal-category"
                 value={category}
-                onChange={e => setCategory(e.target.value)}
-                className="fahinex-select w-full px-3 py-2.5 text-sm"
+                onChange={setCategory}
+                options={categoryOptions}
+                placeholder="Pilih atau ketik kategori baru..."
                 disabled={saving}
-              >
-                <option value="general">Umum</option>
-                <option value="Makanan">Makanan</option>
-                <option value="Minuman">Minuman</option>
-                <option value="Sembako">Sembako</option>
-                <option value="Rokok">Rokok</option>
-              </select>
+                inputClassName="w-full bg-surface-dim border border-outline-variant rounded-lg pl-3 pr-9 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/60 focus:border-signal-teal outline-none transition-colors disabled:opacity-50"
+              />
             </div>
             <div className="flex flex-col gap-1.5">
               <label htmlFor="product-modal-unit" className="text-xs font-semibold text-on-surface-variant">
@@ -978,12 +1348,20 @@ export default function ProductManagementTab({
                 id="product-modal-cost"
                 type="text"
                 inputMode="numeric"
-                value={costPrice ? Number(costPrice.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
-                onChange={e => setCostPrice(e.target.value.replace(/[^0-9]/g, ''))}
+                value={costPrice ? Number(costPrice).toLocaleString('id-ID') : ''}
+                onChange={e => handleNumericFieldChange('cost', e.target.value, setCostPrice, 'currency')}
                 placeholder="0"
-                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-signal-teal outline-none transition-colors"
+                className={`w-full bg-surface-dim border rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-signal-teal outline-none transition-colors ${
+                  fieldWarnings.cost ? 'border-warning' : 'border-outline-variant'
+                }`}
                 disabled={saving}
               />
+              {fieldWarnings.cost && (
+                <p role="status" className="text-[11px] text-warning flex items-start gap-1 leading-snug">
+                  <AlertTriangle size={12} className="shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{fieldWarnings.cost}</span>
+                </p>
+              )}
             </div>
             <div className="flex flex-col gap-1.5">
               <label htmlFor="product-modal-sell" className="text-xs font-semibold text-on-surface-variant">
@@ -993,13 +1371,27 @@ export default function ProductManagementTab({
                 id="product-modal-sell"
                 type="text"
                 inputMode="numeric"
-                value={sellPrice ? Number(sellPrice.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
-                onChange={e => setSellPrice(e.target.value.replace(/[^0-9]/g, ''))}
+                value={sellPrice ? Number(sellPrice).toLocaleString('id-ID') : ''}
+                onChange={e => handleNumericFieldChange('sell', e.target.value, setSellPrice, 'currency')}
                 placeholder="0"
-                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-signal-teal outline-none transition-colors"
+                className={`w-full bg-surface-dim border rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-signal-teal outline-none transition-colors ${
+                  fieldWarnings.sell ? 'border-warning' : 'border-outline-variant'
+                }`}
                 required
                 disabled={saving}
               />
+              {fieldWarnings.sell && (
+                <p role="status" className="text-[11px] text-warning flex items-start gap-1 leading-snug">
+                  <AlertTriangle size={12} className="shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{fieldWarnings.sell}</span>
+                </p>
+              )}
+              {!fieldWarnings.sell && isSellBelowCost && (
+                <p role="status" className="text-[11px] text-warning flex items-start gap-1 leading-snug">
+                  <AlertTriangle size={12} className="shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>Perhatian: harga jual lebih rendah dari harga modal.</span>
+                </p>
+              )}
             </div>
           </div>
 
@@ -1013,13 +1405,21 @@ export default function ProductManagementTab({
                 id="product-modal-stock"
                 type="text"
                 inputMode="numeric"
-                value={stockQty ? Number(stockQty.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
-                onChange={e => setStockQty(e.target.value.replace(/[^0-9]/g, ''))}
+                value={stockQty ? Number(stockQty).toLocaleString('id-ID') : ''}
+                onChange={e => handleNumericFieldChange('stock', e.target.value, setStockQty, 'quantity')}
                 placeholder="0"
-                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-signal-teal outline-none transition-colors"
+                className={`w-full bg-surface-dim border rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-signal-teal outline-none transition-colors ${
+                  fieldWarnings.stock ? 'border-warning' : 'border-outline-variant'
+                }`}
                 required
                 disabled={saving}
               />
+              {fieldWarnings.stock && (
+                <p role="status" className="text-[11px] text-warning flex items-start gap-1 leading-snug">
+                  <AlertTriangle size={12} className="shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{fieldWarnings.stock}</span>
+                </p>
+              )}
             </div>
             <div className="flex flex-col gap-1.5">
               <label htmlFor="product-modal-reorder" className="text-xs font-semibold text-on-surface-variant">
@@ -1029,12 +1429,20 @@ export default function ProductManagementTab({
                 id="product-modal-reorder"
                 type="text"
                 inputMode="numeric"
-                value={reorderThreshold ? Number(reorderThreshold.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
-                onChange={e => setReorderThreshold(e.target.value.replace(/[^0-9]/g, ''))}
+                value={reorderThreshold ? Number(reorderThreshold).toLocaleString('id-ID') : ''}
+                onChange={e => handleNumericFieldChange('reorder', e.target.value, setReorderThreshold, 'quantity')}
                 placeholder="5"
-                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-signal-teal outline-none transition-colors"
+                className={`w-full bg-surface-dim border rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-signal-teal outline-none transition-colors ${
+                  fieldWarnings.reorder ? 'border-warning' : 'border-outline-variant'
+                }`}
                 disabled={saving}
               />
+              {fieldWarnings.reorder && (
+                <p role="status" className="text-[11px] text-warning flex items-start gap-1 leading-snug">
+                  <AlertTriangle size={12} className="shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{fieldWarnings.reorder}</span>
+                </p>
+              )}
             </div>
           </div>
 
@@ -1090,16 +1498,23 @@ export default function ProductManagementTab({
                   </label>
                   <input
                     id="product-modal-cost-share"
-                    type="number"
+                    type="text"
                     inputMode="numeric"
-                    value={consignmentCostShare}
-                    onChange={e => setConsignmentCostShare(e.target.value)}
+                    value={consignmentCostShare ? Number(consignmentCostShare).toLocaleString('id-ID') : ''}
+                    onChange={e => handleNumericFieldChange('consignmentCost', e.target.value, setConsignmentCostShare, 'currency')}
                     placeholder="0"
-                    min="0"
                     required={isConsignment}
-                    className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-signal-teal outline-none transition-colors [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+                    className={`w-full bg-surface-dim border rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-signal-teal outline-none transition-colors ${
+                      fieldWarnings.consignmentCost ? 'border-warning' : 'border-outline-variant'
+                    }`}
                     disabled={saving}
                   />
+                  {fieldWarnings.consignmentCost && (
+                    <p role="status" className="text-[11px] text-warning flex items-start gap-1 leading-snug">
+                      <AlertTriangle size={12} className="shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>{fieldWarnings.consignmentCost}</span>
+                    </p>
+                  )}
                 </div>
               </div>
             )}
@@ -1273,15 +1688,25 @@ export default function ProductManagementTab({
         onCancel={() => setConfirmState(null)}
       />
 
+    {/* Expiring Inventory Modal (triggered by clicking Hampir exp. stat card) */}
+    <ExpiryAlertModal
+      open={expiryModalOpen}
+      items={expiringAlertItems}
+      isOwner
+      onClose={() => setExpiryModalOpen(false)}
+    />
+
     {/* Camera Barcode Scanner Modal for Admin */}
     {cameraScanTarget && (
       <CameraScannerModal
         onScanSuccess={(code) => {
+          const normalized = normalizeBarcodeInput(code);
+          const deduped = detectDoubledBarcodeScan(normalized) ?? normalized;
           if (cameraScanTarget === 'search') {
-            setSearchQuery(code);
-            fetchProducts(code);
+            setSearchQuery(deduped);
+            void fetchProducts(deduped);
           } else if (cameraScanTarget === 'form') {
-            setBarcode(code);
+            setBarcode(deduped);
           }
           setCameraScanTarget(null);
         }}

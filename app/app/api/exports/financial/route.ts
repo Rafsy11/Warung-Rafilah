@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { requireAuth, requireRole } from '@/lib/rbac';
 import { withTenantRead } from '@/lib/transaction';
-import { apiError, parseIsoDateParam, wibDateRangeBounds } from '@/lib/api/response';
+import { apiError, parseIsoDateParam, rejectFutureIsoDate, wibDateRangeBounds } from '@/lib/api/response';
 import { jakartaDate } from '@/lib/date';
 import { slugifyStoreName } from '@/lib/store-settings-types';
 import {
@@ -36,6 +36,10 @@ export async function GET(req: NextRequest) {
   if (endDate < startDate) {
     return apiError('bad_request', 'endDate tidak boleh lebih awal dari startDate.', 400);
   }
+  const futureStartErr = rejectFutureIsoDate(startDate, 'mulai');
+  if (futureStartErr) return futureStartErr;
+  const futureEndErr = rejectFutureIsoDate(endDate, 'akhir');
+  if (futureEndErr) return futureEndErr;
 
   const [startIso, endIso] = wibDateRangeBounds(startDate, endDate);
 

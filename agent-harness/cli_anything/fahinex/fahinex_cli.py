@@ -95,6 +95,7 @@ REPL_COMMANDS = {
     "product expiring": "List products expiring within N days",
     "product procurement": "List low-stock reorder items (owner)",
     "product export-csv": "Export live catalog to UTF-8 BOM CSV",
+    "product export-xlsx": "Export styled multi-sheet catalog workbook (.xlsx)",
     "stock adjust": "Adjust inventory stock (--dry-run supported)",
     "stock movements": "List recent stock movements (owner)",
     "sales list": "List completed sales for a date",
@@ -102,6 +103,8 @@ REPL_COMMANDS = {
     "shift active": "Inspect active cashier shift",
     "shift cash-status": "Inspect real-time cash drawer balance",
     "report net-profit": "Operational P&L & balance sheet (owner)",
+    "report export-daily-xlsx": "Export 4-sheet daily POS report (.xlsx)",
+    "report export-financial-xlsx": "Export 3-sheet financial P&L workbook (.xlsx)",
     "outlet list": "List tenant outlets/branches",
     "outlet create": "Create a new outlet branch (owner, --dry-run)",
     "outlet switch": "Switch active session to another outlet branch",
@@ -294,12 +297,13 @@ def product_lookup(ctx: CliContext, barcode: str) -> None:
 @product.command("create")
 @click.option("--barcode", required=True)
 @click.option("--name", required=True)
-@click.option("--category", default="Lainnya")
+@click.option("--category", default="Umum", help="Preset or custom category (max 50 chars).")
 @click.option("--unit", default="pcs")
 @click.option("--cost-price", type=float, required=True)
 @click.option("--sell-price", type=float, required=True)
 @click.option("--stock-qty", type=int, default=0)
 @click.option("--reorder-threshold", type=int, default=5)
+@click.option("--expiry-date", default=None, help="Nearest expiry date YYYY-MM-DD.")
 @click.option("--dry-run", is_flag=True, default=False, help="Preview payload without writing.")
 @click.pass_obj
 def product_create(
@@ -312,6 +316,7 @@ def product_create(
     sell_price: float,
     stock_qty: int,
     reorder_threshold: int,
+    expiry_date: str | None,
     dry_run: bool,
 ) -> None:
     """Create a catalog product (owner-only)."""
@@ -326,6 +331,7 @@ def product_create(
             sell_price=sell_price,
             stock_qty=stock_qty,
             reorder_threshold=reorder_threshold,
+            nearest_expiry_date=expiry_date,
             dry_run=dry_run,
         )
         _emit(ctx, data, title="Buat Produk")
@@ -402,6 +408,18 @@ def product_export_csv(ctx: CliContext, output_path: str, search: str | None, li
     try:
         data = product_ops.export_products_csv(ctx.client, output_path, search=search, limit=limit)
         _emit(ctx, data, title="Ekspor Katalog CSV")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@product.command("export-xlsx")
+@click.argument("output_path")
+@click.pass_obj
+def product_export_xlsx(ctx: CliContext, output_path: str) -> None:
+    """Export styled multi-sheet product catalog workbook (.xlsx) from server (owner-only)."""
+    try:
+        data = product_ops.export_products_xlsx(ctx.client, output_path)
+        _emit(ctx, data, title="Ekspor Katalog Excel (.xlsx)")
     except Exception as err:  # noqa: BLE001
         _handle_error(ctx, err)
 
@@ -674,6 +692,38 @@ def report_export_net_profit_csv(
     try:
         data = report_ops.export_net_profit_csv(ctx.client, output_path, start_date=start_date, end_date=end_date)
         _emit(ctx, data, title="Ekspor Laporan Laba Rugi CSV")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@report.command("export-daily-xlsx")
+@click.argument("output_path")
+@click.option("--date", default=None, help="Calendar date YYYY-MM-DD (WIB, max today).")
+@click.pass_obj
+def report_export_daily_xlsx(ctx: CliContext, output_path: str, date: str | None) -> None:
+    """Export styled 4-sheet daily POS report workbook (.xlsx) (owner-only)."""
+    try:
+        data = report_ops.export_daily_report_xlsx(ctx.client, output_path, date=date)
+        _emit(ctx, data, title="Ekspor Laporan Harian Excel (.xlsx)")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@report.command("export-financial-xlsx")
+@click.argument("output_path")
+@click.option("--start-date", default=None, help="YYYY-MM-DD (WIB, max today).")
+@click.option("--end-date", default=None, help="YYYY-MM-DD (WIB, max today).")
+@click.pass_obj
+def report_export_financial_xlsx(
+    ctx: CliContext,
+    output_path: str,
+    start_date: str | None,
+    end_date: str | None,
+) -> None:
+    """Export styled 3-sheet financial P&L workbook (.xlsx) (owner-only)."""
+    try:
+        data = report_ops.export_financial_xlsx(ctx.client, output_path, start_date=start_date, end_date=end_date)
+        _emit(ctx, data, title="Ekspor Laporan Keuangan Excel (.xlsx)")
     except Exception as err:  # noqa: BLE001
         _handle_error(ctx, err)
 

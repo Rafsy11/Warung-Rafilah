@@ -1,15 +1,24 @@
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
-import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { X, ScanBarcode, Plus, Minus, Trash2, AlertCircle, Camera, LayoutGrid, PauseCircle, PlayCircle, Clock, Tag } from 'lucide-react';
+import React, { useState, useCallback, useEffect, useMemo, useRef, useId } from 'react';
+import { X, ScanBarcode, Plus, Minus, Trash2, AlertCircle, AlertTriangle, Camera, LayoutGrid, PauseCircle, PlayCircle, Clock, Tag, ChevronDown, PackageCheck } from 'lucide-react';
 import type { CartItem } from '@/types/pos';
 import type { HeldCart } from '@/lib/pos/held-carts';
 import { resolveProductStock } from '@/lib/pos/cart-stock';
-import { refreshProductCache, searchProductsLocal, type CachedProduct } from '@/lib/cache/product-cache';
+import {
+  getAllCachedProducts,
+  refreshProductCache,
+  searchProductsLocal,
+  type CachedProduct,
+} from '@/lib/cache/product-cache';
+import { sanitizeNumericFieldInput } from '@/lib/pos/product-input-validation';
 import dynamic from 'next/dynamic';
 import QuickPickPanel from '@/components/pos/QuickPickPanel';
 import ModalDialog from '@/components/ui/ModalDialog';
 
 const CameraScannerModal = dynamic(() => import('@/components/pos/CameraScannerModal'), { ssr: false });
+
+const KASIR_DROPDOWN_LIMIT = 15;
+const KASIR_SEARCH_MIN_CHARS = 2;
 
 function CartQtyInput({
   itemId,
@@ -90,6 +99,7 @@ export default function CartTable({
   onRestoreHeldCart,
   onDeleteHeldCart,
   onScan,
+  onAddCatalogItemWithQty,
   onRemove,
   onBulkRemove,
   onChangeQty,
@@ -101,6 +111,7 @@ export default function CartTable({
   onRestoreHeldCart?: (id: string) => void;
   onDeleteHeldCart?: (id: string) => void;
   onScan: (barcode: string) => void;
+  onAddCatalogItemWithQty?: (barcode: string, qty: number) => Promise<void> | void;
   onRemove: (id: string) => void;
   onBulkRemove?: (ids: string[]) => void;
   onChangeQty?: (id: string, newQty: number) => void;
@@ -108,8 +119,13 @@ export default function CartTable({
   onOpenCatalog?: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const scanContainerRef = useRef<HTMLDivElement>(null);
+  const customComboContainerRef = useRef<HTMLDivElement>(null);
+  const customNameInputRef = useRef<HTMLInputElement>(null);
+  const customListboxId = useId();
   const [inputValue, setInputValue] = useState('');
   const [searchResults, setSearchResults] = useState<CachedProduct[]>([]);
+  const [browseAllOpen, setBrowseAllOpen] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(-1);
   const [selectedCartIds, setSelectedCartIds] = useState<string[]>([]);
   const [showCameraScanner, setShowCameraScanner] = useState(false);
@@ -146,12 +162,32 @@ export default function CartTable({
     if (window.matchMedia('(pointer: fine)').matches) inputRef.current?.focus();
   }, [items.length]);
 
-  // Item Non-Barcode states
+  // Item Non-Barcode / Catalog Quick Entry Modal states
   const [showCustomModal, setShowCustomModal] = useState(false);
   const [customName, setCustomName] = useState('');
   const [customPriceStr, setCustomPriceStr] = useState('');
   const [customQtyStr, setCustomQtyStr] = useState('1');
   const [customError, setCustomError] = useState('');
+  const [customPriceWarning, setCustomPriceWarning] = useState<string | null>(null);
+  const [customQtyWarning, setCustomQtyWarning] = useState<string | null>(null);
+  const [selectedCatalogProduct, setSelectedCatalogProduct] = useState<CachedProduct | null>(null);
+  const [customDropdownOpen, setCustomDropdownOpen] = useState(false);
+  const [customCatalogMatches, setCustomCatalogMatches] = useState<CachedProduct[]>([]);
+  const [customActiveIdx, setCustomActiveIdx] = useState(-1);
+  const [submittingCustom, setSubmittingCustom] = useState(false);
+
+  const resetCustomModal = useCallback((initialName = '') => {
+    setCustomName(initialName);
+    setCustomPriceStr('');
+    setCustomQtyStr('1');
+    setCustomError('');
+    setCustomPriceWarning(null);
+    setCustomQtyWarning(null);
+    setSelectedCatalogProduct(null);
+    setCustomDropdownOpen(false);
+    setCustomCatalogMatches([]);
+    setCustomActiveIdx(-1);
+  }, []);
 
   // Keep selection state in sync with items list
   useEffect(() => {
@@ -163,20 +199,61 @@ export default function CartTable({
 
   // Warm up product cache on mount
   useEffect(() => {
-    refreshProductCache();
+    void refreshProductCache();
   }, []);
 
-  // Fast debounced search for manual product lookup
-  useDeferredEffect(() => {
-    if (inputValue.trim().length < 2) {
-      const timer = setTimeout(() => {
+  // Dismiss main search dropdown on outside click
+  useEffect(() => {
+    if (searchResults.length === 0 && !browseAllOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (scanContainerRef.current && !scanContainerRef.current.contains(event.target as Node)) {
+        setBrowseAllOpen(false);
         setSearchResults([]);
         setSelectedIndex(-1);
-      }, 0);
-      return () => clearTimeout(timer);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [searchResults.length, browseAllOpen]);
+
+  // Dismiss custom modal catalog dropdown on outside click
+  useEffect(() => {
+    if (!customDropdownOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (customComboContainerRef.current && !customComboContainerRef.current.contains(event.target as Node)) {
+        setCustomDropdownOpen(false);
+        setCustomActiveIdx(-1);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [customDropdownOpen]);
+
+  // Fast debounced search for main Kasir product lookup (supports >=2 chars OR chevron browse)
+  useDeferredEffect(() => {
+    const trimmed = inputValue.trim();
+    if (trimmed.length < KASIR_SEARCH_MIN_CHARS) {
+      if (browseAllOpen) {
+        const cached = getAllCachedProducts(KASIR_DROPDOWN_LIMIT);
+        if (cached.length > 0) {
+          setSearchResults(cached);
+          setSelectedIndex(-1);
+          return;
+        }
+        let active = true;
+        void refreshProductCache().then(fresh => {
+          if (!active) return;
+          setSearchResults(fresh.slice(0, KASIR_DROPDOWN_LIMIT));
+          setSelectedIndex(-1);
+        });
+        return () => { active = false; };
+      }
+      setSearchResults([]);
+      setSelectedIndex(-1);
+      return;
     }
 
-    const localMatches = searchProductsLocal(inputValue, 5);
+    const localMatches = searchProductsLocal(trimmed, KASIR_DROPDOWN_LIMIT);
     if (localMatches.length > 0) {
       setSearchResults(localMatches);
       setSelectedIndex(0);
@@ -185,7 +262,7 @@ export default function CartTable({
 
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/products?search=${encodeURIComponent(inputValue)}&limit=5`);
+        const res = await fetch(`/api/products?search=${encodeURIComponent(trimmed)}&limit=${KASIR_DROPDOWN_LIMIT}`);
         if (res.ok) {
           const data = await res.json();
           setSearchResults(data.items || []);
@@ -197,21 +274,61 @@ export default function CartTable({
     }, 150);
 
     return () => clearTimeout(timer);
-  }, [inputValue]);
+  }, [inputValue, browseAllOpen]);
+
+  // Catalog dropdown matches inside the Item Manual / Tambah Barang modal
+  useDeferredEffect(() => {
+    if (!showCustomModal || !customDropdownOpen) return;
+    const trimmed = customName.trim();
+    if (trimmed.length < KASIR_SEARCH_MIN_CHARS) {
+      const cached = getAllCachedProducts(KASIR_DROPDOWN_LIMIT);
+      if (cached.length > 0) {
+        setCustomCatalogMatches(cached);
+        return;
+      }
+      let active = true;
+      void refreshProductCache().then(fresh => {
+        if (!active) return;
+        setCustomCatalogMatches(fresh.slice(0, KASIR_DROPDOWN_LIMIT));
+      });
+      return () => { active = false; };
+    }
+
+    const localMatches = searchProductsLocal(trimmed, KASIR_DROPDOWN_LIMIT);
+    if (localMatches.length > 0) {
+      setCustomCatalogMatches(localMatches);
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/products?search=${encodeURIComponent(trimmed)}&limit=${KASIR_DROPDOWN_LIMIT}`);
+        if (res.ok) {
+          const data = await res.json();
+          setCustomCatalogMatches(data.items || []);
+        }
+      } catch {
+        setCustomCatalogMatches([]);
+      }
+    }, 150);
+
+    return () => clearTimeout(timer);
+  }, [showCustomModal, customDropdownOpen, customName]);
 
   useEffect(() => {
     const onAddNonBarcode = () => {
-      setCustomName(inputValue.trim());
+      resetCustomModal(inputValue.trim());
       setShowCustomModal(true);
     };
     window.addEventListener('hotkey-add-non-barcode', onAddNonBarcode);
     return () => window.removeEventListener('hotkey-add-non-barcode', onAddNonBarcode);
-  }, [inputValue]);
+  }, [inputValue, resetCustomModal]);
 
   const handleSelectProduct = useCallback(
     (barcode: string) => {
       onScan(barcode);
       setInputValue('');
+      setBrowseAllOpen(false);
       setSearchResults([]);
       setSelectedIndex(-1);
     },
@@ -220,15 +337,30 @@ export default function CartTable({
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.nativeEvent.isComposing) return;
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setSelectedIndex(prev => (searchResults.length > 0 ? (prev + 1) % searchResults.length : -1));
+        if (searchResults.length === 0) {
+          setBrowseAllOpen(true);
+          const cached = getAllCachedProducts(KASIR_DROPDOWN_LIMIT);
+          if (cached.length > 0) {
+            setSearchResults(cached);
+            setSelectedIndex(0);
+          }
+          return;
+        }
+        setSelectedIndex(prev => (prev + 1) % searchResults.length);
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         setSelectedIndex(prev =>
           searchResults.length > 0 ? (prev - 1 + searchResults.length) % searchResults.length : -1
         );
       } else if (e.key === 'Escape') {
+        if (searchResults.length > 0 || browseAllOpen) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+        setBrowseAllOpen(false);
         setSearchResults([]);
         setSelectedIndex(-1);
       } else if (e.key === 'Enter') {
@@ -241,12 +373,13 @@ export default function CartTable({
           if (!barcode) return;
           onScan(barcode);
           setInputValue('');
+          setBrowseAllOpen(false);
           setSearchResults([]);
           setSelectedIndex(-1);
         }
       }
     },
-    [inputValue, onScan, searchResults, selectedIndex, handleSelectProduct]
+    [inputValue, onScan, searchResults, selectedIndex, browseAllOpen, handleSelectProduct]
   );
 
   const handleToggleSelect = useCallback((id: string) => {
@@ -269,6 +402,39 @@ export default function CartTable({
     );
   }, [items]);
 
+  const selectedCatalogRemainingStock = useMemo(() => {
+    if (!selectedCatalogProduct) return null;
+    const stockInfo = resolveProductStock(selectedCatalogProduct);
+    const inCartQty = inCartById.get(selectedCatalogProduct.id) ?? 0;
+    return Math.max(0, stockInfo.maxStock - inCartQty);
+  }, [selectedCatalogProduct, inCartById]);
+
+  const parsedCustomUnitPrice = parseInt(customPriceStr, 10) || 0;
+  const parsedCustomQty = Math.max(0, parseInt(customQtyStr, 10) || 0);
+  const parsedCustomSubtotal = parsedCustomUnitPrice * parsedCustomQty;
+
+  const handlePickCatalogProductInModal = useCallback(
+    (prod: CachedProduct) => {
+      const stockInfo = resolveProductStock(prod);
+      const inCartQty = inCartById.get(prod.id) ?? 0;
+      const remaining = Math.max(0, stockInfo.maxStock - inCartQty);
+      setSelectedCatalogProduct(prod);
+      setCustomName(prod.name);
+      setCustomPriceStr(String(Math.max(0, Math.round(Number(prod.sell_price)))));
+      setCustomPriceWarning(null);
+      setCustomQtyWarning(null);
+      setCustomError('');
+      setCustomQtyStr(prev => {
+        const cur = parseInt(prev, 10) || 1;
+        if (remaining > 0 && cur > remaining) return String(remaining);
+        return String(Math.max(1, cur));
+      });
+      setCustomDropdownOpen(false);
+      setCustomActiveIdx(-1);
+    },
+    [inCartById]
+  );
+
   const handleBulkRemoveClick = () => {
     if (selectedCartIds.length === 0 || !onBulkRemove) return;
     onBulkRemove(selectedCartIds);
@@ -278,48 +444,93 @@ export default function CartTable({
   return (
     <section id="cart-table-section" aria-label="Tabel Keranjang Belanja" className="flex-1 flex flex-col bg-surface-container border border-outline-variant rounded-xl overflow-hidden">
       <div id="cart-table-footer" className="p-2.5 sm:p-3 bg-surface-container-low border-b border-outline-variant flex flex-col gap-2 shrink-0">
-        <div id="barcode-input-container" className="relative">
+        <div id="barcode-input-container" ref={scanContainerRef} className="relative">
           <form id="barcode-scan-form" onSubmit={(e) => e.preventDefault()} className="relative">
-            <ScanBarcode size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant" aria-hidden="true" />
+            <ScanBarcode size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none" aria-hidden="true" />
             <input
               id="input-barcode-scan"
               ref={inputRef}
               type="text"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded={searchResults.length > 0}
+              aria-controls="barcode-search-results-dropdown"
+              aria-activedescendant={
+                selectedIndex >= 0 && searchResults[selectedIndex]
+                  ? `search-result-item-${searchResults[selectedIndex].id}`
+                  : undefined
+              }
+              autoComplete="off"
               enterKeyHint="search"
               value={inputValue}
-              onChange={e => setInputValue(e.target.value)}
+              onChange={e => {
+                setInputValue(e.target.value);
+                if (e.target.value.trim().length >= KASIR_SEARCH_MIN_CHARS) {
+                  setBrowseAllOpen(false);
+                }
+              }}
               onKeyDown={handleKeyDown}
-              placeholder="Scan barcode atau ketik nama barang..."
-              className="w-full bg-surface-container border border-outline-variant rounded-lg pl-9 pr-9 py-2 text-on-surface text-sm focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/70 font-mono font-medium"
+              placeholder="Scan barcode, ketik min. 2 huruf, atau klik ▾..."
+              className="w-full bg-surface-container border border-outline-variant rounded-lg pl-9 pr-16 py-2 text-on-surface text-sm focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/70 font-mono font-medium"
               aria-label="Scan atau Cari Barcode Produk"
             />
-            {inputValue && (
-              <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center">
+            <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+              {inputValue && (
                 <button
                   id="btn-clear-barcode-input"
                   type="button"
                   onClick={() => {
                     setInputValue('');
+                    setBrowseAllOpen(false);
                     setSearchResults([]);
                     setSelectedIndex(-1);
                     inputRef.current?.focus();
                   }}
-                  className="text-on-surface-variant hover:text-on-surface transition-colors p-1 cursor-pointer"
+                  className="text-on-surface-variant hover:text-on-surface transition-colors p-1 rounded-md hover:bg-surface-container-high cursor-pointer"
                   aria-label="Bersihkan Input Barcode"
                 >
                   <X size={14} />
                 </button>
-              </div>
-            )}
+              )}
+              <button
+                id="btn-toggle-barcode-dropdown"
+                type="button"
+                tabIndex={-1}
+                onMouseDown={e => e.preventDefault()}
+                onClick={() => {
+                  if (searchResults.length > 0 && browseAllOpen) {
+                    setBrowseAllOpen(false);
+                    setSearchResults([]);
+                    setSelectedIndex(-1);
+                    return;
+                  }
+                  setBrowseAllOpen(true);
+                  inputRef.current?.focus();
+                }}
+                aria-label={browseAllOpen ? 'Tutup daftar barang katalog' : 'Tampilkan daftar barang katalog'}
+                title="Buka pilihan barang katalog"
+                className="text-on-surface-variant hover:text-on-surface transition-colors p-1 rounded-md hover:bg-surface-container-high cursor-pointer"
+              >
+                <ChevronDown
+                  size={15}
+                  aria-hidden="true"
+                  className={`transition-transform duration-150 ${searchResults.length > 0 ? 'rotate-180' : ''}`}
+                />
+              </button>
+            </div>
 
             {/* Fast Autocomplete Dropdown */}
             {searchResults.length > 0 ? (
-              <div id="barcode-search-results-dropdown" role="listbox" className="absolute left-0 top-full mt-1.5 w-full bg-surface-container-lowest border border-outline-variant rounded-lg overflow-hidden z-50">
+              <div id="barcode-search-results-dropdown" role="listbox" className="absolute left-0 top-full mt-1.5 w-full bg-surface-container-lowest border border-outline-variant rounded-lg overflow-hidden z-50 shadow-xl">
                 <div className="px-3 py-1.5 bg-surface-container-low text-xs font-medium text-on-surface-variant flex justify-between items-center border-b border-outline-variant">
-                  <span>Hasil pencarian ({searchResults.length})</span>
+                  <span>
+                    {browseAllOpen && inputValue.trim().length < KASIR_SEARCH_MIN_CHARS
+                      ? `Pilihan barang katalog (${searchResults.length})`
+                      : `Hasil pencarian (${searchResults.length})`}
+                  </span>
                   <span className="text-[0.6875rem] text-on-surface-variant">Gunakan ↑↓ &amp; Enter</span>
                 </div>
-                <div className="max-h-48 overflow-y-auto divide-y divide-outline-variant/40">
+                <div className="max-h-64 overflow-y-auto overscroll-contain divide-y divide-outline-variant/40">
                   {searchResults.map((p, index) => {
                     const isSelected = index === selectedIndex;
                     const stockInfo = resolveProductStock(p);
@@ -333,8 +544,12 @@ export default function CartTable({
                         role="option"
                         aria-selected={isSelected}
                         aria-disabled={unavailable}
-                        onClick={() => handleSelectProduct(p.barcode)}
-                        className={`px-3 py-2 cursor-pointer transition-colors flex justify-between items-center ${
+                        onMouseDown={e => {
+                          e.preventDefault();
+                          handleSelectProduct(p.barcode);
+                        }}
+                        onMouseEnter={() => setSelectedIndex(index)}
+                        className={`px-3 py-2 cursor-pointer transition-colors flex justify-between items-center gap-3 ${
                           isSelected
                             ? 'bg-primary text-on-primary'
                             : 'hover:bg-surface-container-high text-on-surface'
@@ -365,12 +580,12 @@ export default function CartTable({
                   })}
                 </div>
               </div>
-            ) : inputValue.trim().length >= 2 ? (
-              <div id="barcode-no-results-dropdown" className="absolute left-0 top-full mt-1.5 w-full bg-surface-container-lowest border border-outline-variant rounded-lg p-1.5 z-50">
+            ) : inputValue.trim().length >= KASIR_SEARCH_MIN_CHARS ? (
+              <div id="barcode-no-results-dropdown" className="absolute left-0 top-full mt-1.5 w-full bg-surface-container-lowest border border-outline-variant rounded-lg p-1.5 z-50 shadow-xl">
                 <button
                   type="button"
                   onClick={() => {
-                    setCustomName(inputValue.trim());
+                    resetCustomModal(inputValue.trim());
                     setShowCustomModal(true);
                   }}
                   className="w-full text-left px-3 py-2 bg-surface-container-low hover:bg-surface-container-high text-on-surface rounded-md transition-colors flex items-center justify-between cursor-pointer"
@@ -417,7 +632,7 @@ export default function CartTable({
                 id="btn-open-custom-item-modal"
                 type="button"
                 onClick={() => {
-                  setCustomName(inputValue.trim());
+                  resetCustomModal(inputValue.trim());
                   setShowCustomModal(true);
                 }}
                 className="bg-surface-container hover:bg-surface-container-high text-on-surface rounded-lg px-3 py-2 flex items-center justify-center gap-1.5 font-medium text-xs border border-outline-variant cursor-pointer transition-colors"
@@ -752,56 +967,91 @@ export default function CartTable({
         )}
       </div>
 
-      {/* Add Custom / Non-Barcode Item Modal */}
+      {/* Add Catalog / Manual Item Modal */}
       <ModalDialog
         id="custom-item-modal-dialog"
         open={showCustomModal}
         onClose={() => {
+          if (submittingCustom) return;
           setShowCustomModal(false);
-          setCustomError('');
+          resetCustomModal();
         }}
-        title="Item Manual / Tanpa Barcode"
-        subtitle="Tambahkan barang cepat langsung ke keranjang"
+        dismissible={!submittingCustom}
+        title="Tambah Barang / Item Manual"
+        subtitle="Pilih dari katalog toko atau ketik barang baru — subtotal terhitung otomatis"
         icon={<Plus size={18} aria-hidden="true" />}
-        maxWidth="25rem"
+        maxWidth="28rem"
         footer={
           <>
             <button
               type="button"
+              disabled={submittingCustom}
               onClick={() => {
                 setShowCustomModal(false);
-                setCustomError('');
+                resetCustomModal();
               }}
-              className="flex-1 bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface text-xs rounded-lg py-2.5 transition-colors cursor-pointer font-semibold"
+              className="flex-1 bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface text-xs rounded-lg py-2.5 transition-colors cursor-pointer font-semibold disabled:opacity-40"
             >
               Batal
             </button>
             <button
               type="submit"
               form="custom-item-form"
-              className="flex-1 bg-primary hover:bg-primary-hover text-on-primary text-xs rounded-lg py-2.5 transition-colors font-semibold cursor-pointer"
+              disabled={submittingCustom}
+              className="flex-1 bg-primary hover:bg-primary-hover text-on-primary text-xs rounded-lg py-2.5 px-3 transition-colors font-semibold cursor-pointer disabled:opacity-50 tabular-nums"
             >
-              Tambah ke Keranjang
+              {parsedCustomSubtotal > 0
+                ? `Tambah · Rp ${parsedCustomSubtotal.toLocaleString('id-ID')}`
+                : 'Tambah ke Keranjang'}
             </button>
           </>
         }
       >
         <form
           id="custom-item-form"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
-            if (!customName.trim()) {
+            if (submittingCustom) return;
+            const trimmedName = customName.trim();
+            if (!trimmedName) {
               setCustomError('Nama barang harus diisi.');
               return;
             }
-            const price = parseInt(customPriceStr.replace(/\D/g, ''), 10) || 0;
-            if (price <= 0) {
-              setCustomError('Harga barang harus lebih dari 0.');
-              return;
-            }
-            const qty = parseInt(customQtyStr, 10) || 1;
+            const qty = parseInt(customQtyStr, 10) || 0;
             if (qty <= 0) {
               setCustomError('Kuantitas harus minimal 1.');
+              return;
+            }
+
+            if (selectedCatalogProduct) {
+              if (selectedCatalogRemainingStock !== null && selectedCatalogRemainingStock <= 0) {
+                setCustomError(`Stok "${selectedCatalogProduct.name}" habis atau sudah mencapai batas di keranjang.`);
+                return;
+              }
+              if (selectedCatalogRemainingStock !== null && qty > selectedCatalogRemainingStock) {
+                setCustomError(
+                  `Stok "${selectedCatalogProduct.name}" tersisa ${selectedCatalogRemainingStock} ${selectedCatalogProduct.unit || 'unit'}.`
+                );
+                return;
+              }
+              setSubmittingCustom(true);
+              try {
+                if (onAddCatalogItemWithQty) {
+                  await onAddCatalogItemWithQty(selectedCatalogProduct.barcode, qty);
+                } else {
+                  onScan(selectedCatalogProduct.barcode);
+                }
+                resetCustomModal();
+                setShowCustomModal(false);
+              } finally {
+                setSubmittingCustom(false);
+              }
+              return;
+            }
+
+            const price = parseInt(customPriceStr, 10) || 0;
+            if (price <= 0) {
+              setCustomError('Harga satuan harus berupa angka lebih dari 0.');
               return;
             }
             if (!onAddManualItem) return;
@@ -810,66 +1060,297 @@ export default function CartTable({
             const newItem: CartItem = {
               id: `custom-${timestamp}`,
               barcode: `NOBC-${timestamp}`,
-              name: customName.trim(),
-              qty: qty,
-              price: price,
+              name: trimmedName,
+              qty,
+              price,
               subtotal: price * qty,
             };
 
             onAddManualItem(newItem);
-            setCustomName('');
-            setCustomPriceStr('');
-            setCustomQtyStr('1');
-            setCustomError('');
+            resetCustomModal();
             setShowCustomModal(false);
           }}
           className="flex flex-col gap-4"
         >
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="custom-item-name" className="text-xs text-on-surface-variant font-semibold">Nama Barang / Produk *</label>
-            <input
-              id="custom-item-name"
-              type="text"
-              value={customName}
-              onChange={e => { setCustomName(e.target.value); setCustomError(''); }}
-              placeholder="Contoh: Es Teh, Gorengan, Telur Eceran"
-              className="bg-surface-dim border border-outline-variant rounded-xl px-3 py-2.5 text-on-surface text-sm focus:border-primary outline-none transition-all w-full font-semibold"
-              autoFocus
-              required
-            />
+          {/* Catalog-aware Combobox for Product / Manual Item Name */}
+          <div className="flex flex-col gap-1.5" ref={customComboContainerRef}>
+            <label htmlFor="custom-item-name" className="text-xs text-on-surface-variant font-semibold">
+              Nama Barang / Pilih dari Katalog *
+            </label>
+            <div className="relative">
+              <input
+                ref={customNameInputRef}
+                id="custom-item-name"
+                type="text"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded={customDropdownOpen}
+                aria-controls={customListboxId}
+                aria-activedescendant={
+                  customDropdownOpen && customActiveIdx >= 0 && customCatalogMatches[customActiveIdx]
+                    ? `${customListboxId}-opt-${customActiveIdx}`
+                    : undefined
+                }
+                autoComplete="off"
+                value={customName}
+                onChange={e => {
+                  const val = e.target.value;
+                  setCustomName(val);
+                  setCustomError('');
+                  if (selectedCatalogProduct && val !== selectedCatalogProduct.name) {
+                    setSelectedCatalogProduct(null);
+                  }
+                  if (val.trim().length >= KASIR_SEARCH_MIN_CHARS) {
+                    setCustomDropdownOpen(true);
+                    setCustomActiveIdx(0);
+                  } else {
+                    setCustomDropdownOpen(false);
+                    setCustomActiveIdx(-1);
+                  }
+                }}
+                onKeyDown={e => {
+                  if (e.nativeEvent.isComposing) return;
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    if (!customDropdownOpen) {
+                      setCustomDropdownOpen(true);
+                      setCustomActiveIdx(0);
+                    } else if (customCatalogMatches.length > 0) {
+                      setCustomActiveIdx(prev => (prev + 1) % customCatalogMatches.length);
+                    }
+                  } else if (e.key === 'ArrowUp' && customDropdownOpen && customCatalogMatches.length > 0) {
+                    e.preventDefault();
+                    setCustomActiveIdx(prev => (prev <= 0 ? customCatalogMatches.length - 1 : prev - 1));
+                  } else if (e.key === 'Enter' && customDropdownOpen && customActiveIdx >= 0 && customCatalogMatches[customActiveIdx]) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    handlePickCatalogProductInModal(customCatalogMatches[customActiveIdx]);
+                  } else if (e.key === 'Escape' && customDropdownOpen) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setCustomDropdownOpen(false);
+                    setCustomActiveIdx(-1);
+                  }
+                }}
+                placeholder="Ketik min. 2 huruf atau klik ▾ pilih barang..."
+                className="bg-surface-dim border border-outline-variant rounded-xl pl-3 pr-9 py-2.5 text-on-surface text-sm focus:border-primary outline-none transition-colors w-full font-semibold placeholder:font-normal placeholder:text-on-surface-variant/60"
+                autoFocus
+                required
+              />
+              <button
+                type="button"
+                tabIndex={-1}
+                onMouseDown={e => e.preventDefault()}
+                onClick={() => {
+                  setCustomDropdownOpen(prev => {
+                    const next = !prev;
+                    if (next) {
+                      setCustomActiveIdx(-1);
+                      customNameInputRef.current?.focus();
+                    }
+                    return next;
+                  });
+                }}
+                aria-label={customDropdownOpen ? 'Tutup pilihan barang' : 'Tampilkan pilihan barang katalog'}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer"
+              >
+                <ChevronDown
+                  size={15}
+                  aria-hidden="true"
+                  className={`transition-transform duration-150 ${customDropdownOpen ? 'rotate-180' : ''}`}
+                />
+              </button>
+
+              {customDropdownOpen && (
+                <ul
+                  id={customListboxId}
+                  role="listbox"
+                  aria-label="Opsi barang katalog"
+                  className="absolute left-0 right-0 top-full mt-1.5 z-50 max-h-52 overflow-y-auto overscroll-contain rounded-xl border border-outline-variant bg-surface-container-lowest shadow-xl py-1"
+                >
+                  {customCatalogMatches.length === 0 ? (
+                    <li className="px-3 py-2.5 text-xs text-on-surface-variant">
+                      Tidak ada di katalog — lanjutkan sebagai item manual baru.
+                    </li>
+                  ) : (
+                    customCatalogMatches.map((prod, idx) => {
+                      const stockInfo = resolveProductStock(prod);
+                      const inCartQty = inCartById.get(prod.id) ?? 0;
+                      const remaining = Math.max(0, stockInfo.maxStock - inCartQty);
+                      const isActive = idx === customActiveIdx;
+                      return (
+                        <li
+                          key={prod.id}
+                          id={`${customListboxId}-opt-${idx}`}
+                          role="option"
+                          aria-selected={selectedCatalogProduct?.id === prod.id}
+                          onMouseDown={e => {
+                            e.preventDefault();
+                            handlePickCatalogProductInModal(prod);
+                          }}
+                          onMouseEnter={() => setCustomActiveIdx(idx)}
+                          className={`px-3 py-2 flex items-center justify-between gap-2.5 cursor-pointer transition-colors ${
+                            isActive ? 'bg-primary/10 text-on-surface' : 'hover:bg-surface-container-low text-on-surface'
+                          } ${remaining <= 0 ? 'opacity-60' : ''}`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-semibold truncate">{prod.name}</div>
+                            <div className="text-[11px] font-mono text-on-surface-variant truncate">
+                              {prod.barcode} ·{' '}
+                              <span className={remaining <= 0 ? 'text-error font-semibold' : ''}>
+                                {remaining <= 0 ? 'Stok habis' : `Sisa: ${remaining} ${prod.unit || 'pcs'}`}
+                              </span>
+                            </div>
+                          </div>
+                          <span className="font-mono text-xs font-semibold text-on-surface shrink-0 tabular-nums">
+                            Rp {Number(prod.sell_price).toLocaleString('id-ID')}
+                          </span>
+                        </li>
+                      );
+                    })
+                  )}
+                </ul>
+              )}
+            </div>
+
+            {selectedCatalogProduct && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-primary/10 border border-primary/25 px-2.5 py-1.5 text-[11px] text-on-surface">
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  <PackageCheck size={13} className="text-primary shrink-0" aria-hidden="true" />
+                  <span className="truncate">
+                    Terhubung ke katalog (<span className="font-mono">{selectedCatalogProduct.barcode}</span>) · Sisa{' '}
+                    <strong className="tabular-nums">
+                      {selectedCatalogRemainingStock ?? 0} {selectedCatalogProduct.unit || 'pcs'}
+                    </strong>
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedCatalogProduct(null)}
+                  className="text-primary font-semibold underline underline-offset-2 hover:opacity-80 cursor-pointer shrink-0"
+                >
+                  Ubah ke manual
+                </button>
+              </div>
+            )}
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="custom-item-price" className="text-xs text-on-surface-variant font-semibold">Harga (Rp) *</label>
+              <label htmlFor="custom-item-price" className="text-xs text-on-surface-variant font-semibold">
+                Harga Satuan (per 1 {selectedCatalogProduct?.unit || 'unit'}) *
+              </label>
               <div className="relative">
                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant font-bold text-xs">Rp</span>
                 <input
                   id="custom-item-price"
                   type="text"
                   inputMode="numeric"
-                  placeholder="0"
-                  value={customPriceStr ? Number(customPriceStr.replace(/[^0-9]/g, '')).toLocaleString('id-ID') : ''}
-                  onChange={e => { setCustomPriceStr(e.target.value.replace(/[^0-9]/g, '')); setCustomError(''); }}
-                  className="w-full bg-surface-dim border border-outline-variant rounded-xl py-2.5 pl-9 pr-2.5 text-on-surface font-mono font-bold text-sm focus:border-primary outline-none transition-all"
+                  readOnly={Boolean(selectedCatalogProduct)}
+                  placeholder="Contoh: 5000"
+                  value={customPriceStr ? Number(customPriceStr).toLocaleString('id-ID') : ''}
+                  onChange={e => {
+                    if (selectedCatalogProduct) return;
+                    const res = sanitizeNumericFieldInput(e.target.value, { kind: 'currency' });
+                    setCustomPriceStr(res.digits);
+                    setCustomPriceWarning(res.warning);
+                    setCustomError('');
+                  }}
+                  className={`w-full bg-surface-dim border rounded-xl py-2.5 pl-9 pr-2.5 text-on-surface font-mono font-bold text-sm focus:border-primary outline-none transition-colors ${
+                    customPriceWarning ? 'border-warning' : 'border-outline-variant'
+                  } ${selectedCatalogProduct ? 'opacity-80 cursor-not-allowed' : ''}`}
                   required
                 />
               </div>
+              {selectedCatalogProduct && (
+                <p className="text-[11px] text-on-surface-variant">
+                  Harga satuan diisi otomatis dari katalog.
+                </p>
+              )}
+              {customPriceWarning && (
+                <p role="status" className="text-[11px] text-warning flex items-start gap-1 leading-snug">
+                  <AlertTriangle size={12} className="shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{customPriceWarning}</span>
+                </p>
+              )}
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="custom-item-qty" className="text-xs text-on-surface-variant font-semibold">Kuantitas *</label>
-              <input
-                id="custom-item-qty"
-                type="number"
-                inputMode="numeric"
-                min="1"
-                value={customQtyStr}
-                onChange={e => { setCustomQtyStr(e.target.value); setCustomError(''); }}
-                className="w-full bg-surface-dim border border-outline-variant rounded-xl py-2.5 px-3 text-on-surface font-mono font-bold text-sm focus:border-primary outline-none transition-all"
-                required
-              />
+              <label htmlFor="custom-item-qty" className="text-xs text-on-surface-variant font-semibold">
+                Kuantitas *
+              </label>
+              <div className={`fahinex-input-group flex items-center bg-surface-dim border rounded-xl overflow-hidden ${customQtyWarning ? 'border-warning' : 'border-outline-variant'}`}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = Math.max(1, (parseInt(customQtyStr, 10) || 1) - 1);
+                    setCustomQtyStr(String(next));
+                    setCustomQtyWarning(null);
+                    setCustomError('');
+                  }}
+                  disabled={parsedCustomQty <= 1}
+                  aria-label="Kurangi kuantitas"
+                  className="px-3 py-2.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                >
+                  <Minus size={14} aria-hidden="true" />
+                </button>
+                <input
+                  id="custom-item-qty"
+                  type="text"
+                  inputMode="numeric"
+                  value={customQtyStr}
+                  onChange={e => {
+                    const res = sanitizeNumericFieldInput(e.target.value, { kind: 'quantity' });
+                    setCustomQtyStr(res.digits);
+                    setCustomQtyWarning(res.warning);
+                    setCustomError('');
+                  }}
+                  className="w-full bg-transparent py-2.5 px-2 text-center text-on-surface font-mono font-bold text-sm focus:outline-none tabular-nums"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cur = parseInt(customQtyStr, 10) || 0;
+                    const maxAllowed =
+                      selectedCatalogRemainingStock !== null && selectedCatalogRemainingStock > 0
+                        ? selectedCatalogRemainingStock
+                        : Number.POSITIVE_INFINITY;
+                    const next = Math.min(maxAllowed, cur + 1);
+                    setCustomQtyStr(String(Math.max(1, next)));
+                    setCustomQtyWarning(null);
+                    setCustomError('');
+                  }}
+                  disabled={
+                    selectedCatalogRemainingStock !== null &&
+                    parsedCustomQty >= selectedCatalogRemainingStock
+                  }
+                  aria-label="Tambah kuantitas"
+                  className="px-3 py-2.5 text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                >
+                  <Plus size={14} aria-hidden="true" />
+                </button>
+              </div>
+              {customQtyWarning && (
+                <p role="status" className="text-[11px] text-warning flex items-start gap-1 leading-snug">
+                  <AlertTriangle size={12} className="shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{customQtyWarning}</span>
+                </p>
+              )}
             </div>
+          </div>
+
+          {/* Live Automatic Unit Price × Quantity Subtotal Preview */}
+          <div className="rounded-xl bg-surface-container-low border border-outline-variant px-3.5 py-2.5 flex items-center justify-between gap-3">
+            <div className="flex flex-col min-w-0">
+              <span className="text-[11px] font-semibold text-on-surface-variant">Subtotal Otomatis</span>
+              <span className="font-mono text-xs text-on-surface-variant tabular-nums">
+                Rp {parsedCustomUnitPrice.toLocaleString('id-ID')} × {parsedCustomQty}
+              </span>
+            </div>
+            <span className="font-mono text-base font-bold text-on-surface tabular-nums shrink-0">
+              Rp {parsedCustomSubtotal.toLocaleString('id-ID')}
+            </span>
           </div>
 
           {customError && (
