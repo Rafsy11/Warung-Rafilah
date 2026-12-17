@@ -673,6 +673,81 @@ export default function StoreSettingsTab({ onToast, tenantId, outletId }: StoreS
             </div>
           </fieldset>
 
+          {/* Per-Device Local Hardware Preferences Fieldset */}
+          <fieldset className="bg-surface-container-lowest border border-outline-variant rounded-xl p-4 sm:p-5 flex flex-col gap-4">
+            <legend id="device-local-prefs-heading" className="px-2 text-xs font-semibold text-on-surface flex items-center gap-1.5">
+              <Laptop size={14} className="text-on-surface-variant" aria-hidden="true" />
+              Preferensi perangkat ini (Lokal)
+            </legend>
+
+            <p className="text-[0.6875rem] text-on-surface-variant leading-relaxed">
+              Tersimpan otomatis hanya pada perangkat ini agar kasir PC desktop (80mm USB/CUPS) dan tablet/HP (58mm Bluetooth/Browser) dapat berjalan bersamaan.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="device-print-mode-override" className="text-xs font-semibold text-on-surface">
+                  Mode Printer Perangkat Ini
+                </label>
+                <select
+                  id="device-print-mode-override"
+                  value={devicePrefs.print_mode_override}
+                  onChange={e => updateLocalDevicePref({ print_mode_override: e.target.value as PrintModeOverride })}
+                  className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-xs text-on-surface focus:border-primary outline-none transition-colors"
+                >
+                  <option value="inherit">Ikuti default outlet ({PRINT_MODE_SHORT_LABEL[printMode]})</option>
+                  <option value="browser">Browser Print / PDF</option>
+                  <option value="bluetooth">
+                    Bluetooth Thermal{bluetoothSupported ? '' : ' (tidak didukung browser ini)'}
+                  </option>
+                  <option value="cups">Server Thermal CUPS</option>
+                </select>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="device-paper-width-override" className="text-xs font-semibold text-on-surface">
+                  Lebar Kertas Perangkat Ini
+                </label>
+                <select
+                  id="device-paper-width-override"
+                  value={String(devicePrefs.paper_width_override)}
+                  onChange={e => {
+                    const val = e.target.value === 'inherit' ? 'inherit' : (Number(e.target.value) as PaperWidthOverride);
+                    updateLocalDevicePref({ paper_width_override: val });
+                  }}
+                  className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-xs text-on-surface focus:border-primary outline-none transition-colors"
+                >
+                  <option value="inherit">Ikuti default outlet ({receiptPaperWidth}mm)</option>
+                  <option value="58">58mm (32 kolom)</option>
+                  <option value="80">80mm (48 kolom)</option>
+                </select>
+              </div>
+            </div>
+
+            <label
+              htmlFor="device-keep-screen-awake"
+              className="flex items-center justify-between gap-4 p-3 rounded-lg bg-surface-dim border border-outline-variant cursor-pointer min-h-[44px]"
+            >
+              <span className="flex flex-col min-w-0">
+                <span className="text-xs font-semibold text-on-surface">
+                  Cegah layar tidur saat shift kasir aktif
+                </span>
+                <span className="text-[0.6875rem] text-on-surface-variant mt-0.5">
+                  Menjaga layar tablet/HP tetap menyala di meja kasir (nonaktif otomatis saat baterai kritis/hemat daya).
+                </span>
+              </span>
+              <input
+                id="device-keep-screen-awake"
+                type="checkbox"
+                role="switch"
+                aria-checked={devicePrefs.keep_screen_awake}
+                checked={devicePrefs.keep_screen_awake}
+                onChange={e => updateLocalDevicePref({ keep_screen_awake: e.target.checked })}
+                className="fahinex-switch shrink-0"
+              />
+            </label>
+          </fieldset>
+
           <div className="flex justify-end pt-1">
             <button
               type="submit"
@@ -693,87 +768,6 @@ export default function StoreSettingsTab({ onToast, tenantId, outletId }: StoreS
             </button>
           </div>
         </form>
-
-        {/* Per-Device Local Hardware Preferences (Saved per browser/device, never overwrites other terminals) */}
-        <section
-          aria-labelledby="device-local-prefs-heading"
-          className="bg-surface-container-lowest border border-outline-variant rounded-xl p-4 sm:p-5 flex flex-col gap-4"
-        >
-          <div className="flex items-start justify-between gap-3 border-b border-outline-variant pb-3">
-            <div className="flex flex-col gap-0.5">
-              <h3 id="device-local-prefs-heading" className="text-xs font-semibold text-on-surface flex items-center gap-1.5">
-                <Laptop size={14} className="text-on-surface-variant" aria-hidden="true" />
-                Preferensi perangkat ini (Lokal)
-              </h3>
-              <p className="text-[0.6875rem] text-on-surface-variant">
-                Tersimpan otomatis hanya pada perangkat ini agar kasir PC desktop (80mm USB/CUPS) dan tablet/HP (58mm Bluetooth/Browser) dapat berjalan bersamaan.
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="device-print-mode-override" className="text-xs font-semibold text-on-surface">
-                Mode Printer Perangkat Ini
-              </label>
-              <select
-                id="device-print-mode-override"
-                value={devicePrefs.print_mode_override}
-                onChange={e => updateLocalDevicePref({ print_mode_override: e.target.value as PrintModeOverride })}
-                className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-xs text-on-surface focus:border-primary outline-none transition-colors"
-              >
-                <option value="inherit">Ikuti default outlet ({PRINT_MODE_SHORT_LABEL[printMode]})</option>
-                <option value="browser">Browser Print / PDF</option>
-                <option value="bluetooth">
-                  Bluetooth Thermal{bluetoothSupported ? '' : ' (tidak didukung browser ini)'}
-                </option>
-                <option value="cups">Server Thermal CUPS</option>
-              </select>
-            </div>
-
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="device-paper-width-override" className="text-xs font-semibold text-on-surface">
-                Lebar Kertas Perangkat Ini
-              </label>
-              <select
-                id="device-paper-width-override"
-                value={String(devicePrefs.paper_width_override)}
-                onChange={e => {
-                  const val = e.target.value === 'inherit' ? 'inherit' : (Number(e.target.value) as PaperWidthOverride);
-                  updateLocalDevicePref({ paper_width_override: val });
-                }}
-                className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-xs text-on-surface focus:border-primary outline-none transition-colors"
-              >
-                <option value="inherit">Ikuti default outlet ({receiptPaperWidth}mm)</option>
-                <option value="58">58mm (32 kolom)</option>
-                <option value="80">80mm (48 kolom)</option>
-              </select>
-            </div>
-          </div>
-
-          <label
-            htmlFor="device-keep-screen-awake"
-            className="flex items-center justify-between gap-4 p-3 rounded-lg bg-surface-dim border border-outline-variant cursor-pointer min-h-[44px]"
-          >
-            <span className="flex flex-col min-w-0">
-              <span className="text-xs font-semibold text-on-surface">
-                Cegah layar tidur saat shift kasir aktif
-              </span>
-              <span className="text-[0.6875rem] text-on-surface-variant mt-0.5">
-                Menjaga layar tablet/HP tetap menyala di meja kasir (nonaktif otomatis saat baterai kritis/hemat daya).
-              </span>
-            </span>
-            <input
-              id="device-keep-screen-awake"
-              type="checkbox"
-              role="switch"
-              aria-checked={devicePrefs.keep_screen_awake}
-              checked={devicePrefs.keep_screen_awake}
-              onChange={e => updateLocalDevicePref({ keep_screen_awake: e.target.checked })}
-              className="fahinex-switch shrink-0"
-            />
-          </label>
-        </section>
       </div>
     </section>
   );
