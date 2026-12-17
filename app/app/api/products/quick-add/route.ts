@@ -3,7 +3,7 @@ import { logStockChange } from '@/lib/product-write';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { z } from 'zod';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
 import { apiError } from '@/lib/api/response';
@@ -20,6 +20,10 @@ const quickAddSchema = z.object({
 export async function POST(request: NextRequest) {
   const forbidden = requireRole(request, ['owner', 'cashier']);
   if (forbidden) return forbidden;
+
+  const tenantRes = resolveTenantContext(request);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
 
   const rateLimited = enforceRateLimit(request, 'API_WRITE', '/api/products/quick-add');
   if (rateLimited) return rateLimited;
@@ -41,7 +45,7 @@ export async function POST(request: NextRequest) {
     const client = await db.connect();
     let inTx = false;
     try {
-      await beginTransaction(client);
+      await beginTransaction(client, tenantCtx);
       inTx = true;
 
       const { rows: existing } = await client.query(
@@ -71,6 +75,7 @@ export async function POST(request: NextRequest) {
         inTx = false;
 
         void logAudit({
+          tenant_id: tenantCtx.tenantId,
           user_id: userId,
           action: 'product_create',
           resource_type: 'product',
@@ -108,6 +113,7 @@ export async function POST(request: NextRequest) {
       inTx = false;
 
       void logAudit({
+        tenant_id: tenantCtx.tenantId,
         user_id: userId,
         action: 'product_create',
         resource_type: 'product',

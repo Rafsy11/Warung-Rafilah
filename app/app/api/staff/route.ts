@@ -1,15 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
 import { requireAuth, requireRole } from '@/lib/rbac';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { validateStaffCreateInput } from '@/lib/staff-validation';
 import { getClientIp, getUserAgent, logAudit } from '@/lib/audit-logger';
+import { withTenantRead, withTenantTransaction } from '@/lib/transaction';
 
 /**
  * GET /api/staff
- * Lists all staff accounts (excluding password hashes) for owners.
+ * Lists all staff accounts belonging to the active tenant (excluding password hashes) for owners.
  */
 export async function GET(req: NextRequest) {
+  const { errorResponse, tenantContext } = requireAuth(req);
+  if (errorResponse) return errorResponse;
+
   const forbidden = requireRole(req, ['owner']);
   if (forbidden) return forbidden;
 
@@ -17,11 +20,25 @@ export async function GET(req: NextRequest) {
   if (rateLimited) return rateLimited;
 
   try {
-    const { rows } = await db.query(
-      `SELECT id, username, full_name, role, is_active, created_at, updated_at
-       FROM core.users
-       ORDER BY is_active DESC, role DESC, created_at ASC`
-    );
+    const rows = await withTenantRead(tenantContext, async client => {
+      const res = await client.query(
+        `SELECT
+           u.id,
+           u.username,
+           u.full_name,
+           m.role,
+           (u.is_active AND m.is_active) AS is_active,
+           u.created_at,
+           u.updated_at
+         FROM core.tenant_memberships m
+         JOIN core.users u ON u.id = m.user_id
+         WHERE m.tenant_id = $1
+         ORDER BY (u.is_active AND m.is_active) DESC, m.role DESC, u.created_at ASC`,
+        [tenantContext.tenantId]
+      );
+      return res.rows;
+    });
+
     return NextResponse.json({ items: rows, total: rows.length });
   } catch (err) {
     console.error('staff GET error:', err);
@@ -31,10 +48,10 @@ export async function GET(req: NextRequest) {
 
 /**
  * POST /api/staff
- * Creates a new owner or cashier staff account with bcrypt-hashed PIN.
+ * Creates a new owner or cashier staff account scoped to the caller's tenant & outlet.
  */
 export async function POST(req: NextRequest) {
-  const { errorResponse, userId } = requireAuth(req);
+  const { errorResponse, userId, tenantContext } = requireAuth(req);
   if (errorResponse) return errorResponse;
 
   const forbidden = requireRole(req, ['owner']);
@@ -58,31 +75,49 @@ export async function POST(req: NextRequest) {
   const { username, full_name, role, pin } = validation.data;
 
   try {
-    const existing = await db.query('SELECT id FROM core.users WHERE LOWER(username) = LOWER($1)', [username]);
-    if (existing.rows.length > 0) {
+    const result = await withTenantTransaction(tenantContext, async client => {
+      const existing = await client.query(
+        'SELECT id FROM core.users WHERE LOWER(username) = LOWER($1)',
+        [username]
+      );
+      if (existing.rows.length > 0) {
+        return { conflict: true as const };
+      }
+
+      const { rows } = await client.query(
+        `INSERT INTO core.users (username, pin_hash, full_name, role, is_active)
+         VALUES ($1, crypt($2, gen_salt('bf', 10)), $3, $4, true)
+         RETURNING id, username, full_name, role, is_active, created_at, updated_at`,
+        [username, pin, full_name, role]
+      );
+
+      const created = rows[0];
+      await client.query(
+        `INSERT INTO core.tenant_memberships (tenant_id, user_id, outlet_id, role, is_active)
+         VALUES ($1, $2, $3, $4, true)`,
+        [tenantContext.tenantId, created.id, tenantContext.outletId, role]
+      );
+
+      return { conflict: false as const, staff: created };
+    });
+
+    if (result.conflict) {
       return NextResponse.json({ error: `Username "${username}" sudah digunakan.` }, { status: 409 });
     }
 
-    const { rows } = await db.query(
-      `INSERT INTO core.users (username, pin_hash, full_name, role, is_active)
-       VALUES ($1, crypt($2, gen_salt('bf', 10)), $3, $4, true)
-       RETURNING id, username, full_name, role, is_active, created_at, updated_at`,
-      [username, pin, full_name, role]
-    );
-
-    const created = rows[0];
     await logAudit({
-      user_id: userId || undefined,
+      tenant_id: tenantContext.tenantId,
+      user_id: userId,
       action: 'staff_create',
       resource_type: 'user',
-      resource_id: String(created.id),
+      resource_id: String(result.staff.id),
       ip_address: getClientIp(req),
       user_agent: getUserAgent(req),
       metadata: { username, role },
       status: 'success',
     });
 
-    return NextResponse.json({ staff: created }, { status: 201 });
+    return NextResponse.json({ staff: result.staff }, { status: 201 });
   } catch (err) {
     console.error('staff POST error:', err);
     return NextResponse.json({ error: 'Gagal membuat akun karyawan.' }, { status: 500 });

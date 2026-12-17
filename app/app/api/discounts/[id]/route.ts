@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { db } from '@/lib/db';
 import { z } from 'zod';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
+import { tenantQuery, withTenantTransaction } from '@/lib/transaction';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { apiError, parseUuidParam } from '@/lib/api/response';
 
@@ -18,6 +18,10 @@ const discountUpdateSchema = z.object({
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const forbidden = requireRole(req, ['owner']);
   if (forbidden) return forbidden;
+
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
 
   const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/discounts/[id]');
   if (rateLimited) return rateLimited;
@@ -41,55 +45,62 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       );
     }
 
-    const curRes = await db.query('SELECT * FROM warung.discounts WHERE id = $1', [id]);
-    if (curRes.rows.length === 0) {
-      return apiError('not_found', 'Diskon tidak ditemukan.', 404);
-    }
-    const current = curRes.rows[0];
-
-    const updates = parsed.data;
-    const finalType = updates.discount_type ?? current.discount_type;
-    const finalValueType = updates.value_type ?? current.value_type;
-    const finalValue = updates.discount_value ?? Number(current.discount_value);
-    const finalProductId = 'product_id' in updates ? updates.product_id : current.product_id;
-
-    if (finalType === 'product' && !finalProductId) {
-      return apiError('validation_error', 'Diskon produk wajib menentukan produk.', 400);
-    }
-    if (finalValueType === 'percentage' && finalValue > 100) {
-      return apiError('validation_error', 'Diskon persentase maksimal 100%.', 400);
-    }
-
-    const setClauses: string[] = [];
-    const values: unknown[] = [];
-    let idx = 1;
-
-    for (const [key, value] of Object.entries(updates)) {
-      if (value !== undefined) {
-        setClauses.push(`${key} = $${idx}`);
-        if (key === 'product_id' && finalType === 'global') {
-          values.push(null);
-        } else {
-          values.push(value);
-        }
-        idx++;
+    const result = await withTenantTransaction(tenantCtx, async client => {
+      const curRes = await client.query('SELECT * FROM warung.discounts WHERE id = $1 FOR UPDATE', [id]);
+      if (curRes.rows.length === 0) {
+        return { kind: 'not_found' as const };
       }
-    }
+      const current = curRes.rows[0];
 
-    if (setClauses.length === 0) {
-      return apiError('bad_request', 'Tidak ada perubahan yang dikirim.', 400);
-    }
+      const updates = parsed.data;
+      const finalType = updates.discount_type ?? current.discount_type;
+      const finalValueType = updates.value_type ?? current.value_type;
+      const finalValue = updates.discount_value ?? Number(current.discount_value);
+      const finalProductId = 'product_id' in updates ? updates.product_id : current.product_id;
 
-    values.push(id);
-    const query = `
-      UPDATE warung.discounts
-      SET ${setClauses.join(', ')}, updated_at = NOW()
-      WHERE id = $${idx}
-      RETURNING id, name, discount_type, value_type, discount_value::float as discount_value, product_id, min_purchase_amount::float as min_purchase_amount, is_active
-    `;
+      if (finalType === 'product' && !finalProductId) {
+        return { kind: 'validation' as const, message: 'Diskon produk wajib menentukan produk.' };
+      }
+      if (finalValueType === 'percentage' && finalValue > 100) {
+        return { kind: 'validation' as const, message: 'Diskon persentase maksimal 100%.' };
+      }
 
-    const { rows } = await db.query(query, values);
-    return NextResponse.json({ success: true, discount: rows[0] });
+      const setClauses: string[] = [];
+      const values: unknown[] = [];
+      let idx = 1;
+
+      for (const [key, value] of Object.entries(updates)) {
+        if (value !== undefined) {
+          setClauses.push(`${key} = $${idx}`);
+          if (key === 'product_id' && finalType === 'global') {
+            values.push(null);
+          } else {
+            values.push(value);
+          }
+          idx++;
+        }
+      }
+
+      if (setClauses.length === 0) {
+        return { kind: 'bad_request' as const, message: 'Tidak ada perubahan yang dikirim.' };
+      }
+
+      values.push(id);
+      const query = `
+        UPDATE warung.discounts
+        SET ${setClauses.join(', ')}, updated_at = NOW()
+        WHERE id = $${idx}
+        RETURNING id, name, discount_type, value_type, discount_value::float as discount_value, product_id, min_purchase_amount::float as min_purchase_amount, is_active
+      `;
+
+      const { rows } = await client.query(query, values);
+      return { kind: 'ok' as const, discount: rows[0] };
+    });
+
+    if (result.kind === 'not_found') return apiError('not_found', 'Diskon tidak ditemukan.', 404);
+    if (result.kind === 'validation') return apiError('validation_error', result.message, 400);
+    if (result.kind === 'bad_request') return apiError('bad_request', result.message, 400);
+    return NextResponse.json({ success: true, discount: result.discount });
   } catch (err) {
     console.error('discounts PUT error:', err);
     return apiError('internal_error', 'Gagal memperbarui diskon.', 500);
@@ -99,6 +110,10 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const forbidden = requireRole(req, ['owner']);
   if (forbidden) return forbidden;
+
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
 
   const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/discounts/[id]');
   if (rateLimited) return rateLimited;
@@ -110,7 +125,12 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   }
 
   try {
-    const { rows } = await db.query('DELETE FROM warung.discounts WHERE id = $1 RETURNING id', [id]);
+    const { rows } = await tenantQuery(
+      tenantCtx,
+      'DELETE FROM warung.discounts WHERE id = $1 RETURNING id',
+      [id],
+      { lock: true }
+    );
     if (rows.length === 0) {
       return apiError('not_found', 'Diskon tidak ditemukan.', 404);
     }

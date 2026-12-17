@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { z } from 'zod';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { ensureCupsProxy } from '@/lib/print/proxy';
 import { getStoreSettings } from '@/lib/store-settings';
@@ -186,6 +186,10 @@ export async function POST(req: Request) {
   const forbidden = requireRole(req, ['owner', 'cashier']);
   if (forbidden) return forbidden;
 
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
+
   const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/print');
   if (rateLimited) return rateLimited;
 
@@ -205,7 +209,7 @@ export async function POST(req: Request) {
 
   const tempPath = path.join(os.tmpdir(), `fahinex-receipt-${randomUUID()}.bin`);
   try {
-    const store = await getStoreSettings();
+    const store = await getStoreSettings(tenantCtx);
     const buffer = buildRawReceiptText(parsed.data, store);
 
     await fs.writeFile(tempPath, buffer, { mode: 0o600 });

@@ -5,6 +5,7 @@ import { rateLimiter, RATE_LIMITS, getRateLimitActor } from '@/lib/rate-limiter'
 import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
 import { validateRequest, loginSchema } from '@/lib/validation';
 import { getJwtSecret } from '@/lib/runtime-env';
+import { DEFAULT_OUTLET_ID, DEFAULT_TENANT_ID } from '@/lib/tenant';
 
 const JWT_SECRET = getJwtSecret();
 const SESSION_DURATION_DEFAULT_SEC = 60 * 60 * 24;
@@ -13,19 +14,18 @@ const SESSION_DURATION_REMEMBER_SEC = 60 * 60 * 24 * 30;
 export async function POST(req: Request) {
   const ip = getClientIp(req);
   const userAgent = getUserAgent(req);
-  
+
   try {
-    // Parse & validate input
     const body = await req.json();
     const validation = validateRequest(loginSchema, body);
-    
+
     if (!validation.success) {
       await logAudit({
         action: 'login_failed',
         ip_address: ip,
         user_agent: userAgent,
         status: 'failed',
-        error_message: validation.error
+        error_message: validation.error,
       });
       return NextResponse.json(
         { error: { code: 'validation_error', message: validation.error } },
@@ -50,18 +50,18 @@ export async function POST(req: Request) {
         user_agent: userAgent,
         status: 'failed',
         error_message: 'IP rate limit exceeded',
-        metadata: { username }
+        metadata: { username },
       });
       return NextResponse.json(
-        { 
-          error: { 
-            code: 'rate_limited', 
-            message: `Terlalu banyak percobaan dari IP ini. Tunggu ${retryAfter} detik.` 
-          } 
+        {
+          error: {
+            code: 'rate_limited',
+            message: `Terlalu banyak percobaan dari IP ini. Tunggu ${retryAfter} detik.`,
+          },
         },
-        { 
+        {
           status: 429,
-          headers: { 'Retry-After': retryAfter.toString() }
+          headers: { 'Retry-After': retryAfter.toString() },
         }
       );
     }
@@ -76,18 +76,18 @@ export async function POST(req: Request) {
         user_agent: userAgent,
         status: 'failed',
         error_message: 'User rate limit exceeded',
-        metadata: { username }
+        metadata: { username },
       });
       return NextResponse.json(
-        { 
-          error: { 
-            code: 'rate_limited', 
-            message: `Terlalu banyak percobaan untuk akun ini. Coba lagi dalam ${retryAfter} detik.` 
-          } 
+        {
+          error: {
+            code: 'rate_limited',
+            message: `Terlalu banyak percobaan untuk akun ini. Coba lagi dalam ${retryAfter} detik.`,
+          },
         },
-        { 
+        {
           status: 429,
-          headers: { 'Retry-After': retryAfter.toString() }
+          headers: { 'Retry-After': retryAfter.toString() },
         }
       );
     }
@@ -99,8 +99,9 @@ export async function POST(req: Request) {
     );
     const candidate = lookup.rows[0];
     const dummyHash = '$2a$12$e8Y5lqfQvM1wS5YgC6eIquP9lC6dC0x7.hEaL1lG6qJ2bC8kL4e2G';
-    const verified = await pool.query('SELECT crypt($1,$2) = $2 AS valid', [pin,candidate?.pin_hash || dummyHash]);
+    const verified = await pool.query('SELECT crypt($1,$2) = $2 AS valid', [pin, candidate?.pin_hash || dummyHash]);
     const rows = candidate?.is_active && verified.rows[0].valid ? [candidate] : [];
+
     if (rows.length === 0) {
       const remaining = rateLimiter.getRemainingAttempts(rateLimitKey, RATE_LIMITS.LOGIN.limit, RATE_LIMITS.LOGIN.windowMs);
 
@@ -110,81 +111,172 @@ export async function POST(req: Request) {
         user_agent: userAgent,
         status: 'failed',
         error_message: 'Invalid credentials',
-        metadata: { username, remaining_attempts: remaining }
+        metadata: { username, remaining_attempts: remaining },
       });
-      
+
       return NextResponse.json(
-        { 
-          error: { 
-            code: 'invalid_credentials', 
-            message: `Username atau password salah.${remaining <= 2 && remaining > 0 ? ` Sisa percobaan: ${remaining} kali.` : ''}` 
-          } 
+        {
+          error: {
+            code: 'invalid_credentials',
+            message: `Username atau password salah.${remaining <= 2 && remaining > 0 ? ` Sisa percobaan: ${remaining} kali.` : ''}`,
+          },
         },
-        { 
+        {
           status: 401,
           headers: {
-            'X-RateLimit-Remaining': remaining.toString()
-          }
+            'X-RateLimit-Remaining': remaining.toString(),
+          },
         }
       );
     }
 
     const user = rows[0];
 
+    // Resolve active tenant & outlet membership for the authenticated user
+    const membershipRes = await pool.query(
+      `SELECT
+         m.tenant_id,
+         COALESCE(m.outlet_id, o.id) AS outlet_id,
+         m.role AS membership_role,
+         t.name AS tenant_name,
+         t.slug AS tenant_slug,
+         COALESCE(mo.name, o.name) AS outlet_name
+       FROM core.tenant_memberships m
+       JOIN core.tenants t ON t.id = m.tenant_id
+       LEFT JOIN core.outlets mo ON mo.id = m.outlet_id AND mo.tenant_id = m.tenant_id AND mo.is_active = true
+       LEFT JOIN core.outlets o ON o.tenant_id = m.tenant_id AND o.is_default = true AND o.is_active = true
+       WHERE m.user_id = $1
+         AND m.is_active = true
+         AND t.status IN ('active', 'trial')
+         AND COALESCE(mo.id, o.id) IS NOT NULL
+       ORDER BY m.created_at ASC
+       LIMIT 1`,
+      [user.id]
+    );
+
+    let membership = membershipRes.rows[0];
+    if (!membership && process.env.REQUIRE_EXPLICIT_TENANT_MEMBERSHIP !== 'true') {
+      // Single-store legacy compatibility: only attach users with zero membership rows at all
+      // (e.g. CLI seed / SQL-provisioned users); suspended/deactivated tenant memberships stay blocked.
+      const anyMembership = await pool.query(
+        'SELECT 1 FROM core.tenant_memberships WHERE user_id = $1 LIMIT 1',
+        [user.id]
+      );
+      if (anyMembership.rows.length === 0) {
+        const defaultRole = user.role === 'owner' ? 'owner' : 'cashier';
+        await pool.query(
+          `INSERT INTO core.tenant_memberships (tenant_id, user_id, outlet_id, role, is_active)
+           VALUES ($1, $2, $3, $4, true)
+           ON CONFLICT (tenant_id, user_id) DO NOTHING`,
+          [DEFAULT_TENANT_ID, user.id, DEFAULT_OUTLET_ID, defaultRole]
+        );
+        const retryRes = await pool.query(
+          `SELECT
+             m.tenant_id,
+             COALESCE(m.outlet_id, o.id) AS outlet_id,
+             m.role AS membership_role,
+             t.name AS tenant_name,
+             t.slug AS tenant_slug,
+             o.name AS outlet_name
+           FROM core.tenant_memberships m
+           JOIN core.tenants t ON t.id = m.tenant_id
+           JOIN core.outlets o ON o.id = COALESCE(m.outlet_id, $2) AND o.tenant_id = m.tenant_id
+           WHERE m.user_id = $1 AND m.tenant_id = $3 AND m.is_active = true AND t.status IN ('active', 'trial')
+           LIMIT 1`,
+          [user.id, DEFAULT_OUTLET_ID, DEFAULT_TENANT_ID]
+        );
+        membership = retryRes.rows[0];
+      }
+    }
+
+    if (!membership) {
+      await logAudit({
+        user_id: user.id,
+        action: 'login_failed',
+        ip_address: ip,
+        user_agent: userAgent,
+        status: 'failed',
+        error_message: 'No active tenant membership',
+        metadata: { username: user.username },
+      });
+      return NextResponse.json(
+        { error: { code: 'tenant_inactive', message: 'Akun belum terhubung ke toko aktif.' } },
+        { status: 403 }
+      );
+    }
+
+    const effectiveRole = String(membership.membership_role);
+    const tenantId = String(membership.tenant_id);
+    const outletId = String(membership.outlet_id);
+
     // Sign JWT manually (no external lib dependency)
-    const header     = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+    const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
     const payloadObj = {
-      sub:       user.id,
-      username:  user.username,
+      sub: user.id,
+      username: user.username,
       full_name: user.full_name,
-      role:      user.role,
-      jti:       crypto.randomUUID(),
-      exp:       Math.floor(Date.now() / 1000) + sessionDurationSec,
+      role: effectiveRole,
+      tenant_id: tenantId,
+      outlet_id: outletId,
+      jti: crypto.randomUUID(),
+      exp: Math.floor(Date.now() / 1000) + sessionDurationSec,
     };
-    const payload   = Buffer.from(JSON.stringify(payloadObj)).toString('base64url');
+    const payload = Buffer.from(JSON.stringify(payloadObj)).toString('base64url');
     const signature = crypto
       .createHmac('sha256', JWT_SECRET)
       .update(`${header}.${payload}`)
       .digest('base64url');
     const token = `${header}.${payload}.${signature}`;
 
-    await pool.query('INSERT INTO core.sessions(token_hash,user_id,expires_at) VALUES ($1,$2,to_timestamp($3))', [crypto.createHash('sha256').update(token).digest('hex'),user.id,payloadObj.exp]);
+    await pool.query(
+      'INSERT INTO core.sessions (token_hash, user_id, tenant_id, outlet_id, expires_at) VALUES ($1, $2, $3, $4, to_timestamp($5))',
+      [crypto.createHash('sha256').update(token).digest('hex'), user.id, tenantId, outletId, payloadObj.exp]
+    );
     await pool.query('DELETE FROM core.sessions WHERE expires_at < now()');
-    // Reset rate limits on successful login
     rateLimiter.reset(rateLimitKey);
 
-    
-    // Log successful login
     await logAudit({
+      tenant_id: tenantId,
       user_id: user.id,
       action: 'login_success',
       ip_address: ip,
       user_agent: userAgent,
       status: 'success',
-      metadata: { username: user.username, role: user.role }
+      metadata: { username: user.username, role: effectiveRole, outlet_id: outletId },
     });
-    
+
     const res = NextResponse.json({
-      user: { id: user.id, username: user.username, full_name: user.full_name, role: user.role },
+      user: {
+        id: user.id,
+        username: user.username,
+        full_name: user.full_name,
+        role: effectiveRole,
+        tenant_id: tenantId,
+        outlet_id: outletId,
+        tenant_name: membership.tenant_name,
+        outlet_name: membership.outlet_name,
+      },
     });
 
     const forwardedProto = req.headers.get('x-forwarded-proto');
     const cfVisitor = req.headers.get('cf-visitor');
-    const isHttps = forwardedProto === 'https' || (cfVisitor && cfVisitor.includes('https')) || new URL(req.url).protocol === 'https:';
+    const isHttps =
+      forwardedProto === 'https' ||
+      (cfVisitor && cfVisitor.includes('https')) ||
+      new URL(req.url).protocol === 'https:';
 
     res.cookies.set(process.env.SESSION_COOKIE_NAME || 'pos_session', token, {
       httpOnly: true,
-      secure:   isHttps || process.env.NODE_ENV === 'production',
+      secure: isHttps || process.env.NODE_ENV === 'production',
       sameSite: 'lax',
-      path:     '/',
-      maxAge:   sessionDurationSec,
+      path: '/',
+      maxAge: sessionDurationSec,
     });
-
 
     return res;
   } catch (caught) {
-      const err = caught instanceof Error ? caught : new Error(String(caught));
-    console.error("Login API Error:", err);
+    const err = caught instanceof Error ? caught : new Error(String(caught));
+    console.error('Login API Error:', err);
     return NextResponse.json(
       { error: { code: 'internal_error', message: 'Terjadi kesalahan server.' } },
       { status: 500 }

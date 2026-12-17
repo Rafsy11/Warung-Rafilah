@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
+import { tenantQuery } from '@/lib/transaction';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { apiError, parseUuidParam } from '@/lib/api/response';
 
@@ -10,6 +10,10 @@ const MAX_CREDIT_LIMIT = 1_000_000_000;
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const forbidden = requireRole(req, ['owner']);
   if (forbidden) return forbidden;
+
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
 
   const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/customers/[id]');
   if (rateLimited) return rateLimited;
@@ -40,11 +44,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       return apiError('validation_error', 'Batas kredit harus bernilai 0 atau lebih.', 400);
     }
 
-    const { rowCount } = await db.query(
+    const { rowCount } = await tenantQuery(
+      tenantCtx,
       `UPDATE warung.customers
        SET name = $1, phone = $2, address = $3, credit_limit = $4, updated_at = NOW()
        WHERE id = $5 AND is_active = true`,
-      [name, phone || null, address || null, limit, id]
+      [name, phone || null, address || null, limit, id],
+      { lock: true }
     );
     if (rowCount === 0) {
       return apiError('not_found', 'Pelanggan tidak ditemukan atau tidak aktif.', 404);
@@ -64,6 +70,10 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   const forbidden = requireRole(req, ['owner']);
   if (forbidden) return forbidden;
 
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
+
   const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/customers/[id]');
   if (rateLimited) return rateLimited;
 
@@ -74,9 +84,11 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   }
 
   try {
-    const { rowCount } = await db.query(
+    const { rowCount } = await tenantQuery(
+      tenantCtx,
       `UPDATE warung.customers SET is_active = false, updated_at = NOW() WHERE id = $1`,
-      [id]
+      [id],
+      { lock: true }
     );
     if (rowCount === 0) {
       return apiError('not_found', 'Pelanggan tidak ditemukan.', 404);

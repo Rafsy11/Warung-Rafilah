@@ -5,9 +5,10 @@ import { getPublicStoreBranding } from '@/lib/store-settings';
  * GET /api/store-settings/public
  * Returns minimal public store identity (name & subtitle) for unauthenticated pages such as Login.
  */
-export async function GET() {
+export async function GET(req?: Request) {
   try {
-    const branding = await getPublicStoreBranding();
+    const tenantSlug = req ? new URL(req.url).searchParams.get('tenant') : null;
+    const branding = await getPublicStoreBranding(tenantSlug);
     return NextResponse.json(branding);
   } catch (err) {
     console.error('Error fetching public store branding:', err);

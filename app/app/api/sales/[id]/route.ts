@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
+import { withTenantRead } from '@/lib/transaction';
 import { apiError, parseUuidParam } from '@/lib/api/response';
 
 /**
@@ -13,6 +13,10 @@ export async function GET(
 ) {
   const forbidden = requireRole(req, ['owner', 'cashier']);
   if (forbidden) return forbidden;
+
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
 
   const { id: rawId } = await params;
   const id = parseUuidParam(rawId);
@@ -27,49 +31,57 @@ export async function GET(
     const scopeClause = userRole === 'owner' ? '' : ' AND s.cashier_id = $2';
     const saleParams = userRole === 'owner' ? [id] : [id, userId];
 
-    const saleRes = await db.query(
-      `SELECT
-         s.id,
-         s.transaction_code,
-         s.subtotal::float AS subtotal,
-         COALESCE(s.discount, 0)::float AS discount,
-         s.total_amount::float AS total_amount,
-         s.payment_method,
-         COALESCE(s.payment_received, 0)::float AS payment_received,
-         COALESCE(s.change_given, 0)::float AS change_given,
-         COALESCE(s.split_cash_amount, 0)::float AS split_cash_amount,
-         COALESCE(s.split_qris_amount, 0)::float AS split_qris_amount,
-         s.status,
-         s.created_at,
-         COALESCE(u.full_name, u.username, 'Kasir') AS cashier_name
-       FROM warung.sales s
-       LEFT JOIN core.users u ON u.id = s.cashier_id
-       WHERE s.id = $1${scopeClause}
-       LIMIT 1`,
-      saleParams
-    );
+    const result = await withTenantRead(tenantCtx, async client => {
+      const saleRes = await client.query(
+        `SELECT
+           s.id,
+           s.transaction_code,
+           s.subtotal::float AS subtotal,
+           COALESCE(s.discount, 0)::float AS discount,
+           s.total_amount::float AS total_amount,
+           s.payment_method,
+           COALESCE(s.payment_received, 0)::float AS payment_received,
+           COALESCE(s.change_given, 0)::float AS change_given,
+           COALESCE(s.split_cash_amount, 0)::float AS split_cash_amount,
+           COALESCE(s.split_qris_amount, 0)::float AS split_qris_amount,
+           s.status,
+           s.created_at,
+           COALESCE(u.full_name, u.username, 'Kasir') AS cashier_name
+         FROM warung.sales s
+         LEFT JOIN core.users u ON u.id = s.cashier_id
+         WHERE s.id = $1${scopeClause}
+         LIMIT 1`,
+        saleParams
+      );
 
-    if (saleRes.rows.length === 0) {
+      if (saleRes.rows.length === 0) {
+        return null;
+      }
+
+      const itemsRes = await client.query(
+        `SELECT
+           COALESCE(p.name, si.custom_name, 'Item Manual') AS name,
+           si.qty::float AS qty,
+           si.unit_price::float AS unit_price,
+           si.subtotal::float AS subtotal
+         FROM warung.sale_items si
+         LEFT JOIN warung.products p ON p.id = si.product_id
+         WHERE si.sale_id = $1
+         ORDER BY si.id ASC`,
+        [id]
+      );
+
+      return { sale: saleRes.rows[0], itemRows: itemsRes.rows };
+    });
+
+    if (!result) {
       return apiError('not_found', 'Transaksi tidak ditemukan.', 404);
     }
 
-    const itemsRes = await db.query(
-      `SELECT
-         COALESCE(p.name, si.custom_name, 'Item Manual') AS name,
-         si.qty::float AS qty,
-         si.unit_price::float AS unit_price,
-         si.subtotal::float AS subtotal
-       FROM warung.sale_items si
-       LEFT JOIN warung.products p ON p.id = si.product_id
-       WHERE si.sale_id = $1
-       ORDER BY si.id ASC`,
-      [id]
-    );
-
-    const s = saleRes.rows[0];
+    const s = result.sale;
     const items =
-      itemsRes.rows.length > 0
-        ? itemsRes.rows
+      result.itemRows.length > 0
+        ? result.itemRows
         : [{ name: 'Transaksi Kasir', qty: 1, unit_price: s.total_amount, subtotal: s.total_amount }];
 
     return NextResponse.json({

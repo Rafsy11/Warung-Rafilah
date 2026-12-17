@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
 import { z } from 'zod';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
+import { withTenantTransaction } from '@/lib/transaction';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { apiError } from '@/lib/api/response';
 
@@ -16,6 +16,10 @@ const DEFAULT_CREDIT_LIMIT = 500_000;
 export async function POST(request: NextRequest) {
   const forbidden = requireRole(request, ['owner', 'cashier']);
   if (forbidden) return forbidden;
+
+  const tenantRes = resolveTenantContext(request);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
 
   const rateLimited = enforceRateLimit(request, 'API_WRITE', '/api/customers/quick-add');
   if (rateLimited) return rateLimited;
@@ -33,25 +37,29 @@ export async function POST(request: NextRequest) {
     const { name, phone, credit_limit } = parsed.data;
     const limit = credit_limit ?? DEFAULT_CREDIT_LIMIT;
 
-    const { rows: existing } = await db.query(
-      `SELECT id, name, phone, address, credit_limit, current_debt
-       FROM warung.customers
-       WHERE LOWER(name) = LOWER($1) AND is_active = true`,
-      [name]
-    );
+    const result = await withTenantTransaction(tenantCtx, async client => {
+      const { rows: existing } = await client.query(
+        `SELECT id, name, phone, address, credit_limit, current_debt
+         FROM warung.customers
+         WHERE LOWER(name) = LOWER($1) AND is_active = true`,
+        [name]
+      );
 
-    if (existing.length > 0) {
-      return NextResponse.json({ customer: existing[0], existing: true }, { status: 200 });
-    }
+      if (existing.length > 0) {
+        return { customer: existing[0], existing: true as const };
+      }
 
-    const { rows } = await db.query(
-      `INSERT INTO warung.customers (name, phone, credit_limit)
-       VALUES ($1, $2, $3)
-       RETURNING id, name, phone, address, credit_limit, current_debt`,
-      [name, phone || null, limit]
-    );
+      const { rows } = await client.query(
+        `INSERT INTO warung.customers (name, phone, credit_limit)
+         VALUES ($1, $2, $3)
+         RETURNING id, name, phone, address, credit_limit, current_debt`,
+        [name, phone || null, limit]
+      );
 
-    return NextResponse.json({ customer: rows[0], existing: false }, { status: 201 });
+      return { customer: rows[0], existing: false as const };
+    });
+
+    return NextResponse.json(result, { status: result.existing ? 200 : 201 });
   } catch (err) {
     console.error('Quick-add customer error:', err);
     return apiError('internal_error', 'Gagal menyimpan pelanggan.', 500);

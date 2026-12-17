@@ -1,11 +1,11 @@
 import { z } from 'zod';
-import { beginTransaction } from '@/lib/transaction';
+import { beginTransaction, withTenantRead } from '@/lib/transaction';
 import { logStockChange } from '@/lib/product-write';
 import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
 import { apiError } from '@/lib/api/response';
 import { NextResponse } from 'next/server';
 import { db as pool } from '@/lib/db';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 
 const masterProductSchema = z.object({
@@ -30,6 +30,10 @@ export async function GET(req: Request) {
   const forbidden = requireRole(req, ['owner', 'cashier']);
   if (forbidden) return forbidden;
 
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
+
   const rateLimited = enforceRateLimit(req, 'API_GENERAL', '/api/check-master-product');
   if (rateLimited) return rateLimited;
 
@@ -50,7 +54,20 @@ export async function GET(req: Request) {
       : `SELECT id, barcode, name AS nama_barang, category AS kategori, unit, sell_price, stock_qty, reorder_threshold
          FROM warung.products WHERE barcode = $1 AND is_active = true LIMIT 1`;
 
-    const { rows: activeRows } = await pool.query(activeQuery, [barcode]);
+    const { activeRows, masterRows } = await withTenantRead(tenantCtx, async client => {
+      const active = await client.query(activeQuery, [barcode]);
+      if (active.rows.length > 0) {
+        return { activeRows: active.rows, masterRows: [] };
+      }
+      const master = await client.query(
+        `SELECT barcode, nama_barang, kategori, brand
+         FROM warung.local_master_products
+         WHERE barcode = $1
+         LIMIT 1`,
+        [barcode]
+      );
+      return { activeRows: [], masterRows: master.rows };
+    });
 
     if (activeRows.length > 0) {
       const queryTimeMs = (performance.now() - startTime).toFixed(2);
@@ -62,14 +79,6 @@ export async function GET(req: Request) {
         message: 'Produk sudah ada di stok aktif toko (Restock/Edit Harga).',
       });
     }
-
-    const masterQuery = `
-      SELECT barcode, nama_barang, kategori, brand
-      FROM warung.local_master_products
-      WHERE barcode = $1
-      LIMIT 1
-    `;
-    const { rows: masterRows } = await pool.query(masterQuery, [barcode]);
 
     if (masterRows.length > 0) {
       const queryTimeMs = (performance.now() - startTime).toFixed(2);
@@ -104,6 +113,10 @@ export async function POST(req: Request) {
   const forbidden = requireRole(req, ['owner']);
   if (forbidden) return forbidden;
 
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
+
   const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/check-master-product');
   if (rateLimited) return rateLimited;
 
@@ -126,7 +139,7 @@ export async function POST(req: Request) {
   let inTx = false;
 
   try {
-    await beginTransaction(client);
+    await beginTransaction(client, tenantCtx);
     inTx = true;
 
     await client.query(`SELECT set_config('app.price_change_source', 'master_product_learn', true)`);
@@ -152,9 +165,9 @@ export async function POST(req: Request) {
 
     const { rows: inventoryRows } = await client.query(
       `INSERT INTO warung.products
-       (barcode, name, category, unit, cost_price, sell_price, stock_qty, reorder_threshold)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       ON CONFLICT (barcode) DO UPDATE SET
+       (tenant_id, outlet_id, barcode, name, category, unit, cost_price, sell_price, stock_qty, reorder_threshold)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       ON CONFLICT (tenant_id, outlet_id, barcode) DO UPDATE SET
          name = EXCLUDED.name,
          category = EXCLUDED.category,
          unit = EXCLUDED.unit,
@@ -166,6 +179,8 @@ export async function POST(req: Request) {
          updated_at = now()
        RETURNING *`,
       [
+        tenantCtx.tenantId,
+        tenantCtx.outletId,
         data.barcode,
         data.name,
         data.category,
@@ -193,6 +208,7 @@ export async function POST(req: Request) {
     inTx = false;
 
     void logAudit({
+      tenant_id: tenantCtx.tenantId,
       user_id: userId,
       action: existingRes.rows.length > 0 ? 'product_update' : 'product_create',
       resource_type: 'product',

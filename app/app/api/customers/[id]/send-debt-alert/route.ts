@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
+import { tenantQuery } from '@/lib/transaction';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { getStoreSettings } from '@/lib/store-settings';
 import { apiError, parseUuidParam } from '@/lib/api/response';
@@ -13,6 +13,10 @@ export async function POST(
 ) {
   const forbidden = requireRole(req, ['owner', 'cashier']);
   if (forbidden) return forbidden;
+
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
 
   const rateLimited = enforceRateLimit(req, 'WEBHOOK', '/api/customers/send-debt-alert');
   if (rateLimited) return rateLimited;
@@ -28,11 +32,13 @@ export async function POST(
     const alertType = type === 'new_debt' ? 'new_debt' : 'reminder';
     const amountNum = Number(amount || 0);
 
-    const { rows } = await db.query(
+    const { rows } = await tenantQuery(
+      tenantCtx,
       `SELECT name, phone, current_debt, credit_limit
        FROM warung.customers
        WHERE id = $1 AND is_active = true`,
-      [id]
+      [id],
+      { readOnly: true }
     );
 
     if (rows.length === 0) {
@@ -49,7 +55,7 @@ export async function POST(
       return apiError('webhook_not_configured', 'Webhook notifikasi piutang (N8N_DEBT_ALERT_WEBHOOK_URL) belum dikonfigurasi.', 503);
     }
 
-    const storeSettings = await getStoreSettings();
+    const storeSettings = await getStoreSettings(tenantCtx);
     const n8nRes = await fetch(webhookUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

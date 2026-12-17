@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { db as pool } from '@/lib/db';
+import { resolveTenantContext } from '@/lib/rbac';
+import { tenantQuery } from '@/lib/transaction';
 
 export async function GET(req: Request) {
   const userRole = req.headers.get('x-user-role');
@@ -10,8 +11,13 @@ export async function GET(req: Request) {
     );
   }
 
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
+
   try {
-    const { rows } = await pool.query(
+    const { rows } = await tenantQuery(
+      tenantCtx,
       `SELECT 
          sm.movement_type,
          COUNT(*)::int as total_occurrences,
@@ -20,7 +26,9 @@ export async function GET(req: Request) {
        FROM warung.stock_movements sm
        JOIN warung.products p ON sm.product_id = p.id
        WHERE sm.movement_type IN ('damaged', 'expired', 'stolen')
-       GROUP BY sm.movement_type`
+       GROUP BY sm.movement_type`,
+      [],
+      { readOnly: true }
     );
 
     return NextResponse.json({ summary: rows });

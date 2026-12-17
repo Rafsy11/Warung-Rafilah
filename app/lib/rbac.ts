@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { resolveTenantContext, type TenantContext } from '@/lib/tenant';
 
 export type UserRole = 'owner' | 'cashier';
 
@@ -15,7 +16,23 @@ export function requireRole(req: Request, allowedRoles: readonly UserRole[]) {
   return null;
 }
 
-export function requireAuth(req: Request) {
+export function requireAuth(req: Request):
+  | {
+      errorResponse: NextResponse;
+      userId: null;
+      userRole: null;
+      tenantId: null;
+      outletId: null;
+      tenantContext: null;
+    }
+  | {
+      errorResponse: null;
+      userId: string;
+      userRole: UserRole;
+      tenantId: string;
+      outletId: string;
+      tenantContext: TenantContext;
+    } {
   const userId = req.headers.get('x-user-id');
   const userRole = req.headers.get('x-user-role');
 
@@ -26,10 +43,33 @@ export function requireAuth(req: Request) {
         { status: 401 }
       ),
       userId: null,
-      userRole: null
+      userRole: null,
+      tenantId: null,
+      outletId: null,
+      tenantContext: null,
     };
   }
 
-  return { errorResponse: null, userId, userRole: userRole as UserRole };
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) {
+    return {
+      errorResponse: tenantRes.errorResponse,
+      userId: null,
+      userRole: null,
+      tenantId: null,
+      outletId: null,
+      tenantContext: null,
+    };
+  }
+
+  return {
+    errorResponse: null,
+    userId,
+    userRole: userRole as UserRole,
+    tenantId: tenantRes.context.tenantId,
+    outletId: tenantRes.context.outletId,
+    tenantContext: tenantRes.context,
+  };
 }
 
+export { resolveTenantContext, type TenantContext } from '@/lib/tenant';

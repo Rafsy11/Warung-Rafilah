@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { db as pool } from '@/lib/db';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
+import { tenantQuery } from '@/lib/transaction';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
 import { apiError, parseUuidParam } from '@/lib/api/response';
@@ -10,6 +10,10 @@ const MAX_BULK_DELETE = 200;
 export async function POST(req: Request) {
   const forbidden = requireRole(req, ['owner']);
   if (forbidden) return forbidden;
+
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
 
   const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/products/bulk-delete');
   if (rateLimited) return rateLimited;
@@ -31,14 +35,17 @@ export async function POST(req: Request) {
       validIds.push(parsed);
     }
 
-    const { rowCount } = await pool.query(
+    const { rowCount } = await tenantQuery(
+      tenantCtx,
       `UPDATE warung.products
        SET is_active = false, updated_at = now()
        WHERE id = ANY($1::uuid[]) AND is_active = true`,
-      [validIds]
+      [validIds],
+      { lock: true }
     );
 
     void logAudit({
+      tenant_id: tenantCtx.tenantId,
       user_id: req.headers.get('x-user-id') ?? undefined,
       action: 'product_delete',
       resource_type: 'products_bulk',

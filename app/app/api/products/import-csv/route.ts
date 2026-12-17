@@ -41,7 +41,7 @@ function validateImportRow(raw: unknown): CsvProductRow | null {
  * Atomically batch-upserts up to 500 validated catalog products from CSV (owner-only).
  */
 export async function POST(req: NextRequest) {
-  const { errorResponse, userId } = requireAuth(req);
+  const { errorResponse, userId, tenantContext } = requireAuth(req);
   if (errorResponse) return errorResponse;
 
   const forbidden = requireRole(req, ['owner']);
@@ -86,7 +86,7 @@ export async function POST(req: NextRequest) {
   let inTx = false;
 
   try {
-    await beginTransaction(client);
+    await beginTransaction(client, tenantContext);
     inTx = true;
 
     await client.query(`SELECT set_config('app.price_change_source', 'bulk_update', true)`);
@@ -224,6 +224,7 @@ export async function POST(req: NextRequest) {
     const updated = toUpdate.length;
 
     await logAudit({
+      tenant_id: tenantContext.tenantId,
       user_id: userId || undefined,
       action: 'products_csv_import',
       resource_type: 'product',

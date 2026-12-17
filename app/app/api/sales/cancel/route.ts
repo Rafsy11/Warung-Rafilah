@@ -1,7 +1,7 @@
 import { beginTransaction } from '@/lib/transaction';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
 import { apiError, parseUuidParam } from '@/lib/api/response';
@@ -9,6 +9,10 @@ import { apiError, parseUuidParam } from '@/lib/api/response';
 export async function POST(req: NextRequest) {
   const forbidden = requireRole(req, ['owner', 'cashier']);
   if (forbidden) return forbidden;
+
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
 
   const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/sales/cancel');
   if (rateLimited) return rateLimited;
@@ -25,7 +29,7 @@ export async function POST(req: NextRequest) {
     let inTx = false;
 
     try {
-      await beginTransaction(client);
+      await beginTransaction(client, tenantCtx);
       inTx = true;
 
       const saleRes = await client.query(
@@ -95,6 +99,7 @@ export async function POST(req: NextRequest) {
       inTx = false;
 
       void logAudit({
+        tenant_id: tenantCtx.tenantId,
         user_id: userId,
         action: 'sale_cancel',
         resource_type: 'sale',

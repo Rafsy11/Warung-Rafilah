@@ -22,7 +22,8 @@ import {
   updateCartQuantity,
   type ProductStockSnapshot,
 } from '@/lib/pos/cart-stock';
-import { refreshProductCache } from '@/lib/cache/product-cache';
+import { refreshProductCache, setProductCacheScope } from '@/lib/cache/product-cache';
+import { buildPosStorageKey } from '@/lib/pos/storage-keys';
 import {
   holdCart,
   loadHeldCarts,
@@ -57,7 +58,13 @@ export default function PosDashboard() {
     setCart(next);
     if (userIdRef.current) {
       try {
-        localStorage.removeItem(`pos-checkout:${userIdRef.current}`);
+        localStorage.removeItem(
+          buildPosStorageKey('pos-checkout', {
+            tenantId: tenantIdRef.current,
+            outletId: outletIdRef.current,
+            userId: userIdRef.current,
+          })
+        );
       } catch {
         /* ignore storage errors */
       }
@@ -105,7 +112,11 @@ export default function PosDashboard() {
   const [paying, setPaying] = useState(false);
   const [userRole, setUserRole] = useState<string>('');
   const [userId, setUserId] = useState('');
+  const [tenantId, setTenantId] = useState('');
+  const [outletId, setOutletId] = useState('');
   const userIdRef = useRef('');
+  const tenantIdRef = useRef('');
+  const outletIdRef = useRef('');
   const draftReady = useRef(false);
   const checkoutBusy = useRef(false);
   const [scannedBarcode, setScannedBarcode] = useState<{ code: string; timestamp: number } | null>(null);
@@ -188,6 +199,13 @@ export default function PosDashboard() {
       .then(res => res.json())
       .then(data => {
         if (data.role) {
+          const nextTenantId = typeof data.tenant_id === 'string' ? data.tenant_id : '';
+          const nextOutletId = typeof data.outlet_id === 'string' ? data.outlet_id : '';
+          tenantIdRef.current = nextTenantId;
+          outletIdRef.current = nextOutletId;
+          setTenantId(nextTenantId);
+          setOutletId(nextOutletId);
+          setProductCacheScope(nextTenantId, nextOutletId);
           setUserRole(data.role);
           setUserId(data.id);
           userIdRef.current = data.id;
@@ -248,9 +266,9 @@ export default function PosDashboard() {
 
   useDeferredEffect(() => {
     if (userId) {
-      setHeldCarts(loadHeldCarts(`pos-held-carts:${userId}`));
+      setHeldCarts(loadHeldCarts(buildPosStorageKey('pos-held-carts', { tenantId, outletId, userId })));
     }
-  }, [userId]);
+  }, [userId, tenantId, outletId]);
 
   const syncCartStockFromCatalog = useCallback(async (notifyOnAdjust = true) => {
     const products = await refreshProductCache(true);
@@ -284,11 +302,11 @@ export default function PosDashboard() {
       return;
     }
     setHeldCarts(result.list);
-    if (userId) saveHeldCarts(`pos-held-carts:${userId}`, result.list);
+    if (userId) saveHeldCarts(buildPosStorageKey('pos-held-carts', { tenantId, outletId, userId }), result.list);
     applyCart([]);
     setDiscount(0);
     showToast(`Transaksi diparkir (${result.held?.label}).`, 'info');
-  }, [heldCarts, cart, discount, userId, showToast, applyCart]);
+  }, [heldCarts, cart, discount, userId, tenantId, outletId, showToast, applyCart]);
 
   const handleRestoreHeldCart = useCallback((heldId: string) => {
     let workingList = heldCarts;
@@ -301,19 +319,19 @@ export default function PosDashboard() {
     const { popped, remaining } = popHeldCart(workingList, heldId);
     if (!popped) return;
     setHeldCarts(remaining);
-    if (userId) saveHeldCarts(`pos-held-carts:${userId}`, remaining);
+    if (userId) saveHeldCarts(buildPosStorageKey('pos-held-carts', { tenantId, outletId, userId }), remaining);
     applyCart(popped.items);
     setDiscount(popped.discount);
     showToast(`Transaksi "${popped.label}" dipulihkan.`, 'success');
     void syncCartStockFromCatalog(true);
-  }, [heldCarts, cart, discount, userId, showToast, applyCart, syncCartStockFromCatalog]);
+  }, [heldCarts, cart, discount, userId, tenantId, outletId, showToast, applyCart, syncCartStockFromCatalog]);
 
   const handleDeleteHeldCart = useCallback((heldId: string) => {
     const remaining = removeHeldCart(heldCarts, heldId);
     setHeldCarts(remaining);
-    if (userId) saveHeldCarts(`pos-held-carts:${userId}`, remaining);
+    if (userId) saveHeldCarts(buildPosStorageKey('pos-held-carts', { tenantId, outletId, userId }), remaining);
     showToast('Antrean parkir dihapus.', 'info');
-  }, [heldCarts, userId, showToast]);
+  }, [heldCarts, userId, tenantId, outletId, showToast]);
 
   // ── Mode switch ──────────────────────────────────────────────────────────────
   const handleF1 = useCallback(() => { handleModeChange('warung'); }, [handleModeChange]);
@@ -426,7 +444,10 @@ export default function PosDashboard() {
   useDeferredEffect(() => {
     if (!userId) return;
     let active = true;
-    const draftKey = 'pos-draft:' + userId;
+    const storageScope = { tenantId, outletId, userId };
+    const draftKey = buildPosStorageKey('pos-draft', storageScope);
+    const receiptKey = buildPosStorageKey('pos-receipt', storageScope);
+    const checkoutKey = buildPosStorageKey('pos-checkout', storageScope);
     try {
       const draft = JSON.parse(localStorage.getItem(draftKey) || 'null');
       if (draft) {
@@ -437,13 +458,14 @@ export default function PosDashboard() {
           void syncCartStockFromCatalog(true);
         }
       }
-      const receipt = JSON.parse(localStorage.getItem('pos-receipt:' + userId) || 'null');
+      const receipt = JSON.parse(localStorage.getItem(receiptKey) || 'null');
       if (receipt) lastReceiptRef.current = { ...receipt, timestamp: new Date(receipt.timestamp) };
     } catch { /* Corrupt local draft never affects server transactions. */ }
     draftReady.current = true;
     async function recover() {
-      const journal = JSON.parse(localStorage.getItem('pos-checkout:' + userId) || 'null');
-      const res = await fetch('/api/sales/recover' + (journal ? '?key=' + journal.checkout_key : ''));
+      const journal = JSON.parse(localStorage.getItem(checkoutKey) || 'null');
+      const recoverUuid = journal?.payload?.checkout_key ?? journal?.checkout_key;
+      const res = await fetch('/api/sales/recover' + (recoverUuid ? '?key=' + encodeURIComponent(recoverUuid) : ''));
       if (!res.ok || !active) return;
       const { sale } = await res.json();
       if (!sale) return;
@@ -454,25 +476,30 @@ export default function PosDashboard() {
           payment_received: receipt.payment_received, change_given: receipt.change, split_cash_amount: receipt.split_cash_amount,
           split_qris_amount: receipt.split_qris_amount, receipt });
       } else {
-        try { localStorage.removeItem('pos-checkout:' + userId); } catch { /* Existing journal safely replays the same sale. */ }
+        try { localStorage.removeItem(checkoutKey); } catch { /* Existing journal safely replays the same sale. */ }
         if (journal) applyCart([]);
         if (sale.status === 'completed') {
           lastReceiptRef.current = receipt;
-          try { localStorage.setItem('pos-receipt:' + userId, JSON.stringify(receipt)); } catch { /* Receipt remains available in memory and on the server. */ }
+          try { localStorage.setItem(receiptKey, JSON.stringify(receipt)); } catch { /* Receipt remains available in memory and on the server. */ }
           showToast('Transaksi sebelumnya sudah tersimpan. Struk dapat dicetak ulang.', 'success');
         }
       }
     }
     recover().catch(() => showToast('Pemulihan transaksi belum berhasil. Periksa koneksi lalu muat ulang.', 'error'));
     return () => { active = false; };
-  }, [userId, showToast, applyCart, syncCartStockFromCatalog]);
+  }, [userId, tenantId, outletId, showToast, applyCart, syncCartStockFromCatalog]);
 
   useEffect(() => {
     if (userId && draftReady.current) {
-      try { localStorage.setItem('pos-draft:' + userId, JSON.stringify({ cart, discount })); }
+      try {
+        localStorage.setItem(
+          buildPosStorageKey('pos-draft', { tenantId, outletId, userId }),
+          JSON.stringify({ cart, discount })
+        );
+      }
       catch { /* Checkout separately requires a durable journal before sending. */ }
     }
-  }, [userId, cart, discount]);
+  }, [userId, tenantId, outletId, cart, discount]);
 
   // ── Warung checkout ──────────────────────────────────────────────────────────
   const handleCheckout = useCallback(async (
@@ -533,7 +560,9 @@ export default function PosDashboard() {
         customer_id:       customerId,
         items: serializedItems,
       };
-      const journalKey = 'pos-checkout:' + userId;
+      const storageScope = { tenantId, outletId, userId };
+      const journalKey = buildPosStorageKey('pos-checkout', storageScope);
+      const receiptStorageKey = buildPosStorageKey('pos-receipt', storageScope);
       try {
         const previousAttempt = localStorage.getItem(journalKey);
         if (previousAttempt) {
@@ -603,7 +632,7 @@ export default function PosDashboard() {
       // Build receipt data and print
       const receiptData = serverReceipt;
       try { localStorage.removeItem(journalKey); } catch { /* Existing journal safely replays the same sale. */ }
-      try { localStorage.setItem('pos-receipt:' + userId, JSON.stringify(receiptData)); } catch { /* Receipt remains available in memory and on the server. */ }
+      try { localStorage.setItem(receiptStorageKey, JSON.stringify(receiptData)); } catch { /* Receipt remains available in memory and on the server. */ }
       lastReceiptRef.current = receiptData;
       
       if (storeSettings.auto_print_receipt) {
@@ -624,7 +653,7 @@ export default function PosDashboard() {
       checkoutBusy.current = false;
       setPaying(false);
     }
-  }, [cart, paying, showToast, discount, pendingQrisSale, userId, fetchCashStatus, storeSettings, applyCart]);
+  }, [cart, paying, showToast, discount, pendingQrisSale, userId, tenantId, outletId, fetchCashStatus, storeSettings, applyCart]);
 
   const handleReprint = useCallback(() => {
     if (lastReceiptRef.current) {
@@ -931,8 +960,9 @@ export default function PosDashboard() {
               timestamp:        new Date(),
             };
             lastReceiptRef.current = receiptData;
-            try { localStorage.removeItem('pos-checkout:' + userId); } catch { /* Existing journal safely replays the same sale. */ }
-            try { localStorage.setItem('pos-receipt:' + userId, JSON.stringify(receiptData)); } catch { /* Receipt remains available in memory and on the server. */ }
+            const qrisScope = { tenantId, outletId, userId };
+            try { localStorage.removeItem(buildPosStorageKey('pos-checkout', qrisScope)); } catch { /* Existing journal safely replays the same sale. */ }
+            try { localStorage.setItem(buildPosStorageKey('pos-receipt', qrisScope), JSON.stringify(receiptData)); } catch { /* Receipt remains available in memory and on the server. */ }
             if (storeSettings.auto_print_receipt) {
               printReceipt(receiptData, storeSettings);
             } else {
@@ -948,7 +978,7 @@ export default function PosDashboard() {
             fetchCashStatus();
           }}
           onCancel={(msg) => {
-            try { localStorage.removeItem('pos-checkout:' + userId); } catch { /* Existing journal safely replays the same sale. */ }
+            try { localStorage.removeItem(buildPosStorageKey('pos-checkout', { tenantId, outletId, userId })); } catch { /* Existing journal safely replays the same sale. */ }
             if (msg) showToast(msg, 'error');
             setPendingQrisSale(null);
           }}

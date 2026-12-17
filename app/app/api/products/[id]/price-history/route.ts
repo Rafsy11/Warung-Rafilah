@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { db as pool } from '@/lib/db';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
+import { tenantQuery } from '@/lib/transaction';
 import { apiError, parseUuidParam } from '@/lib/api/response';
 
 export async function GET(
@@ -10,6 +10,10 @@ export async function GET(
   const forbidden = requireRole(req, ['owner']);
   if (forbidden) return forbidden;
 
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
+
   const { id: rawId } = await params;
   const id = parseUuidParam(rawId);
   if (!id) {
@@ -17,7 +21,8 @@ export async function GET(
   }
 
   try {
-    const { rows } = await pool.query(
+    const { rows } = await tenantQuery(
+      tenantCtx,
       `SELECT
          id, product_id,
          old_sell_price, new_sell_price,
@@ -27,7 +32,8 @@ export async function GET(
        WHERE product_id = $1
        ORDER BY changed_at DESC
        LIMIT 50`,
-      [id]
+      [id],
+      { readOnly: true }
     );
 
     return NextResponse.json({ history: rows });

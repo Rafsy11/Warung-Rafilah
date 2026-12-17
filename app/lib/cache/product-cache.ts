@@ -13,13 +13,48 @@ export interface CachedProduct {
 
 type CacheListener = (products: CachedProduct[]) => void;
 
-let cachedProducts: CachedProduct[] = [];
-let barcodeMap = new Map<string, CachedProduct>();
-let lastFetchedAt = 0;
-let inflightRefresh: Promise<CachedProduct[]> | null = null;
-const listeners = new Set<CacheListener>();
+interface ScopedProductCacheEntry {
+  products: CachedProduct[];
+  barcodeMap: Map<string, CachedProduct>;
+  lastFetchedAt: number;
+  inflightRefresh: Promise<CachedProduct[]> | null;
+}
+
+const DEFAULT_SCOPE_KEY = 'default';
+const MAX_CACHED_SCOPES = 6;
 const CACHE_TTL_MS = 3 * 60 * 1000; // 3 minutes TTL
 const FETCH_TIMEOUT_MS = 15_000;
+
+let activeScopeKey = DEFAULT_SCOPE_KEY;
+const scopeCaches = new Map<string, ScopedProductCacheEntry>();
+const listeners = new Set<CacheListener>();
+
+function buildScopeKey(tenantId?: string | null, outletId?: string | null): string {
+  const t = typeof tenantId === 'string' ? tenantId.trim() : '';
+  const o = typeof outletId === 'string' ? outletId.trim() : '';
+  if (!t && !o) return DEFAULT_SCOPE_KEY;
+  return `${t || DEFAULT_SCOPE_KEY}:${o || DEFAULT_SCOPE_KEY}`;
+}
+
+function getOrCreateEntry(scopeKey: string): ScopedProductCacheEntry {
+  let entry = scopeCaches.get(scopeKey);
+  if (!entry) {
+    if (scopeCaches.size >= MAX_CACHED_SCOPES) {
+      const oldestKey = scopeCaches.keys().next().value;
+      if (oldestKey && oldestKey !== activeScopeKey) {
+        scopeCaches.delete(oldestKey);
+      }
+    }
+    entry = {
+      products: [],
+      barcodeMap: new Map<string, CachedProduct>(),
+      lastFetchedAt: 0,
+      inflightRefresh: null,
+    };
+    scopeCaches.set(scopeKey, entry);
+  }
+  return entry;
+}
 
 function notifyCacheListeners(items: CachedProduct[]): void {
   for (const listener of listeners) {
@@ -28,9 +63,53 @@ function notifyCacheListeners(items: CachedProduct[]): void {
 }
 
 /**
+ * Sets the active `${tenantId}:${outletId}` partition for the in-memory product cache.
+ * Switching scopes immediately notifies listeners with the new partition's products
+ * so products from another tenant or outlet are never exposed.
+ *
+ * @param tenantId - Active tenant UUID.
+ * @param outletId - Active outlet UUID.
+ * @example
+ * setProductCacheScope(me.tenant_id, me.outlet_id);
+ */
+export function setProductCacheScope(
+  tenantId?: string | null,
+  outletId?: string | null
+): void {
+  const nextScope = buildScopeKey(tenantId, outletId);
+  if (nextScope === activeScopeKey) return;
+  activeScopeKey = nextScope;
+  const entry = scopeCaches.get(activeScopeKey);
+  notifyCacheListeners(entry ? entry.products : []);
+}
+
+/**
+ * Returns the active cache partition key (for diagnostics and testing).
+ *
+ * @returns Active `${tenantId}:${outletId}` or `'default'` key.
+ * @example
+ * getActiveProductCacheScope();
+ */
+export function getActiveProductCacheScope(): string {
+  return activeScopeKey;
+}
+
+/**
+ * Clears all tenant/outlet partitions from the in-memory product cache (e.g., on logout).
+ *
+ * @example
+ * clearProductCache();
+ */
+export function clearProductCache(): void {
+  scopeCaches.clear();
+  activeScopeKey = DEFAULT_SCOPE_KEY;
+  notifyCacheListeners([]);
+}
+
+/**
  * Subscribes a UI component to product cache refreshes (e.g., after checkout or quick-add).
  *
- * @param listener - Callback receiving the latest cached products list.
+ * @param listener - Callback receiving the latest cached products list for the active scope.
  * @returns Unsubscribe cleanup function.
  * @example
  * const unsub = subscribeProductCache(setProducts);
@@ -43,29 +122,32 @@ export function subscribeProductCache(listener: CacheListener): () => void {
 }
 
 /**
- * Fetch and populate product cache from API with in-flight promise deduplication.
+ * Fetch and populate the active tenant/outlet product cache from API with in-flight deduplication.
  *
  * @param force - Bypass TTL cache and start a fresh fetch (still coalesces concurrent forced refreshes).
- * @returns Latest array of cached products.
+ * @returns Latest array of cached products for the active scope.
  * @example
  * const products = await refreshProductCache();
  */
 export async function refreshProductCache(force = false): Promise<CachedProduct[]> {
+  const scopeAtStart = activeScopeKey;
+  const entry = getOrCreateEntry(scopeAtStart);
   const now = Date.now();
-  if (!force && cachedProducts.length > 0 && now - lastFetchedAt < CACHE_TTL_MS) {
-    return cachedProducts;
+
+  if (!force && entry.products.length > 0 && now - entry.lastFetchedAt < CACHE_TTL_MS) {
+    return entry.products;
   }
 
-  if (inflightRefresh) {
-    return inflightRefresh;
+  if (entry.inflightRefresh) {
+    return entry.inflightRefresh;
   }
 
-  inflightRefresh = (async () => {
+  entry.inflightRefresh = (async () => {
     try {
       const res = await fetch('/api/products?limit=1000', {
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
-      if (!res.ok) return cachedProducts;
+      if (!res.ok) return entry.products;
 
       const data = await res.json();
       const items: CachedProduct[] = data.items || [];
@@ -77,36 +159,46 @@ export async function refreshProductCache(force = false): Promise<CachedProduct[
         }
       }
 
-      cachedProducts = items;
-      barcodeMap = newBarcodeMap;
-      lastFetchedAt = Date.now();
-      notifyCacheListeners(cachedProducts);
-      return cachedProducts;
+      // Discard stale fetch result if cache was cleared or switched before response settled
+      if (scopeCaches.get(scopeAtStart) !== entry) {
+        return [];
+      }
+
+      entry.products = items;
+      entry.barcodeMap = newBarcodeMap;
+      entry.lastFetchedAt = Date.now();
+      if (activeScopeKey === scopeAtStart) {
+        notifyCacheListeners(entry.products);
+      }
+      return entry.products;
     } catch (err) {
       console.warn('Failed to refresh local product cache:', err);
-      return cachedProducts;
+      return entry.products;
     } finally {
-      inflightRefresh = null;
+      entry.inflightRefresh = null;
     }
   })();
 
-  return inflightRefresh;
+  return entry.inflightRefresh;
 }
 
 /**
- * Fast client-side product search
+ * Fast client-side product search restricted strictly to the active tenant/outlet scope.
  */
 export function searchProductsLocal(query: string, limit = 5): CachedProduct[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];
 
-  const exactBarcode = barcodeMap.get(query.trim());
+  const entry = scopeCaches.get(activeScopeKey);
+  if (!entry) return [];
+
+  const exactBarcode = entry.barcodeMap.get(query.trim());
   if (exactBarcode) {
     return [exactBarcode];
   }
 
   const matches: CachedProduct[] = [];
-  for (const item of cachedProducts) {
+  for (const item of entry.products) {
     const nameMatch = item.name ? item.name.toLowerCase().includes(q) : false;
     const barcodeMatch = item.barcode ? item.barcode.toLowerCase().includes(q) : false;
     if (nameMatch || barcodeMatch) {
@@ -119,8 +211,9 @@ export function searchProductsLocal(query: string, limit = 5): CachedProduct[] {
 }
 
 /**
- * Fast barcode lookup
+ * Fast barcode lookup restricted strictly to the active tenant/outlet scope.
  */
 export function getProductByBarcodeLocal(barcode: string): CachedProduct | undefined {
-  return barcodeMap.get(barcode.trim());
+  const entry = scopeCaches.get(activeScopeKey);
+  return entry?.barcodeMap.get(barcode.trim());
 }

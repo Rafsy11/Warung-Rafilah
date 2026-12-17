@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
+import { tenantQuery } from '@/lib/transaction';
 import { apiError, parseIntQueryParam } from '@/lib/api/response';
 
 export async function GET(req: NextRequest) {
   const forbidden = requireRole(req, ['owner', 'cashier']);
   if (forbidden) return forbidden;
+
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
 
   const daysParsed = parseIntQueryParam(req.nextUrl.searchParams.get('days'), {
     min: 1,
@@ -18,7 +22,8 @@ export async function GET(req: NextRequest) {
   const days = daysParsed.value;
 
   try {
-    const { rows } = await db.query(
+    const { rows } = await tenantQuery(
+      tenantCtx,
       `SELECT id, barcode, name, category, unit, stock_qty, nearest_expiry_date,
               (nearest_expiry_date - CURRENT_DATE) as days_until_expiry
        FROM warung.products
@@ -26,7 +31,8 @@ export async function GET(req: NextRequest) {
          AND nearest_expiry_date IS NOT NULL
          AND nearest_expiry_date <= CURRENT_DATE + $1::int
        ORDER BY nearest_expiry_date ASC`,
-      [days]
+      [days],
+      { readOnly: true }
     );
 
     return NextResponse.json({ items: rows, count: rows.length });

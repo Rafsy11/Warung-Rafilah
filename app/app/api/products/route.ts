@@ -1,8 +1,8 @@
-import { beginTransaction } from '@/lib/transaction';
+import { beginTransaction, withTenantRead } from '@/lib/transaction';
 import { logStockChange, productFields } from '@/lib/product-write';
 import { NextResponse } from 'next/server';
 import { db as pool } from '@/lib/db';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
 import { apiError, escapeLikePattern, parseIntQueryParam } from '@/lib/api/response';
@@ -13,6 +13,10 @@ const DEFAULT_PRODUCTS_LIMIT = 500;
 export async function GET(req: Request) {
   const forbidden = requireRole(req, ['owner', 'cashier']);
   if (forbidden) return forbidden;
+
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
 
   const isOwner = req.headers.get('x-user-role') === 'owner';
   const { searchParams } = new URL(req.url);
@@ -100,13 +104,16 @@ export async function GET(req: Request) {
     query += ` LIMIT $${params.length + 1}`;
     params.push(limit);
 
-    const [countRes, listRes] = await Promise.all([
-      pool.query(countQuery, countParams),
-      pool.query(query, params),
-    ]);
-    const totalCount = parseInt(countRes.rows[0]?.total || '0', 10);
+    const { totalCount, items } = await withTenantRead(tenantCtx, async client => {
+      const countRes = await client.query(countQuery, countParams);
+      const listRes = await client.query(query, params);
+      return {
+        totalCount: parseInt(countRes.rows[0]?.total || '0', 10),
+        items: listRes.rows,
+      };
+    });
 
-    return NextResponse.json({ items: listRes.rows, total: totalCount });
+    return NextResponse.json({ items, total: totalCount });
   } catch (err) {
     console.error('Products GET Error:', err);
     return apiError('internal_error', 'Gagal memuat daftar produk.', 500);
@@ -116,6 +123,10 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const forbidden = requireRole(req, ['owner']);
   if (forbidden) return forbidden;
+
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
 
   const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/products');
   if (rateLimited) return rateLimited;
@@ -150,7 +161,7 @@ export async function POST(req: Request) {
     const client = await pool.connect();
     let inTx = false;
     try {
-      await beginTransaction(client);
+      await beginTransaction(client, tenantCtx);
       inTx = true;
       const { rows: existing } = await client.query(
         'SELECT id, is_active, stock_qty FROM warung.products WHERE barcode = $1 FOR UPDATE',
@@ -191,6 +202,7 @@ export async function POST(req: Request) {
         inTx = false;
 
         void logAudit({
+          tenant_id: tenantCtx.tenantId,
           user_id: userId,
           action: 'product_create',
           resource_type: 'product',
@@ -228,6 +240,7 @@ export async function POST(req: Request) {
       inTx = false;
 
       void logAudit({
+        tenant_id: tenantCtx.tenantId,
         user_id: userId,
         action: 'product_create',
         resource_type: 'product',

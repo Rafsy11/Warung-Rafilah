@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
+import { tenantQuery } from '@/lib/transaction';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { apiError } from '@/lib/api/response';
 
@@ -8,12 +8,17 @@ export async function GET(req: NextRequest) {
   const forbidden = requireRole(req, ['owner']);
   if (forbidden) return forbidden;
 
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
+
   const { searchParams } = new URL(req.url);
   const isSummary = searchParams.get('summary') === 'true';
 
   try {
     if (isSummary) {
-      const { rows } = await db.query(
+      const { rows } = await tenantQuery(
+        tenantCtx,
         `SELECT 
            supplier_name,
            SUM(qty_sold)::float as total_sold_qty,
@@ -22,12 +27,15 @@ export async function GET(req: NextRequest) {
          FROM warung.consignment_ledger cl
          WHERE EXISTS (SELECT 1 FROM warung.sale_items si JOIN warung.sales s ON s.id=si.sale_id WHERE si.id=cl.sale_item_id AND s.status='completed')
          GROUP BY supplier_name
-         ORDER BY supplier_name ASC`
+         ORDER BY supplier_name ASC`,
+        [],
+        { readOnly: true }
       );
       return NextResponse.json({ summary: rows });
     }
 
-    const { rows } = await db.query(
+    const { rows } = await tenantQuery(
+      tenantCtx,
       `SELECT 
          cl.id, 
          cl.supplier_name, 
@@ -43,7 +51,9 @@ export async function GET(req: NextRequest) {
        JOIN warung.products p ON cl.product_id = p.id 
        WHERE EXISTS (SELECT 1 FROM warung.sale_items si JOIN warung.sales s ON s.id=si.sale_id WHERE si.id=cl.sale_item_id AND s.status='completed')
        ORDER BY cl.created_at DESC 
-       LIMIT 200`
+       LIMIT 200`,
+      [],
+      { readOnly: true }
     );
     return NextResponse.json({ logs: rows });
   } catch (err) {
@@ -56,6 +66,10 @@ export async function POST(req: NextRequest) {
   const forbidden = requireRole(req, ['owner']);
   if (forbidden) return forbidden;
 
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
+
   const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/consignment/ledger');
   if (rateLimited) return rateLimited;
 
@@ -65,11 +79,13 @@ export async function POST(req: NextRequest) {
       return apiError('bad_request', 'Nama supplier/penitip wajib ditentukan.', 400);
     }
 
-    const { rowCount } = await db.query(
+    const { rowCount } = await tenantQuery(
+      tenantCtx,
       `UPDATE warung.consignment_ledger 
        SET status = 'paid', paid_at = now() 
        WHERE supplier_name = $1 AND status = 'unpaid' AND EXISTS (SELECT 1 FROM warung.sale_items si JOIN warung.sales s ON s.id=si.sale_id WHERE si.id=warung.consignment_ledger.sale_item_id AND s.status='completed')`,
-      [supplier_name.trim()]
+      [supplier_name.trim()],
+      { lock: true }
     );
 
     return NextResponse.json({

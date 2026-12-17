@@ -1,11 +1,12 @@
 import { db } from './db';
+import { isValidUuid } from './tenant';
 
-export type AuditAction = 
-  | 'login_success' 
-  | 'login_failed' 
+export type AuditAction =
+  | 'login_success'
+  | 'login_failed'
   | 'logout'
-  | 'product_create' 
-  | 'product_update' 
+  | 'product_create'
+  | 'product_update'
   | 'product_delete'
   | 'sale_create'
   | 'sale_cancel'
@@ -20,6 +21,7 @@ export type AuditAction =
   | 'products_csv_import';
 
 export interface AuditLogEntry {
+  tenant_id?: string | null;
   user_id?: string;
   action: AuditAction;
   resource_type?: string;
@@ -32,16 +34,21 @@ export interface AuditLogEntry {
 }
 
 /**
- * Log audit events untuk security monitoring
+ * Records a non-blocking security/operational audit entry in `core.audit_logs`.
+ *
+ * @param entry - Structured audit log fields including optional tenant_id.
+ * @example
+ * await logAudit({ tenant_id, user_id, action: 'sale_create', status: 'success' });
  */
 export async function logAudit(entry: AuditLogEntry): Promise<void> {
   try {
-    // Pastikan tabel audit_logs sudah ada di database
+    const safeTenantId = isValidUuid(entry.tenant_id) ? entry.tenant_id.toLowerCase() : null;
     await db.query(
-      `INSERT INTO core.audit_logs 
-       (user_id, action, resource_type, resource_id, ip_address, user_agent, metadata, status, error_message, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())`,
+      `INSERT INTO core.audit_logs
+       (tenant_id, user_id, action, resource_type, resource_id, ip_address, user_agent, metadata, status, error_message, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now())`,
       [
+        safeTenantId,
         entry.user_id || null,
         entry.action,
         entry.resource_type || null,
@@ -50,29 +57,29 @@ export async function logAudit(entry: AuditLogEntry): Promise<void> {
         entry.user_agent || null,
         entry.metadata ? JSON.stringify(entry.metadata) : null,
         entry.status,
-        entry.error_message || null
+        entry.error_message || null,
       ]
     );
   } catch (error) {
-    // Jangan biarkan audit log failure mengganggu request utama
+    // Audit log failure must never block the primary request path
     console.error('Failed to write audit log:', error);
   }
 }
 
 /**
- * Helper untuk extract IP dari request
+ * Extracts client IP when reverse proxy headers are explicitly trusted.
  */
 export function getClientIp(request: Request): string {
   if (process.env.TRUST_PROXY_HEADERS !== 'true') return 'unknown';
   const forwardedFor = request.headers.get('x-forwarded-for');
   const realIp = request.headers.get('x-real-ip');
   const cfConnectingIp = request.headers.get('cf-connecting-ip');
-  
+
   return cfConnectingIp || realIp || forwardedFor?.split(',')[0] || 'unknown';
 }
 
 /**
- * Helper untuk extract User-Agent
+ * Extracts User-Agent header safely.
  */
 export function getUserAgent(request: Request): string {
   return request.headers.get('user-agent') || 'unknown';

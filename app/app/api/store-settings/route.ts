@@ -7,14 +7,14 @@ import { getClientIp, getUserAgent, logAudit } from '@/lib/audit-logger';
 
 /**
  * GET /api/store-settings
- * Returns dynamic store profile & feature settings for authenticated users.
+ * Returns dynamic store/outlet profile & feature settings scoped to the active tenant/outlet.
  */
 export async function GET(req: NextRequest) {
-  const { errorResponse } = requireAuth(req);
+  const { errorResponse, tenantContext } = requireAuth(req);
   if (errorResponse) return errorResponse;
 
   try {
-    const settings = await getStoreSettings();
+    const settings = await getStoreSettings(tenantContext);
     return NextResponse.json(settings);
   } catch (err) {
     console.error('Error fetching store settings:', err);
@@ -24,10 +24,10 @@ export async function GET(req: NextRequest) {
 
 /**
  * PATCH /api/store-settings
- * Updates store profile & feature flags (owner only).
+ * Updates store/outlet profile & feature flags (owner only).
  */
 export async function PATCH(req: NextRequest) {
-  const { errorResponse, userId } = requireAuth(req);
+  const { errorResponse, userId, tenantContext } = requireAuth(req);
   if (errorResponse) return errorResponse;
 
   const forbidden = requireRole(req, ['owner']);
@@ -49,13 +49,14 @@ export async function PATCH(req: NextRequest) {
   }
 
   try {
-    const updated = await updateStoreSettings(validation.patch);
+    const updated = await updateStoreSettings(validation.patch, tenantContext);
 
     await logAudit({
-      user_id: userId || undefined,
+      tenant_id: tenantContext.tenantId,
+      user_id: userId,
       action: 'store_settings_update',
       resource_type: 'store_settings',
-      resource_id: '1',
+      resource_id: tenantContext.outletId,
       ip_address: getClientIp(req),
       user_agent: getUserAgent(req),
       metadata: { updated_fields: Object.keys(validation.patch) },

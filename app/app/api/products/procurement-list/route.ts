@@ -1,13 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
+import { tenantQuery } from '@/lib/transaction';
 import { apiError } from '@/lib/api/response';
 
 export async function GET(req: NextRequest) {
   const forbidden = requireRole(req, ['owner']);
   if (forbidden) return forbidden;
+
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
   try {
-    const { rows } = await db.query(
+    const { rows } = await tenantQuery<{ estimated_cost: string | number }>(
+      tenantCtx,
       `SELECT id, barcode, name, category, unit, cost_price, stock_qty, reorder_threshold,
               (reorder_threshold * 2 - stock_qty) as suggested_qty,
               (cost_price * (reorder_threshold * 2 - stock_qty)) as estimated_cost
@@ -15,7 +20,9 @@ export async function GET(req: NextRequest) {
        WHERE is_active = true
          AND reorder_threshold > 0
          AND stock_qty <= reorder_threshold
-       ORDER BY stock_qty ASC, name ASC`
+       ORDER BY stock_qty ASC, name ASC`,
+      [],
+      { readOnly: true }
     );
 
     const totalEstimatedCost = rows.reduce(

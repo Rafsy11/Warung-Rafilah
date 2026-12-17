@@ -1,22 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
 import { requireAuth, requireRole } from '@/lib/rbac';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { validateStaffUpdateInput } from '@/lib/staff-validation';
 import { getClientIp, getUserAgent, logAudit } from '@/lib/audit-logger';
+import { withTenantTransaction } from '@/lib/transaction';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * PATCH /api/staff/[id]
- * Updates staff name/role/status or resets PIN (owner-only).
+ * Updates staff name/role/status or resets PIN strictly within the caller's tenant (owner-only).
  * Prevents self-deactivation/self-demotion and revokes active sessions on security-sensitive changes.
  */
 export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const { errorResponse, userId } = requireAuth(req);
+  const { errorResponse, userId, tenantContext } = requireAuth(req);
   if (errorResponse) return errorResponse;
 
   const forbidden = requireRole(req, ['owner']);
@@ -54,49 +54,93 @@ export async function PATCH(
   }
 
   try {
-    const existing = await db.query('SELECT id, username, role, is_active FROM core.users WHERE id = $1', [id]);
-    if (existing.rows.length === 0) {
+    const shouldRevokeSessions =
+      patch.pin !== undefined || patch.role !== undefined || patch.is_active === false;
+
+    const updatedStaff = await withTenantTransaction(tenantContext, async client => {
+      // Strictly verify the target staff member belongs to this tenant (RLS + explicit join)
+      const existing = await client.query(
+        `SELECT u.id, u.username, m.role, m.is_active
+         FROM core.tenant_memberships m
+         JOIN core.users u ON u.id = m.user_id
+         WHERE m.tenant_id = $1 AND m.user_id = $2
+         LIMIT 1`,
+        [tenantContext.tenantId, id]
+      );
+      if (existing.rows.length === 0) {
+        return null;
+      }
+
+      const userSetClauses: string[] = [];
+      const userValues: unknown[] = [];
+
+      if (patch.full_name !== undefined) {
+        userValues.push(patch.full_name);
+        userSetClauses.push(`full_name = $${userValues.length}`);
+      }
+      if (patch.role !== undefined) {
+        userValues.push(patch.role);
+        userSetClauses.push(`role = $${userValues.length}`);
+      }
+      if (patch.is_active !== undefined) {
+        userValues.push(patch.is_active);
+        userSetClauses.push(`is_active = $${userValues.length}`);
+      }
+      if (patch.pin !== undefined) {
+        userValues.push(patch.pin);
+        userSetClauses.push(`pin_hash = crypt($${userValues.length}, gen_salt('bf', 10))`);
+      }
+
+      let updatedUserRow = existing.rows[0];
+      if (userSetClauses.length > 0) {
+        userValues.push(id);
+        const { rows } = await client.query(
+          `UPDATE core.users
+           SET ${userSetClauses.join(', ')}, updated_at = NOW()
+           WHERE id = $${userValues.length}
+           RETURNING id, username, full_name, role, is_active, created_at, updated_at`,
+          userValues
+        );
+        updatedUserRow = rows[0];
+      }
+
+      const membershipSetClauses: string[] = [];
+      const membershipValues: unknown[] = [];
+      if (patch.role !== undefined) {
+        membershipValues.push(patch.role);
+        membershipSetClauses.push(`role = $${membershipValues.length}`);
+      }
+      if (patch.is_active !== undefined) {
+        membershipValues.push(patch.is_active);
+        membershipSetClauses.push(`is_active = $${membershipValues.length}`);
+      }
+      if (membershipSetClauses.length > 0) {
+        membershipValues.push(tenantContext.tenantId, id);
+        await client.query(
+          `UPDATE core.tenant_memberships
+           SET ${membershipSetClauses.join(', ')}, updated_at = NOW()
+           WHERE tenant_id = $${membershipValues.length - 1} AND user_id = $${membershipValues.length}`,
+          membershipValues
+        );
+      }
+
+      if (shouldRevokeSessions) {
+        await client.query(
+          'DELETE FROM core.sessions WHERE user_id = $1 AND tenant_id = $2',
+          [id, tenantContext.tenantId]
+        );
+      }
+
+      return updatedUserRow;
+    });
+
+    if (!updatedStaff) {
       return NextResponse.json({ error: 'Akun karyawan tidak ditemukan.' }, { status: 404 });
     }
 
-    const setClauses: string[] = [];
-    const values: unknown[] = [];
-
-    if (patch.full_name !== undefined) {
-      values.push(patch.full_name);
-      setClauses.push(`full_name = $${values.length}`);
-    }
-    if (patch.role !== undefined) {
-      values.push(patch.role);
-      setClauses.push(`role = $${values.length}`);
-    }
-    if (patch.is_active !== undefined) {
-      values.push(patch.is_active);
-      setClauses.push(`is_active = $${values.length}`);
-    }
-    if (patch.pin !== undefined) {
-      values.push(patch.pin);
-      setClauses.push(`pin_hash = crypt($${values.length}, gen_salt('bf', 10))`);
-    }
-
-    values.push(id);
-    const { rows } = await db.query(
-      `UPDATE core.users
-       SET ${setClauses.join(', ')}, updated_at = NOW()
-       WHERE id = $${values.length}
-       RETURNING id, username, full_name, role, is_active, created_at, updated_at`,
-      values
-    );
-
-    // Revoke active sessions immediately whenever PIN, role, or active status changes
-    const shouldRevokeSessions =
-      patch.pin !== undefined || patch.role !== undefined || patch.is_active === false;
-    if (shouldRevokeSessions) {
-      await db.query('DELETE FROM core.sessions WHERE user_id = $1', [id]);
-    }
-
     await logAudit({
-      user_id: userId || undefined,
+      tenant_id: tenantContext.tenantId,
+      user_id: userId,
       action: 'staff_update',
       resource_type: 'user',
       resource_id: id,
@@ -109,7 +153,7 @@ export async function PATCH(
       status: 'success',
     });
 
-    return NextResponse.json({ staff: rows[0] });
+    return NextResponse.json({ staff: updatedStaff });
   } catch (err) {
     console.error('staff PATCH error:', err);
     return NextResponse.json({ error: 'Gagal memperbarui akun karyawan.' }, { status: 500 });

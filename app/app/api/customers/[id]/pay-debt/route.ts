@@ -2,13 +2,17 @@ import { payDebt } from '@/lib/debt';
 import { beginTransaction } from '@/lib/transaction';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { apiError, parseUuidParam } from '@/lib/api/response';
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const forbidden = requireRole(req, ['owner', 'cashier']);
   if (forbidden) return forbidden;
+
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
 
   const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/customers/pay-debt');
   if (rateLimited) return rateLimited;
@@ -32,7 +36,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const client = await db.connect();
     let inTx = false;
     try {
-      await beginTransaction(client);
+      await beginTransaction(client, tenantCtx);
       inTx = true;
 
       const newDebt = await payDebt(

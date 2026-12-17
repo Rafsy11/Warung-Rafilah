@@ -1,11 +1,15 @@
 import { NextResponse } from 'next/server';
-import { db as pool } from '@/lib/db';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
+import { tenantQuery } from '@/lib/transaction';
 import { apiError, parseIsoDateParam } from '@/lib/api/response';
 
 export async function GET(req: Request) {
   const forbidden = requireRole(req, ['owner', 'cashier']);
   if (forbidden) return forbidden;
+
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
 
   const isOwner = req.headers.get('x-user-role') === 'owner';
   const { searchParams } = new URL(req.url);
@@ -30,7 +34,7 @@ export async function GET(req: Request) {
       query += ` ORDER BY sale_date DESC LIMIT 1`;
     }
 
-    const { rows } = await pool.query(query, params);
+    const { rows } = await tenantQuery(tenantCtx, query, params, { readOnly: true });
     if (rows.length === 0) {
       const empty: Record<string, unknown> = {
         sale_date: date,

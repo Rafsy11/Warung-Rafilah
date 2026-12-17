@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
+import { tenantQuery } from '@/lib/transaction';
 import { apiError } from '@/lib/api/response';
 
 export async function GET(req: NextRequest) {
   const forbidden = requireRole(req, ['owner', 'cashier']);
   if (forbidden) return forbidden;
+
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
 
   const userRole = req.headers.get('x-user-role');
   const userId = req.headers.get('x-user-id');
@@ -28,7 +32,7 @@ export async function GET(req: NextRequest) {
            LIMIT 100`;
 
     const params = userRole === 'owner' ? [] : [userId];
-    const { rows } = await db.query(query, params);
+    const { rows } = await tenantQuery(tenantCtx, query, params, { readOnly: true });
 
     return NextResponse.json({ items: rows });
   } catch (err) {

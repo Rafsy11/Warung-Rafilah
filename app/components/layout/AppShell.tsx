@@ -25,6 +25,7 @@ import { useToast } from '@/components/ui/ToastProvider';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import { useDeviceEnvironment } from '@/hooks/useDeviceEnvironment';
 import { resolveThemePreference, type ThemePreference } from '@/lib/device/environment';
+import { clearProductCache } from '@/lib/cache/product-cache';
 
 type AppShellProps = {
   children: React.ReactNode;
@@ -118,6 +119,7 @@ export default function AppShell({
 
   const handleLogout = useCallback(async () => {
     setShowUserDropdown(false);
+    clearProductCache();
     try {
       const res = await fetch('/api/auth/logout', { method: 'POST' });
       if (res.ok) {

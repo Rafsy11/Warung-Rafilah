@@ -1,7 +1,7 @@
 import { beginTransaction } from '@/lib/transaction';
 import { NextResponse } from 'next/server';
 import { db as pool } from '@/lib/db';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
 import { apiError, parseUuidParam } from '@/lib/api/response';
@@ -9,6 +9,10 @@ import { apiError, parseUuidParam } from '@/lib/api/response';
 export async function POST(req: Request) {
   const forbidden = requireRole(req, ['owner']);
   if (forbidden) return forbidden;
+
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
 
   const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/products/convert-stock');
   if (rateLimited) return rateLimited;
@@ -39,7 +43,7 @@ export async function POST(req: Request) {
     const client = await pool.connect();
     let inTx = false;
     try {
-      await beginTransaction(client);
+      await beginTransaction(client, tenantCtx);
       inTx = true;
 
       const sourceRes = await client.query(
@@ -101,6 +105,7 @@ export async function POST(req: Request) {
       inTx = false;
 
       void logAudit({
+        tenant_id: tenantCtx.tenantId,
         user_id: userId,
         action: 'stock_adjust',
         resource_type: 'product_conversion',

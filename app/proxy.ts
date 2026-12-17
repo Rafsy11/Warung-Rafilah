@@ -11,6 +11,13 @@ const JWT_SECRET = getJwtSecret();
 const IS_DEV = process.env.NODE_ENV !== 'production';
 const SECURITY_HEADERS = getSecurityHeaders(IS_DEV);
 
+interface VerifiedSessionContext {
+  userId: string;
+  role: string;
+  tenantId: string;
+  outletId: string;
+}
+
 async function verifyToken(token: string): Promise<Record<string, unknown> | null> {
   try {
     const [header, payload, sig] = token.split('.');
@@ -117,17 +124,53 @@ export async function proxy(req: NextRequest) {
   }
 
   const token = req.cookies.get(SESSION_COOKIE)?.value;
-  let decoded = null;
+  let verifiedSession: VerifiedSessionContext | null = null;
+
   if (token) {
-    decoded = await verifyToken(token);
+    const decoded = await verifyToken(token);
     if (decoded) {
       try {
         const session = await db.query(
-          `SELECT u.role FROM core.sessions s JOIN core.users u ON u.id=s.user_id
-           WHERE s.token_hash=$1 AND s.user_id=$2 AND s.expires_at>now() AND u.is_active=true`,
+          `SELECT
+             s.user_id,
+             s.tenant_id,
+             s.outlet_id,
+             m.role AS membership_role
+           FROM core.sessions s
+           JOIN core.users u ON u.id = s.user_id
+           JOIN core.tenant_memberships m ON m.user_id = s.user_id AND m.tenant_id = s.tenant_id
+           JOIN core.tenants t ON t.id = s.tenant_id
+           JOIN core.outlets o ON o.id = s.outlet_id AND o.tenant_id = s.tenant_id
+           WHERE s.token_hash = $1
+             AND s.user_id = $2
+             AND s.expires_at > now()
+             AND u.is_active = true
+             AND m.is_active = true
+             AND t.status IN ('active', 'trial')
+             AND o.is_active = true
+           LIMIT 1`,
           [createHash('sha256').update(token).digest('hex'), decoded.sub]
         );
-        if (!session.rows.length || session.rows[0].role !== decoded.role) decoded = null;
+
+        const row = session.rows[0];
+        if (row) {
+          const tokenRole = String(decoded.role ?? '');
+          const tokenTenantId = decoded.tenant_id ? String(decoded.tenant_id) : null;
+          const tokenOutletId = decoded.outlet_id ? String(decoded.outlet_id) : null;
+
+          const roleMatches = row.membership_role === tokenRole;
+          const tenantMatches = !tokenTenantId || row.tenant_id === tokenTenantId;
+          const outletMatches = !tokenOutletId || row.outlet_id === tokenOutletId;
+
+          if (roleMatches && tenantMatches && outletMatches) {
+            verifiedSession = {
+              userId: String(row.user_id),
+              role: String(row.membership_role),
+              tenantId: String(row.tenant_id),
+              outletId: String(row.outlet_id),
+            };
+          }
+        }
       } catch (err) {
         console.error('Session DB check failed:', err instanceof Error ? err.message : err);
         return applySecurityHeaders(
@@ -141,11 +184,13 @@ export async function proxy(req: NextRequest) {
   }
 
   const requestHeaders = new Headers(req.headers);
-  // Always strip any client-supplied spoofed headers
+  // Always strip any client-supplied spoofed identity or tenant headers
   requestHeaders.delete('x-user-id');
   requestHeaders.delete('x-user-role');
+  requestHeaders.delete('x-tenant-id');
+  requestHeaders.delete('x-outlet-id');
 
-  if (!decoded) {
+  if (!verifiedSession) {
     if (pathname.startsWith('/api/')) {
       return applySecurityHeaders(
         NextResponse.json(
@@ -161,8 +206,10 @@ export async function proxy(req: NextRequest) {
     return applySecurityHeaders(NextResponse.redirect(loginUrl));
   }
 
-  requestHeaders.set('x-user-id', String(decoded.sub ?? ''));
-  requestHeaders.set('x-user-role', String(decoded.role ?? ''));
+  requestHeaders.set('x-user-id', verifiedSession.userId);
+  requestHeaders.set('x-user-role', verifiedSession.role);
+  requestHeaders.set('x-tenant-id', verifiedSession.tenantId);
+  requestHeaders.set('x-outlet-id', verifiedSession.outletId);
 
   const response = NextResponse.next({
     request: {

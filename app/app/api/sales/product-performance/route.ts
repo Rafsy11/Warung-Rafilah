@@ -1,12 +1,16 @@
 import { NextResponse } from 'next/server';
-import { db as pool } from '@/lib/db';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
+import { tenantQuery } from '@/lib/transaction';
 import { jakartaDate } from '@/lib/date';
 import { apiError, parseIsoDateParam, wibDateRangeBounds } from '@/lib/api/response';
 
 export async function GET(req: Request) {
   const forbidden = requireRole(req, ['owner']);
   if (forbidden) return forbidden;
+
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
 
   const { searchParams } = new URL(req.url);
   const rawDate = searchParams.get('date');
@@ -18,7 +22,8 @@ export async function GET(req: Request) {
   const [startIso, endIso] = wibDateRangeBounds(date);
 
   try {
-    const { rows } = await pool.query(
+    const { rows } = await tenantQuery(
+      tenantCtx,
       `SELECT COALESCE(p.name, si.custom_name, si.product_name_snapshot, 'Item Manual') AS name,
               COALESCE(p.barcode, 'MANUAL') AS barcode,
               COALESCE(p.category, 'Manual') AS category,
@@ -39,7 +44,8 @@ export async function GET(req: Request) {
                 COALESCE(p.unit, 'pcs')
        ORDER BY total_revenue DESC
        LIMIT 200`,
-      [startIso, endIso]
+      [startIso, endIso],
+      { readOnly: true }
     );
     return NextResponse.json({ items: rows });
   } catch (err) {

@@ -1,7 +1,7 @@
-import { beginTransaction } from '@/lib/transaction';
+import { beginTransaction, tenantQuery } from '@/lib/transaction';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { apiError, parseUuidParam } from '@/lib/api/response';
 
@@ -12,6 +12,10 @@ export async function GET(
   const forbidden = requireRole(req, ['owner', 'cashier']);
   if (forbidden) return forbidden;
 
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
+
   const { id: rawId } = await params;
   const id = parseUuidParam(rawId);
   if (!id) {
@@ -19,12 +23,14 @@ export async function GET(
   }
 
   try {
-    const { rows } = await db.query(
+    const { rows } = await tenantQuery(
+      tenantCtx,
       `SELECT id, product_id, min_qty::float as min_qty, tier_price::float as tier_price, name
        FROM warung.product_pricing_tiers
        WHERE product_id = $1
        ORDER BY min_qty ASC`,
-      [id]
+      [id],
+      { readOnly: true }
     );
 
     return NextResponse.json({ tiers: rows });
@@ -40,6 +46,10 @@ export async function POST(
 ) {
   const forbidden = requireRole(req, ['owner']);
   if (forbidden) return forbidden;
+
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
 
   const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/products/[id]/tiers');
   if (rateLimited) return rateLimited;
@@ -81,8 +91,15 @@ export async function POST(
   const client = await db.connect();
   let inTx = false;
   try {
-    await beginTransaction(client);
+    await beginTransaction(client, tenantCtx);
     inTx = true;
+
+    const ownerCheck = await client.query('SELECT id FROM warung.products WHERE id = $1', [id]);
+    if (ownerCheck.rows.length === 0) {
+      await client.query('ROLLBACK');
+      inTx = false;
+      return apiError('not_found', 'Produk tidak ditemukan.', 404);
+    }
 
     await client.query('DELETE FROM warung.product_pricing_tiers WHERE product_id = $1', [id]);
 

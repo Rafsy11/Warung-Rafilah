@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
+import { withTenantRead } from '@/lib/transaction';
 import { apiError } from '@/lib/api/response';
 
 const MIN_CASH_CRITICAL_IDR = 100_000;
@@ -18,33 +18,34 @@ export async function GET(req: NextRequest) {
   const forbidden = requireRole(req, ['owner', 'cashier']);
   if (forbidden) return forbidden;
 
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
+
   const cashierId = req.headers.get('x-user-id');
   if (!cashierId) {
     return apiError('unauthorized', 'Pengguna tidak terautentikasi.', 401);
   }
 
   try {
-    const sessionRes = await db.query(
-      `SELECT id, starting_cash::float as starting_cash
-       FROM warung.cashier_sessions
-       WHERE cashier_id = $1 AND status = 'open'
-       ORDER BY opened_at DESC LIMIT 1`,
-      [cashierId]
-    );
+    const summary = await withTenantRead(tenantCtx, async client => {
+      const sessionRes = await client.query(
+        `SELECT id, starting_cash::float as starting_cash
+         FROM warung.cashier_sessions
+         WHERE cashier_id = $1 AND status = 'open'
+         ORDER BY opened_at DESC LIMIT 1`,
+        [cashierId]
+      );
 
-    if (sessionRes.rows.length === 0) {
-      return NextResponse.json({
-        active_session: false,
-        message: 'Buka sesi kasir terlebih dahulu untuk memantau status kas.',
-      });
-    }
+      if (sessionRes.rows.length === 0) {
+        return null;
+      }
 
-    const session = sessionRes.rows[0];
-    const sessionId = session.id;
-    const startingCash = Number(session.starting_cash) || 0;
+      const session = sessionRes.rows[0];
+      const sessionId = session.id;
+      const startingCash = Number(session.starting_cash) || 0;
 
-    const [salesRes, debtPaidRes] = await Promise.all([
-      db.query(
+      const salesRes = await client.query(
         `SELECT payment_method,
                 SUM(total_amount)::float as total,
                 SUM(payment_received)::float as payment_received,
@@ -54,19 +55,30 @@ export async function GET(req: NextRequest) {
          WHERE session_id = $1 AND status = 'completed'
          GROUP BY payment_method`,
         [sessionId]
-      ),
-      db.query(
+      );
+      const debtPaidRes = await client.query(
         `SELECT COALESCE(SUM(amount), 0)::float as total
          FROM warung.debt_ledger
          WHERE entry_type = 'debt_paid' AND payment_method = 'cash' AND session_id = $1`,
         [sessionId]
-      ),
-    ]);
+      );
+
+      return { startingCash, salesRows: salesRes.rows, totalDebtPaid: Number(debtPaidRes.rows[0]?.total) || 0 };
+    });
+
+    if (!summary) {
+      return NextResponse.json({
+        active_session: false,
+        message: 'Buka sesi kasir terlebih dahulu untuk memantau status kas.',
+      });
+    }
+
+    const { startingCash, salesRows, totalDebtPaid } = summary;
 
     let cashSales = 0;
     let qrisCashChange = 0;
 
-    for (const row of salesRes.rows) {
+    for (const row of salesRows) {
       if (row.payment_method === 'cash') {
         cashSales += Number(row.total) || 0;
       } else if (row.payment_method === 'qris') {
@@ -78,7 +90,6 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const totalDebtPaid = Number(debtPaidRes.rows[0]?.total) || 0;
     const currentCash = startingCash + cashSales + totalDebtPaid - qrisCashChange;
 
     const alerts: string[] = [];

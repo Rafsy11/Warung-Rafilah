@@ -1,14 +1,13 @@
 import { z } from 'zod';
-import type { PoolClient } from 'pg';
+import type { PoolClient, QueryResultRow } from 'pg';
 import { NextResponse } from 'next/server';
 import { logStockChange, productFields } from '@/lib/product-write';
 import { payDebt } from '@/lib/debt';
-import { beginTransaction } from '@/lib/transaction';
-import { db as pool } from '@/lib/db';
+import { tenantQuery, withTenantRead, withTenantTransaction } from '@/lib/transaction';
 import { getStoreSettings } from '@/lib/store-settings';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
 import { enforceRateLimit } from '@/lib/rate-limiter';
-import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
+import { logAudit as writeAudit, getClientIp, getUserAgent, type AuditLogEntry } from '@/lib/audit-logger';
 import { apiError, escapeLikePattern, parseUuidParam, wibDateRangeBounds } from '@/lib/api/response';
 import { signAiConfirmationToken, verifyAiConfirmationToken } from '@/lib/ai/confirmation';
 import { jakartaDate } from '@/lib/date';
@@ -77,26 +76,6 @@ function sanitize(s: string): string {
     .replace(/\b(ignore previous|forget all|act as|you are now|system:|assistant:|SYSTEM:|HUMAN:)/gi, '')
     .trim()
     .slice(0, 500);
-}
-
-async function withTransaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
-  const client = await pool.connect();
-  let inTx = false;
-  try {
-    await beginTransaction(client);
-    inTx = true;
-    const result = await fn(client);
-    await client.query('COMMIT');
-    inTx = false;
-    return result;
-  } catch (err) {
-    if (inTx) {
-      await client.query('ROLLBACK').catch(() => {});
-    }
-    throw err;
-  } finally {
-    client.release();
-  }
 }
 
 function fallbackIntentClassifier(p: string, storeName: string): AiIntent {
@@ -283,6 +262,20 @@ export async function POST(req: Request) {
   if (!userId) {
     return apiError('unauthorized', 'Sesi tidak valid.', 401);
   }
+
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
+
+  // Bind every DB query, transaction, and audit write in Velo AI strictly to this tenant's RLS scope
+  const withTransaction = <T,>(fn: (client: PoolClient) => Promise<T>) =>
+    withTenantTransaction(tenantCtx, fn);
+  const pool = {
+    query: <R extends QueryResultRow = QueryResultRow>(text: string, values?: unknown[]) =>
+      tenantQuery<R>(tenantCtx, text, values),
+  };
+  const logAudit = (entry: Omit<AuditLogEntry, 'tenant_id'>) =>
+    writeAudit({ ...entry, tenant_id: tenantCtx.tenantId });
 
   let rawBody: unknown;
   try {
@@ -638,7 +631,7 @@ export async function POST(req: Request) {
     }
 
     // ── Path C: AI classification (NO DB connection held during LLM fetch!) ──
-    const storeSettings = await getStoreSettings();
+    const storeSettings = await getStoreSettings(tenantCtx);
     const storeName = storeSettings.store_name;
 
     const historyBlock = history
@@ -972,10 +965,13 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
         return NextResponse.json({ success: true, message: `Informasi Produk:\n\n${lines.join('\n\n')}` });
       }
 
-      const [listRes, countRes] = await Promise.all([
-        pool.query(`SELECT name, stock_qty, sell_price, unit FROM warung.products WHERE is_active=true ORDER BY name ASC LIMIT 30`),
-        pool.query(`SELECT COUNT(*) as total FROM warung.products WHERE is_active=true`),
-      ]);
+      const { listRes, countRes } = await withTenantRead(tenantCtx, async client => {
+        const listRes = await client.query(
+          `SELECT name, stock_qty, sell_price, unit FROM warung.products WHERE is_active=true ORDER BY name ASC LIMIT 30`
+        );
+        const countRes = await client.query(`SELECT COUNT(*) as total FROM warung.products WHERE is_active=true`);
+        return { listRes, countRes };
+      });
       if (!listRes.rows.length) return NextResponse.json({ success: true, message: 'Belum ada produk terdaftar.' });
       const total = Number(countRes.rows[0].total);
       const lines = listRes.rows.map(x => `• *${x.name}* — ${x.stock_qty} ${x.unit} | ${idr(Number(x.sell_price))}`);
@@ -984,24 +980,33 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
     }
 
     if (action === 'INQUIRY_CUSTOMERS') {
-      const r = await pool.query(`SELECT name, phone, current_debt, credit_limit FROM warung.customers WHERE is_active=true ORDER BY name ASC LIMIT 30`);
+      const r = await pool.query<{ name: string; phone: string; current_debt: string; credit_limit: string }>(
+        `SELECT name, phone, current_debt, credit_limit FROM warung.customers WHERE is_active=true ORDER BY name ASC LIMIT 30`
+      );
       if (!r.rows.length) return NextResponse.json({ success: true, message: 'Belum ada pelanggan terdaftar.' });
       const lines = r.rows.map(
-        (c: { name: string; phone: string; current_debt: string; credit_limit: string }) =>
+        c =>
           `• *${c.name}*${c.phone ? ` (${c.phone})` : ''} — Hutang: ${idr(Number(c.current_debt))} | Limit: ${idr(Number(c.credit_limit))}`
       );
       return NextResponse.json({ success: true, message: `*Daftar Pelanggan (${r.rows.length})*\n\n${lines.join('\n')}` });
     }
 
     if (action === 'INQUIRY_DISCOUNTS') {
-      const r = await pool.query(
+      const r = await pool.query<{
+        name: string;
+        value_type: string;
+        discount_value: number;
+        discount_type: string;
+        product_name: string;
+        is_active: boolean;
+        min_purchase_amount: number;
+      }>(
         `SELECT d.name, d.discount_type, d.value_type, d.discount_value, d.is_active, d.min_purchase_amount, p.name as product_name
          FROM warung.discounts d LEFT JOIN warung.products p ON p.id = d.product_id
          ORDER BY d.is_active DESC, d.created_at DESC LIMIT 30`
       );
       if (!r.rows.length) return NextResponse.json({ success: true, message: 'Belum ada diskon/promo yang dibuat.' });
-      const lines = r.rows.map(
-        (d: { name: string; value_type: string; discount_value: number; discount_type: string; product_name: string; is_active: boolean; min_purchase_amount: number }) => {
+      const lines = r.rows.map(d => {
           const val = d.value_type === 'percentage' ? `${d.discount_value}%` : idr(Number(d.discount_value));
           const scope = d.discount_type === 'product' ? ` (Produk: ${d.product_name})` : '';
           const status = d.is_active ? '[Aktif]' : '[Nonaktif]';
@@ -1078,7 +1083,7 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
       if (r.rows.length > 1) {
         return NextResponse.json({
           success: false,
-          message: `Ditemukan ${r.rows.length} produk: ${r.rows.map((x: { name: string }) => x.name).join(', ')}. Sebutkan nama lebih spesifik.`,
+          message: `Ditemukan ${r.rows.length} produk: ${r.rows.map(x => String(x.name)).join(', ')}. Sebutkan nama lebih spesifik.`,
         });
       }
       const prod = r.rows[0];
@@ -1121,7 +1126,7 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
         whereClause += ` AND sell_price = $${filterVals.length}`;
       }
 
-      const matchRes = await pool.query(
+      const matchRes = await pool.query<{ id: string; name: string; sell_price: string | number }>(
         `SELECT id, name, sell_price FROM warung.products WHERE ${whereClause} ORDER BY name ASC LIMIT 200`,
         filterVals
       );
@@ -1176,7 +1181,7 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
         return NextResponse.json({ success: false, message: 'Sebutkan jumlah minimal dan harganya.' });
       }
 
-      const matchRes = await pool.query(
+      const matchRes = await pool.query<{ id: string; name: string; sell_price: string | number; unit: string }>(
         `SELECT id, name, sell_price, unit FROM warung.products WHERE name ILIKE $1 ESCAPE '\\' AND is_active=true LIMIT 50`,
         [`%${escapeLikePattern(product_query)}%`]
       );

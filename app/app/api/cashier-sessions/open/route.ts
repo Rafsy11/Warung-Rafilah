@@ -6,7 +6,7 @@ import { enforceRateLimit } from '@/lib/rate-limiter';
 import { apiError } from '@/lib/api/response';
 
 export async function POST(req: NextRequest) {
-  const { errorResponse, userId: cashierId } = requireAuth(req);
+  const { errorResponse, userId: cashierId, tenantContext } = requireAuth(req);
   if (errorResponse) return errorResponse;
 
   const forbidden = requireRole(req, ['owner', 'cashier']);
@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
     const client = await db.connect();
     let inTx = false;
     try {
-      await beginTransaction(client);
+      await beginTransaction(client, tenantContext);
       inTx = true;
 
       const activeRes = await client.query(

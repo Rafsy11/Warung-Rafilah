@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
 import { z } from 'zod';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
+import { tenantQuery, withTenantTransaction } from '@/lib/transaction';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { apiError } from '@/lib/api/response';
 
@@ -36,6 +36,10 @@ export async function GET(req: NextRequest) {
   const forbidden = requireRole(req, ['owner', 'cashier']);
   if (forbidden) return forbidden;
 
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
+
   try {
     const { searchParams } = req.nextUrl;
     const activeOnly = searchParams.get('active') === 'true';
@@ -54,7 +58,7 @@ export async function GET(req: NextRequest) {
 
     query += ` ORDER BY d.created_at DESC LIMIT 200`;
 
-    const { rows } = await db.query(query);
+    const { rows } = await tenantQuery(tenantCtx, query, [], { readOnly: true });
     return NextResponse.json({ items: rows });
   } catch (err) {
     console.error('discounts GET error:', err);
@@ -65,6 +69,10 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const forbidden = requireRole(req, ['owner']);
   if (forbidden) return forbidden;
+
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
 
   const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/discounts');
   if (rateLimited) return rateLimited;
@@ -84,22 +92,32 @@ export async function POST(req: NextRequest) {
 
     const { name, discount_type, value_type, discount_value, product_id, min_purchase_amount, is_active } = parsed.data;
 
-    const { rows } = await db.query(
-      `INSERT INTO warung.discounts (name, discount_type, value_type, discount_value, product_id, min_purchase_amount, is_active)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
-       RETURNING id, name, discount_type, value_type, discount_value::float as discount_value, product_id, min_purchase_amount::float as min_purchase_amount, is_active`,
-      [
-        name,
-        discount_type,
-        value_type,
-        discount_value,
-        discount_type === 'product' ? product_id : null,
-        discount_type === 'global' ? min_purchase_amount : 0,
-        is_active,
-      ]
-    );
+    const created = await withTenantTransaction(tenantCtx, async client => {
+      if (discount_type === 'product' && product_id) {
+        const prodCheck = await client.query('SELECT id FROM warung.products WHERE id = $1', [product_id]);
+        if (prodCheck.rows.length === 0) return null;
+      }
+      const { rows } = await client.query(
+        `INSERT INTO warung.discounts (name, discount_type, value_type, discount_value, product_id, min_purchase_amount, is_active)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING id, name, discount_type, value_type, discount_value::float as discount_value, product_id, min_purchase_amount::float as min_purchase_amount, is_active`,
+        [
+          name,
+          discount_type,
+          value_type,
+          discount_value,
+          discount_type === 'product' ? product_id : null,
+          discount_type === 'global' ? min_purchase_amount : 0,
+          is_active,
+        ]
+      );
+      return rows[0];
+    });
+    if (!created) {
+      return apiError('not_found', 'Produk untuk diskon tidak ditemukan.', 404);
+    }
 
-    return NextResponse.json({ success: true, discount: rows[0] }, { status: 201 });
+    return NextResponse.json({ success: true, discount: created }, { status: 201 });
   } catch (err) {
     console.error('discounts POST error:', err);
     return apiError('internal_error', 'Gagal menyimpan diskon baru.', 500);

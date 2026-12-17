@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
+import { tenantQuery } from '@/lib/transaction';
 import { apiError, parseUuidParam } from '@/lib/api/response';
 
 export async function GET(req: NextRequest) {
   const forbidden = requireRole(req, ['owner', 'cashier']);
   if (forbidden) return forbidden;
+
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
 
   const id = parseUuidParam(req.nextUrl.searchParams.get('id'));
   if (!id) {
@@ -18,13 +22,17 @@ export async function GET(req: NextRequest) {
   try {
     const res =
       userRole === 'owner'
-        ? await db.query(
+        ? await tenantQuery(
+            tenantCtx,
             'SELECT id, transaction_code, status, total_amount, payment_method FROM warung.sales WHERE id = $1',
-            [id]
+            [id],
+            { readOnly: true }
           )
-        : await db.query(
+        : await tenantQuery(
+            tenantCtx,
             'SELECT id, transaction_code, status, total_amount, payment_method FROM warung.sales WHERE id = $1 AND cashier_id = $2',
-            [id, userId]
+            [id, userId],
+            { readOnly: true }
           );
 
     if (res.rows.length === 0) {

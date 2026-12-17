@@ -1,12 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
+import { withTenantRead } from '@/lib/transaction';
 import { jakartaDate } from '@/lib/date';
 import { apiError, parseIsoDateParam, wibDateRangeBounds } from '@/lib/api/response';
 
 export async function GET(req: NextRequest) {
   const forbidden = requireRole(req, ['owner']);
   if (forbidden) return forbidden;
+
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
 
   const searchParams = req.nextUrl.searchParams;
   const rawStart = searchParams.get('startDate') || searchParams.get('date');
@@ -27,10 +31,10 @@ export async function GET(req: NextRequest) {
   const [startIso, endIso] = wibDateRangeBounds(startDate, endDate);
 
   try {
-    // Execute all 7 independent reporting queries in parallel using SARGable timestamptz bounds
-    const [marginRes, discountRes, paymentMethodRes, shrinkRes, consignRes, debtRes, inventoryRes] =
-      await Promise.all([
-        db.query(
+    // Run all 7 reporting queries inside one read-only tenant RLS transaction (1 connection, PgBouncer-safe)
+    const { marginRes, discountRes, paymentMethodRes, shrinkRes, consignRes, debtRes, inventoryRes } =
+      await withTenantRead(tenantCtx, async client => {
+        const marginRes = await client.query(
           `SELECT COALESCE(SUM(si.subtotal - (COALESCE(si.consignment_cost_snapshot, (SELECT cl.cost_share FROM warung.consignment_ledger cl WHERE cl.sale_item_id=si.id LIMIT 1), si.cost_price_snapshot) * si.qty)), 0)::float as gross_margin,
                   COALESCE(SUM(si.subtotal), 0)::float as gross_revenue,
                   COALESCE(SUM(COALESCE(si.consignment_cost_snapshot, (SELECT cl.cost_share FROM warung.consignment_ledger cl WHERE cl.sale_item_id=si.id LIMIT 1), si.cost_price_snapshot) * si.qty), 0)::float as total_cogs,
@@ -41,16 +45,16 @@ export async function GET(req: NextRequest) {
              AND s.created_at >= $1::timestamptz
              AND s.created_at < $2::timestamptz`,
           [startIso, endIso]
-        ),
-        db.query(
+        );
+        const discountRes = await client.query(
           `SELECT COALESCE(SUM(discount), 0)::float as total_discounts
            FROM warung.sales
            WHERE status = 'completed'
              AND created_at >= $1::timestamptz
              AND created_at < $2::timestamptz`,
           [startIso, endIso]
-        ),
-        db.query(
+        );
+        const paymentMethodRes = await client.query(
           `SELECT payment_method,
                   COALESCE(SUM(total_amount), 0)::float as total_amount,
                   COALESCE(COUNT(id), 0)::int as count
@@ -60,8 +64,8 @@ export async function GET(req: NextRequest) {
              AND created_at < $2::timestamptz
            GROUP BY payment_method`,
           [startIso, endIso]
-        ),
-        db.query(
+        );
+        const shrinkRes = await client.query(
           `SELECT COALESCE(SUM(ABS(sm.qty_change) * sm.cost_price_snapshot), 0)::float as shrinkage_loss,
                   COUNT(*) FILTER (WHERE sm.cost_price_snapshot IS NULL)::int as unknown_cost_count,
                   json_agg(json_build_object(
@@ -77,26 +81,27 @@ export async function GET(req: NextRequest) {
              AND sm.created_at >= $1::timestamptz
              AND sm.created_at < $2::timestamptz`,
           [startIso, endIso]
-        ),
-        db.query(
+        );
+        const consignRes = await client.query(
           `SELECT COALESCE(SUM(total_owed), 0)::float as consignment_cost
            FROM warung.consignment_ledger
            WHERE status = 'paid'
              AND paid_at >= $1::timestamptz
              AND paid_at < $2::timestamptz`,
           [startIso, endIso]
-        ),
-        db.query(
+        );
+        const debtRes = await client.query(
           'SELECT COALESCE(SUM(current_debt), 0)::float as total_receivable FROM warung.customers WHERE is_active = true'
-        ),
-        db.query(
+        );
+        const inventoryRes = await client.query(
           `SELECT COALESCE(SUM(stock_qty * cost_price), 0)::float as total_inventory_valuation,
                   COALESCE(COUNT(id), 0)::int as total_active_items,
                   COALESCE(SUM(CASE WHEN stock_qty <= reorder_threshold THEN 1 ELSE 0 END), 0)::int as low_stock_count
            FROM warung.products
            WHERE is_active = true`
-        ),
-      ]);
+        );
+        return { marginRes, discountRes, paymentMethodRes, shrinkRes, consignRes, debtRes, inventoryRes };
+      });
 
     const totalDiscounts = Number(discountRes.rows[0].total_discounts);
     const grossMargin = Number(marginRes.rows[0].gross_margin) - totalDiscounts;

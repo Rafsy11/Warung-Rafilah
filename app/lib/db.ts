@@ -3,11 +3,23 @@ import { requireProductionEnv } from '@/lib/runtime-env';
 
 const globalForPg = global as unknown as { pgPool?: Pool; pgPoolKey?: string };
 
+function parseBoundedInt(raw: string | undefined, fallback: number, min: number, max: number): number {
+  const parsed = Number.parseInt(raw ?? '', 10);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, parsed));
+}
+
 const pgHost = process.env.PGHOST || 'localhost';
-const pgPort = parseInt(process.env.PGPORT || '5432', 10);
+const pgPort = parseBoundedInt(process.env.PGPORT, 5432, 1, 65535);
 const pgUser = process.env.POSTGRES_USER || 'pos_admin';
 const pgDatabase = process.env.POSTGRES_DB || 'pos_production';
-const poolKey = `${pgHost}:${pgPort}:${pgUser}:${pgDatabase}`;
+const pgPoolMin = parseBoundedInt(process.env.PG_POOL_MIN, 2, 0, 100);
+const pgPoolMax = parseBoundedInt(process.env.PG_POOL_MAX, 8, Math.max(1, pgPoolMin), 200);
+const pgIdleTimeoutMs = parseBoundedInt(process.env.PG_IDLE_TIMEOUT_MS, 30_000, 1_000, 600_000);
+const pgConnectTimeoutMs = parseBoundedInt(process.env.PG_CONNECT_TIMEOUT_MS, 5_000, 500, 60_000);
+const pgStatementTimeoutMs = parseBoundedInt(process.env.PG_STATEMENT_TIMEOUT_MS, 10_000, 1_000, 120_000);
+
+const poolKey = `${pgHost}:${pgPort}:${pgUser}:${pgDatabase}:${pgPoolMin}:${pgPoolMax}:${pgStatementTimeoutMs}`;
 
 if (globalForPg.pgPool && globalForPg.pgPoolKey !== poolKey) {
   const stalePool = globalForPg.pgPool;
@@ -24,11 +36,11 @@ const pool = globalForPg.pgPool ?? new Pool({
     : (process.env.POSTGRES_PASSWORD || 'pos_password_123'),
   database: pgDatabase,
   options: '-c timezone=Asia/Jakarta',
-  min: 2,                       // Retain up to two idle connections once opened
-  max: 8,                      // Maximum pool size for POS local server
-  idleTimeoutMillis: 30000,     // Close idle clients after 30s
-  connectionTimeoutMillis: 5000, // Timeout connection attempts after 5s
-  statement_timeout: 10000,     // Kill any query hanging longer than 10s (prevents pool lockup)
+  min: pgPoolMin,
+  max: pgPoolMax,
+  idleTimeoutMillis: pgIdleTimeoutMs,
+  connectionTimeoutMillis: pgConnectTimeoutMs,
+  statement_timeout: pgStatementTimeoutMs,
 });
 
 globalForPg.pgPool = pool;

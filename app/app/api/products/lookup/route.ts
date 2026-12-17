@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
 import { z } from 'zod';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
+import { tenantQuery } from '@/lib/transaction';
 
 const querySchema = z.object({
   barcode: z.string().min(1)
@@ -10,6 +10,10 @@ const querySchema = z.object({
 export async function GET(request: NextRequest) {
   const forbidden = requireRole(request, ['owner', 'cashier']);
   if (forbidden) return forbidden;
+
+  const tenantRes = resolveTenantContext(request);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
   try {
     const { searchParams } = new URL(request.url);
     const barcode = searchParams.get('barcode');
@@ -19,7 +23,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid or missing barcode parameter' }, { status: 400 });
     }
 
-    const result = await db.query(
+    const result = await tenantQuery(
+      tenantCtx,
       `SELECT p.id, p.name, p.category, p.sell_price AS price, p.stock_qty AS stock, p.barcode, p.is_active,
               COALESCE(ac.auto_convert_stock, 0)::int AS auto_convert_stock,
               (GREATEST(FLOOR(p.stock_qty)::int, 0) + COALESCE(ac.auto_convert_stock, 0))::int AS effective_stock,
@@ -52,7 +57,8 @@ export async function GET(request: NextRequest) {
        ) ac ON true
        WHERE p.barcode = $1 AND p.is_active = true 
        LIMIT 1`,
-      [parsed.data.barcode]
+      [parsed.data.barcode],
+      { readOnly: true }
     );
 
     if (result.rows.length === 0) {

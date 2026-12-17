@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
+import { tenantQuery } from '@/lib/transaction';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { apiError, escapeLikePattern } from '@/lib/api/response';
 
@@ -10,6 +10,10 @@ const MAX_CREDIT_LIMIT = 1_000_000_000;
 export async function GET(req: NextRequest) {
   const forbidden = requireRole(req, ['owner', 'cashier']);
   if (forbidden) return forbidden;
+
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
 
   try {
     const { searchParams } = req.nextUrl;
@@ -24,7 +28,7 @@ export async function GET(req: NextRequest) {
          WHERE is_active = true
          ORDER BY name ASC LIMIT 200`;
     const params = search ? [`%${escapeLikePattern(search)}%`] : [];
-    const { rows } = await db.query(query, params);
+    const { rows } = await tenantQuery(tenantCtx, query, params, { readOnly: true });
     return NextResponse.json({ items: rows });
   } catch (err) {
     console.error('customers GET error:', err);
@@ -35,6 +39,10 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const forbidden = requireRole(req, ['owner']);
   if (forbidden) return forbidden;
+
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
 
   const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/customers');
   if (rateLimited) return rateLimited;
@@ -59,10 +67,12 @@ export async function POST(req: NextRequest) {
       return apiError('validation_error', 'Batas kredit harus bernilai 0 atau lebih.', 400);
     }
 
-    const { rows } = await db.query(
+    const { rows } = await tenantQuery(
+      tenantCtx,
       `INSERT INTO warung.customers (name, phone, address, credit_limit)
        VALUES ($1, $2, $3, $4) RETURNING id, name, phone, address, credit_limit, current_debt`,
-      [name, phone || null, address || null, limit]
+      [name, phone || null, address || null, limit],
+      { lock: true }
     );
     return NextResponse.json({ success: true, customer: rows[0] }, { status: 201 });
   } catch (err) {

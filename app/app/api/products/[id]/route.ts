@@ -1,8 +1,8 @@
-import { beginTransaction } from '@/lib/transaction';
+import { beginTransaction, tenantQuery } from '@/lib/transaction';
 import { productFields, logStockChange } from '@/lib/product-write';
 import { NextResponse } from 'next/server';
 import { db as pool } from '@/lib/db';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
 import { apiError, parseUuidParam } from '@/lib/api/response';
@@ -25,6 +25,10 @@ const allowedUpdateColumns = new Set([
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const forbidden = requireRole(req, ['owner']);
   if (forbidden) return forbidden;
+
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
 
   const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/products/[id]');
   if (rateLimited) return rateLimited;
@@ -78,7 +82,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const client = await pool.connect();
     let inTx = false;
     try {
-      await beginTransaction(client);
+      await beginTransaction(client, tenantCtx);
       inTx = true;
       const before = await client.query('SELECT stock_qty FROM warung.products WHERE id=$1 FOR UPDATE', [id]);
       if (before.rows.length === 0) {
@@ -100,6 +104,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       inTx = false;
 
       void logAudit({
+        tenant_id: tenantCtx.tenantId,
         user_id: userId,
         action: 'product_update',
         resource_type: 'product',
@@ -133,6 +138,10 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   const forbidden = requireRole(req, ['owner']);
   if (forbidden) return forbidden;
 
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
+
   const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/products/[id]');
   if (rateLimited) return rateLimited;
 
@@ -143,13 +152,16 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   }
 
   try {
-    const { rows } = await pool.query(
+    const { rows } = await tenantQuery(
+      tenantCtx,
       `UPDATE warung.products SET is_active = false, updated_at = now() WHERE id = $1 RETURNING id, name`,
-      [id]
+      [id],
+      { lock: true }
     );
     if (rows.length === 0) return apiError('not_found', 'Produk tidak ditemukan.', 404);
 
     void logAudit({
+      tenant_id: tenantCtx.tenantId,
       user_id: req.headers.get('x-user-id') ?? undefined,
       action: 'product_delete',
       resource_type: 'product',

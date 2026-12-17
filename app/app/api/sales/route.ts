@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { beginTransaction } from '@/lib/transaction';
+import { beginTransaction, tenantQuery } from '@/lib/transaction';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { z } from 'zod';
-import { requireRole, requireAuth } from '@/lib/rbac';
+import { requireRole, requireAuth, resolveTenantContext } from '@/lib/rbac';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
 import { getStoreSettings } from '@/lib/store-settings';
@@ -111,6 +111,10 @@ export async function GET(req: NextRequest) {
   const forbidden = requireRole(req, ['owner', 'cashier']);
   if (forbidden) return forbidden;
 
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+  const tenantCtx = tenantRes.context;
+
   const { searchParams } = req.nextUrl;
   const rawDate = searchParams.get('date');
   const date = rawDate ? parseIsoDateParam(rawDate) : jakartaDate();
@@ -145,7 +149,7 @@ export async function GET(req: NextRequest) {
          LIMIT $3`;
 
     const params = isOwner ? [startIso, endIso, limitParsed.value] : [startIso, endIso, limitParsed.value, userId];
-    const { rows } = await db.query(query, params);
+    const { rows } = await tenantQuery(tenantCtx, query, params, { readOnly: true });
     return NextResponse.json({ items: rows, total: rows.length });
   } catch (err) {
     console.error('sales GET error:', err);
@@ -154,7 +158,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const { errorResponse, userId: cashier_id, userRole } = requireAuth(request);
+  const { errorResponse, userId: cashier_id, userRole, tenantContext } = requireAuth(request);
   if (errorResponse) return errorResponse;
 
   const forbidden = requireRole(request, ['owner', 'cashier']);
@@ -194,7 +198,7 @@ export async function POST(request: NextRequest) {
     let inTx = false;
 
     try {
-      await beginTransaction(client);
+      await beginTransaction(client, tenantContext);
       inTx = true;
 
       const requestHash = createHash('sha256').update(JSON.stringify(parsed.data)).digest('hex');
@@ -752,6 +756,7 @@ export async function POST(request: NextRequest) {
       inTx = false;
 
       void logAudit({
+        tenant_id: tenantContext.tenantId,
         user_id: cashier_id || undefined,
         action: 'sale_create',
         resource_type: 'sale',
@@ -772,8 +777,13 @@ export async function POST(request: NextRequest) {
       const debtWebhookUrl = process.env.N8N_DEBT_ALERT_WEBHOOK_URL;
       if (debtWebhookUrl && payment_method.toLowerCase() === 'debt' && customer_id) {
         Promise.all([
-          db.query('SELECT name, phone, current_debt, credit_limit FROM warung.customers WHERE id = $1', [customer_id]),
-          getStoreSettings(),
+          tenantQuery(
+            tenantContext,
+            'SELECT name, phone, current_debt, credit_limit FROM warung.customers WHERE id = $1',
+            [customer_id],
+            { readOnly: true }
+          ),
+          getStoreSettings(tenantContext),
         ])
           .then(async ([cRes, storeSettings]) => {
             if (cRes.rows.length > 0) {
