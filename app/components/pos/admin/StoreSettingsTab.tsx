@@ -521,7 +521,7 @@ export default function StoreSettingsTab({
                 disabled={saving}
               />
               <span id="settings-store-name-hint" className="text-[0.6875rem] text-on-surface-variant">
-                Tampil di header aplikasi, halaman login, struk belanja, dan ekspor CSV.
+                Tampil di header aplikasi, halaman login, struk belanja, dan ekspor laporan Excel.
               </span>
             </div>
 

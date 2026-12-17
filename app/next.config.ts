@@ -5,6 +5,7 @@ const isDev = process.env.NODE_ENV !== 'production';
 
 const nextConfig: NextConfig = {
   output: 'standalone',
+  serverExternalPackages: ['exceljs'],
   allowedDevOrigins: ['127.0.0.1', 'localhost', '*.ts.net', 'cvcpei.tail37dd12.ts.net'],
   productionBrowserSourceMaps: false,
   compress: true, // Enable gzip/brotli HTTP response compression

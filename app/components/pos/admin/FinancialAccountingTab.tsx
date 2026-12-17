@@ -3,12 +3,13 @@
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import React, { useState, useCallback } from 'react';
 import {
-  Download, Calendar, RefreshCw, AlertTriangle,
+  FileSpreadsheet, Loader2, Calendar, RefreshCw, AlertTriangle,
 } from 'lucide-react';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import { slugifyStoreName } from '@/lib/store-settings-types';
 import { jakartaDate } from '@/lib/date';
-import { downloadCsv } from '@/lib/csv-export';
+import { downloadServerFile } from '@/lib/download-file';
+import { useToast } from '@/components/ui/ToastProvider';
 import { SkeletonCardGrid } from '@/components/ui/Skeleton';
 
 interface FinancialData {
@@ -45,11 +46,13 @@ interface FinancialData {
 
 export default function FinancialAccountingTab() {
   const { settings: storeSettings } = useStoreSettings();
+  const { showToast } = useToast();
   const todayStr = jakartaDate();
   const [dateRangeType, setDateRangeType] = useState<'today' | '7days' | 'month' | 'custom'>('today');
   const [startDate, setStartDate] = useState(todayStr);
   const [endDate, setEndDate] = useState(todayStr);
   const [loading, setLoading] = useState(true);
+  const [exportingExcel, setExportingExcel] = useState(false);
   const [data, setData] = useState<FinancialData | null>(null);
 
   const fetchFinancialReport = useCallback(async (start: string, end: string, signal?: AbortSignal) => {
@@ -104,30 +107,25 @@ export default function FinancialAccountingTab() {
     return map[method.toLowerCase()] ?? method;
   };
 
-  const exportToCsv = () => {
-    if (!data) return;
-    const rows: Array<Array<string | number>> = [
-      [`LAPORAN AKUNTANSI & LABA RUGI - ${storeSettings.store_name.toUpperCase()}`],
-      ['Periode', `${data.startDate} s/d ${data.endDate}`],
-      [''],
-      ['KOMPONEN LABA RUGI', 'JUMLAH (IDR)'],
-      ['Pendapatan Penjualan Ritel (Gross Revenue)', data.gross_revenue],
-      ['Harga Pokok Penjualan (HPP / COGS)', data.total_cogs],
-      ['Laba Kotor Penjualan Ritel (Gross Margin)', data.gross_margin],
-      ['Beban Kerugian Barang Rusak / Kadaluarsa (Shrinkage)', -data.shrinkage_loss],
-      ['Mutasi kerugian lama tanpa catatan modal (belum dihitung)', data.unknown_shrinkage_cost_count],
-      ['Setoran Konsinyasi (informasi arus kas, tidak dikurangi lagi)', data.consignment_cost],
-      ['TOTAL LABA BERSIH OPERASIONAL (NET PROFIT)', data.net_profit],
-      [''],
-      ['NERACA ASET & PERSEDIAAN TOKO', 'NILAI (IDR)'],
-      ['Estimasi Nilai Total Persediaan Stok Toko', data.balance_sheet.total_inventory_valuation],
-      ['TOTAL ESTIMASI KEKAYAAN ASET TOKO', data.balance_sheet.total_store_wealth],
-    ];
-
-    downloadCsv(
-      `Laporan_Keuangan_${slugifyStoreName(storeSettings.store_name)}_${data.startDate}_sd_${data.endDate}.csv`,
-      rows
-    );
+  const exportToExcel = async () => {
+    if (exportingExcel) return;
+    setExportingExcel(true);
+    try {
+      const s = data?.startDate || startDate;
+      const e = data?.endDate || endDate;
+      const fallbackName = `Laporan_Keuangan_${slugifyStoreName(storeSettings.store_name)}_${s}_sd_${e}.xlsx`;
+      const result = await downloadServerFile(
+        `/api/exports/financial?startDate=${encodeURIComponent(s)}&endDate=${encodeURIComponent(e)}`,
+        fallbackName
+      );
+      if (!result.ok) {
+        showToast(result.error, 'error');
+        return;
+      }
+      showToast('Laporan keuangan Excel (.xlsx) berhasil diunduh.', 'success');
+    } finally {
+      setExportingExcel(false);
+    }
   };
 
 
@@ -217,12 +215,17 @@ export default function FinancialAccountingTab() {
 
           <button
             type="button"
-            onClick={exportToCsv}
-            className="px-3.5 py-2 bg-primary hover:bg-primary-hover text-on-primary font-semibold text-xs rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
-            title="Ekspor ke Excel (CSV)"
+            disabled={exportingExcel}
+            onClick={() => void exportToExcel()}
+            className="px-3.5 py-2 bg-primary hover:bg-primary-hover text-on-primary font-semibold text-xs rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+            title="Ekspor laporan akuntansi ke Excel (.xlsx)"
           >
-            <Download size={14} aria-hidden="true" />
-            <span>Ekspor CSV</span>
+            {exportingExcel ? (
+              <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+            ) : (
+              <FileSpreadsheet size={14} aria-hidden="true" />
+            )}
+            <span>{exportingExcel ? 'Menyiapkan...' : 'Ekspor Excel'}</span>
           </button>
         </div>
       </div>

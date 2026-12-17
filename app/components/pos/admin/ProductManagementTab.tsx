@@ -9,12 +9,11 @@ import { SkeletonTableRows } from '@/components/ui/Skeleton';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import { slugifyStoreName } from '@/lib/store-settings-types';
 import { extractApiError } from '@/lib/api/client';
+import { downloadServerFile } from '@/lib/download-file';
 
 const CameraScannerModal = dynamic(() => import('../CameraScannerModal'), { ssr: false });
 import {
-  exportProductsToCsv,
   parseProductsCsv,
-  PRODUCTS_CSV_TEMPLATE,
   type CsvParseError,
   type CsvProductRow,
 } from '@/lib/products/csv';
@@ -54,6 +53,9 @@ export default function ProductManagementTab({
   const [csvErrors, setCsvErrors] = useState<CsvParseError[]>([]);
   const [csvFileName, setCsvFileName] = useState('');
   const [importingCsv, setImportingCsv] = useState(false);
+  const [parsingImportFile, setParsingImportFile] = useState(false);
+  const [exportingExcel, setExportingExcel] = useState(false);
+  const [downloadingTemplate, setDownloadingTemplate] = useState(false);
   const [confirmState, setConfirmState] = useState<{
     title: string;
     description: string;
@@ -151,41 +153,85 @@ export default function ProductManagementTab({
     return () => clearTimeout(timer);
   }, [scannedBarcode, products, handleOpenEditForm, handleOpenAddForm, onToast]);
 
-  const handleExportProductsCsv = () => {
-    if (products.length === 0) {
+  const handleExportProductsExcel = async () => {
+    if (exportingExcel) return;
+    if (products.length === 0 && (totalProductsCount ?? 0) === 0) {
       onToast('Belum ada produk untuk diekspor.', 'error');
       return;
     }
-    const csv = exportProductsToCsv(products);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Katalog_${slugifyStoreName(storeSettings.store_name)}_${new Date().toISOString().slice(0, 10)}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    onToast(`Berhasil mengekspor ${products.length} produk ke CSV.`, 'success');
+    setExportingExcel(true);
+    try {
+      const fallbackName = `Katalog_Produk_${slugifyStoreName(storeSettings.store_name)}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      const result = await downloadServerFile('/api/exports/products', fallbackName);
+      if (!result.ok) {
+        onToast(result.error, 'error');
+        return;
+      }
+      onToast('Berhasil mengekspor katalog produk ke Excel (.xlsx).', 'success');
+    } finally {
+      setExportingExcel(false);
+    }
   };
 
-  const handleDownloadCsvTemplate = () => {
-    const blob = new Blob([PRODUCTS_CSV_TEMPLATE], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'Template_Produk_Fahinex.csv';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+  const handleDownloadExcelTemplate = async () => {
+    if (downloadingTemplate) return;
+    setDownloadingTemplate(true);
+    try {
+      const result = await downloadServerFile(
+        '/api/exports/products-template',
+        'Template_Produk_Fahinex.xlsx'
+      );
+      if (!result.ok) {
+        onToast(result.error, 'error');
+        return;
+      }
+      onToast('Template Excel produk berhasil diunduh.', 'success');
+    } finally {
+      setDownloadingTemplate(false);
+    }
   };
 
-  const handleCsvFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleSpreadsheetFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     setCsvFileName(file.name);
+    setCsvRows([]);
+    setCsvErrors([]);
+
+    const lowerName = file.name.toLowerCase();
+    const isExcel =
+      lowerName.endsWith('.xlsx') ||
+      file.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+    if (isExcel) {
+      setParsingImportFile(true);
+      try {
+        const formData = new FormData();
+        formData.append('file', file);
+        const res = await fetch('/api/products/parse-spreadsheet', {
+          method: 'POST',
+          body: formData,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const message =
+            typeof data.error === 'string'
+              ? data.error
+              : data.error?.message || 'Gagal membaca file Excel (.xlsx).';
+          setCsvErrors([{ line: 1, reason: message }]);
+          return;
+        }
+        setCsvRows(Array.isArray(data.rows) ? data.rows : []);
+        setCsvErrors(Array.isArray(data.errors) ? data.errors : []);
+      } catch {
+        setCsvErrors([{ line: 1, reason: 'Koneksi bermasalah saat membaca file Excel.' }]);
+      } finally {
+        setParsingImportFile(false);
+      }
+      return;
+    }
+
     try {
       const text = await file.text();
       const parsed = parseProductsCsv(text);
@@ -436,13 +482,18 @@ export default function ProductManagementTab({
             <button
               id="btn-export-products-csv"
               type="button"
-              onClick={handleExportProductsCsv}
-              className="bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-xs font-semibold rounded-lg px-3 py-2 min-w-[var(--target-size)] min-h-[var(--target-size)] flex items-center justify-center gap-1.5 transition-colors border border-outline-variant cursor-pointer"
-              title="Ekspor katalog produk ke CSV"
-              aria-label="Ekspor katalog produk ke CSV"
+              disabled={exportingExcel}
+              onClick={() => void handleExportProductsExcel()}
+              className="bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-xs font-semibold rounded-lg px-3 py-2 min-w-[var(--target-size)] min-h-[var(--target-size)] flex items-center justify-center gap-1.5 transition-colors border border-outline-variant cursor-pointer disabled:opacity-50"
+              title="Ekspor katalog produk ke Excel (.xlsx)"
+              aria-label="Ekspor katalog produk ke Excel"
             >
-              <Download size={14} aria-hidden="true" />
-              <span className="hidden sm:inline">Ekspor CSV</span>
+              {exportingExcel ? (
+                <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <FileSpreadsheet size={14} aria-hidden="true" />
+              )}
+              <span className="hidden sm:inline">{exportingExcel ? 'Menyiapkan...' : 'Ekspor Excel'}</span>
             </button>
             <button
               id="btn-import-products-csv"
@@ -454,11 +505,11 @@ export default function ProductManagementTab({
                 setCsvModalOpen(true);
               }}
               className="bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-xs font-semibold rounded-lg px-3 py-2 min-w-[var(--target-size)] min-h-[var(--target-size)] flex items-center justify-center gap-1.5 transition-colors border border-outline-variant cursor-pointer"
-              title="Impor massal produk dari CSV"
-              aria-label="Impor massal produk dari CSV"
+              title="Impor massal produk dari Excel (.xlsx) atau CSV"
+              aria-label="Impor massal produk"
             >
               <Upload size={14} aria-hidden="true" />
-              <span className="hidden sm:inline">Impor CSV</span>
+              <span className="hidden sm:inline">Impor Produk</span>
             </button>
             <button
               id="btn-open-add-product-modal"
@@ -1070,7 +1121,7 @@ export default function ProductManagementTab({
         open={csvModalOpen}
         onClose={() => { if (!importingCsv) setCsvModalOpen(false); }}
         dismissible={!importingCsv}
-        title="Impor Katalog Produk (CSV)"
+        title="Impor Katalog Produk (Excel / CSV)"
         subtitle="Tambah atau perbarui hingga 500 produk sekaligus berdasarkan barcode"
         icon={<FileSpreadsheet size={18} aria-hidden="true" />}
         maxWidth="38rem"
@@ -1086,7 +1137,7 @@ export default function ProductManagementTab({
             </button>
             <button
               type="button"
-              disabled={importingCsv || csvRows.length === 0}
+              disabled={importingCsv || parsingImportFile || csvRows.length === 0}
               onClick={() => void handleCommitCsvImport()}
               className="px-5 py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
@@ -1098,7 +1149,7 @@ export default function ProductManagementTab({
               ) : (
                 <>
                   <Upload size={14} aria-hidden="true" />
-                  <span>Impor {csvRows.length > 0 ? `${csvRows.length} Produk` : 'CSV'}</span>
+                  <span>Impor {csvRows.length > 0 ? `${csvRows.length} Produk` : 'Produk'}</span>
                 </>
               )}
             </button>
@@ -1108,15 +1159,20 @@ export default function ProductManagementTab({
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-surface-dim border border-outline-variant">
             <div className="text-xs text-on-surface-variant">
-              Kolom wajib: <code className="font-mono text-on-surface">barcode, name, sell_price</code> (opsional: <code className="font-mono">category, unit, cost_price, stock_qty, reorder_threshold</code>).
+              Gunakan <strong className="text-on-surface">Template Excel (.xlsx)</strong> agar barcode tidak berubah format, atau unggah file <code className="font-mono text-on-surface">.csv</code>.
             </div>
             <button
               type="button"
-              onClick={handleDownloadCsvTemplate}
-              className="px-3 py-1.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              disabled={downloadingTemplate}
+              onClick={() => void handleDownloadExcelTemplate()}
+              className="px-3 py-1.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-50"
             >
-              <Download size={13} aria-hidden="true" />
-              <span>Unduh Template</span>
+              {downloadingTemplate ? (
+                <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Download size={13} aria-hidden="true" />
+              )}
+              <span>Unduh Template Excel</span>
             </button>
           </div>
 
@@ -1124,19 +1180,23 @@ export default function ProductManagementTab({
             <input
               ref={csvFileInputRef}
               type="file"
-              accept=".csv,text/csv"
-              onChange={handleCsvFileSelect}
+              accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              onChange={handleSpreadsheetFileSelect}
               className="hidden"
-              aria-label="Pilih file CSV katalog produk"
+              aria-label="Pilih file Excel atau CSV katalog produk"
             />
             <button
               type="button"
-              disabled={importingCsv}
+              disabled={importingCsv || parsingImportFile}
               onClick={() => csvFileInputRef.current?.click()}
-              className="px-4 py-2 rounded-lg bg-surface-container-high hover:bg-surface-container-highest text-on-surface border border-outline-variant text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="px-4 py-2 rounded-lg bg-surface-container-high hover:bg-surface-container-highest text-on-surface border border-outline-variant text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
             >
-              <Upload size={14} aria-hidden="true" />
-              <span>Pilih File CSV</span>
+              {parsingImportFile ? (
+                <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Upload size={14} aria-hidden="true" />
+              )}
+              <span>{parsingImportFile ? 'Membaca file...' : 'Pilih File Excel / CSV'}</span>
             </button>
             {csvFileName && (
               <span className="text-xs font-mono text-on-surface-variant truncate max-w-[260px]">

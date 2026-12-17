@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import {
   ArrowLeft,
   RefreshCw, ChevronDown, ChevronUp,
-  PackageSearch, Download,
+  PackageSearch, FileSpreadsheet, Loader2,
   AlertTriangle, ShieldAlert,
   Sun, Moon, Printer
 } from 'lucide-react';
@@ -13,7 +13,8 @@ import FahinexLogo from '@/components/brand/FahinexLogo';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import { slugifyStoreName } from '@/lib/store-settings-types';
 import { jakartaDate } from '@/lib/date';
-import { downloadCsv } from '@/lib/csv-export';
+import { downloadServerFile } from '@/lib/download-file';
+import { useToast } from '@/components/ui/ToastProvider';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import { SkeletonCardGrid, SkeletonTableRows } from '@/components/ui/Skeleton';
 
@@ -184,6 +185,8 @@ function StatCard({
 export default function ReportsPage() {
   const router = useRouter();
   const { settings: storeSettings } = useStoreSettings();
+  const { showToast } = useToast();
+  const [exportingExcel, setExportingExcel] = useState(false);
 
   const [date, setDate]                     = useState(todayISO());
   const [activeTab, setActiveTab]           = useState<'financial' | 'profit' | 'net-profit'>('financial');
@@ -344,34 +347,24 @@ export default function ReportsPage() {
     return () => controller.abort();
   }, [authChecked, userRole, activeTab, date, fetchPerformance, fetchNetProfit]);
 
-  // Export CSV logic (RFC 4180 + formula-safe + UTF-8 BOM Blob download)
-  const handleExportCSV = () => {
-    const rows: Array<Array<string | number>> = [
-      [`LAPORAN HARIAN POS ${storeSettings.store_name.toUpperCase()} - TANGGAL: ${date}`],
-      [''],
-      ['--- LAPORAN PENJUALAN RITEL ---'],
-    ];
-
-    if (warung) {
-      rows.push(
-        ['Total Transaksi', warung.transaction_count],
-        ['Gross Revenue', Number(warung.gross_revenue)],
-        ['Pendapatan Tunai (Cash)', Number(warung.cash_revenue || 0)],
-        ['Pendapatan QRIS', Number(warung.qris_revenue || 0)],
-        ['Pendapatan Transfer', Number(warung.transfer_revenue || 0)],
-        ['Gross Margin', Number(warung.gross_margin)],
-        [''],
-        ['KODE TRANSAKSI', 'TOTAL', 'METODE BAYAR', 'JAM']
+  // Export multi-sheet ergonomic Excel workbook via RLS-enforced server endpoint
+  const handleExportExcel = async () => {
+    if (exportingExcel) return;
+    setExportingExcel(true);
+    try {
+      const fallbackName = `Laporan_POS_${slugifyStoreName(storeSettings.store_name)}_${date}.xlsx`;
+      const result = await downloadServerFile(
+        `/api/exports/daily-report?date=${encodeURIComponent(date)}`,
+        fallbackName
       );
-      transactions.forEach(t => {
-        const jam = new Date(t.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-        rows.push([t.transaction_code, Number(t.total_amount), formatPaymentMethod(t.payment_method), jam]);
-      });
-    } else {
-      rows.push(['Tidak ada data penjualan ritel.']);
+      if (!result.ok) {
+        showToast(result.error, 'error');
+        return;
+      }
+      showToast('Laporan harian Excel (.xlsx) berhasil diunduh.', 'success');
+    } finally {
+      setExportingExcel(false);
     }
-
-    downloadCsv(`Laporan_POS_${slugifyStoreName(storeSettings.store_name)}_${date}.csv`, rows);
   };
 
   const isLoading = loadingWarung;
@@ -440,13 +433,18 @@ export default function ReportsPage() {
             </button>
             <button
               type="button"
-              onClick={handleExportCSV}
-              aria-label="Ekspor laporan CSV"
-              className="min-h-[var(--target-size)] bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold rounded-lg px-3 sm:px-3.5 py-2 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+              disabled={exportingExcel}
+              onClick={() => void handleExportExcel()}
+              aria-label="Ekspor laporan Excel"
+              className="min-h-[var(--target-size)] bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold rounded-lg px-3 sm:px-3.5 py-2 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 disabled:opacity-60"
             >
-              <Download size={14} aria-hidden="true" />
-              <span className="hidden sm:inline">Ekspor CSV</span>
-              <span className="sm:hidden">CSV</span>
+              {exportingExcel ? (
+                <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+              ) : (
+                <FileSpreadsheet size={14} aria-hidden="true" />
+              )}
+              <span className="hidden sm:inline">{exportingExcel ? 'Menyiapkan...' : 'Ekspor Excel'}</span>
+              <span className="sm:hidden">Excel</span>
             </button>
           </div>
         </div>
