@@ -80,16 +80,25 @@ Semua frame induk wajib menggunakan `figma.createAutoLayout()` dengan sizing `HU
 3. **`Control/Input & Select`** (`Kind=Text | Numeric | CurrencyStepper | Select | CompositeGroup`, `State=Default | Focus | Error | Autofill` — **Single-Border Focus Contract**: `State=Focus` wajib memakai tepat 1 stroke `strokeAlign = 'INSIDE'`, `strokeWeight = 2` terikat `focus/ring` tanpa drop-shadow/outer-ring; `State=Error` memakai stroke `2px` terikat `status/error`; **`CurrencyStepper`** memakai `Rp` prefix + pemisah ribuan titik `id-ID` + tombol `−` / `+` kelipatan `Rp 50.000` + chip preset cepat, tanpa `<input type="number">` `±1`)
 4. **`Feedback/Toast`** (`Tone=Info | Success | Warning | Error`)
 5. **`Feedback/Skeleton`** (`Kind=StatCard | TableRow | WorkspaceTab`)
-6. **`Navigation/TabItem`** (`Selected=False | True` — wajib menyertakan garis bawah `2.5px` `brand/signal-teal` untuk WCAG 1.4.1)
-7. **`Overlay/ModalDialog` & `Overlay/BottomSheet`** (`Device=Desktop | Mobile` — bare muted header icon, radius `12px` modal / `14px` sheet, zero `backdrop-filter: blur`; dipakai seragam untuk Tambah Produk, Tambah Diskon, Tambah Pelanggan, Karyawan, dan Status Kas)
+6. **`Navigation/TabItem` & `Navigation/AdminSidebar`** (`TabItem`: `Selected=False | True` dengan garis bawah `2.5px` `brand/signal-teal` untuk WCAG 1.4.1; `AdminSidebar`: `State=Expanded (240px/224px) | Collapsed (56px Icon-Rail)`, `Theme=Dark | Light`, Auto-Layout vertikal, inline toggle `28×28px` di baris header grup pertama agar `0px` bloat pada `1024×768`, grup 2–3 menciut menjadi divider `24×1px`, footer `Pengaturan Toko` dipin di bawah `border-t`)
+7. **`Overlay/ModalDialog`, `Overlay/BottomSheet`, & `Overlay/Tooltip`** (`ModalDialog`/`BottomSheet`: `Device=Desktop | Mobile`, bare muted header icon, radius `12px` modal / `14px` sheet, zero `backdrop-filter: blur`; `Tooltip`: `Placement=Right`, `Theme=Dark | Light`, top-layer `popover="manual"` radius `8px`, fill `surface/high`, stroke `1px border/strong`, opsional `<kbd>` badge `Ctrl+B`)
 8. **`Commerce/QrisCard`** (`Variant=Direct | CashChange | Split` — hanya frame QR image memakai fill `#FFFFFF` quiet-zone; seluruh container luar terikat `surface/dim`, nominal memakai `text/primary`)
 9. **`Analytics/MetricStrip`, `Analytics/PaymentMixBar`, & `Analytics/AccountingPnL`** (flat Stripe-style 3-column KPI strip tanpa PPOB, stack bar `Tunai / QRIS / Transfer`, serta tabel Laba Rugi single-rail gaya Xero dengan alignment `Δ = 0.00px`, subtotal band `-mx-2.5 px-2.5`, double-border total, dan memo konsinyasi terpisah di bawah total)
 10. **`Illustration/LoginMerchant`** (`Theme=Dark | Light`, impor via `figma.createNodeFromSvg()` dengan grup semantik `#login-art-character` sebagai Mask Group `isMask = true`)
 
-## 4. Target Figma Pages & Screens (`1440×900` Desktop & `390×844` Mobile)
+## 4. Responsive, Accessibility & Print Contracts
 
-- **Page 1 — `00 Foundations`**: Swatch matrix (`Dark` + `Light`), typography specimen, elevation/border discipline.
-- **Page 2 — `01 Components`**: Semua 10 `COMPONENT_SET` di atas.
-- **Page 3 — `02 Auth & Resilience`**: `/login` (60/40 split), `loading.tsx`, `error.tsx`, `not-found.tsx`.
-- **Page 4 — `03 POS Counter`**: `/` Desktop (`CartTable` ritel murni tanpa Agen/PPOB + `PaymentPanel` + `Velo AI`), `/` Mobile (`BottomNav` native sheet + 44px touch qty), `QrisPaymentModal`.
-- **Page 5 — `04 Admin & Reports`**: `AdminWorkspace` (3 domain + `Pengaturan Toko` dipin di footer terbawah sidebar dengan `border-t`; `DiscountsTab` modal-driven; `StockAdjustTab` 7:5 two-column workspace dengan Pratinjau Dampak Stok & Penyesuaian Terakhir), `/pos/reports` (`PaymentMixBar`, `MarginBar`, `@media print` frame, 100% ritel), `/mobile`.
+- **Variable Modes (`Fahinex Tokens`):** `Dark` (Obsidian default), `Light` (Neutral Slate), **`High Contrast`** (`prefers-contrast: more` — `border/subtle = #525866 / #475569`, `text/muted = #E4E4E7 / #1E293B`, scrollbar hitam/putih solid), dan **`Print`** (`@media print` — `surface/canvas = #FFFFFF`, `text/primary = #0F172A`, `border/subtle = #CBD5E1`). Dalam `forced-colors: active`, semua tombol wajib memiliki stroke `1px ButtonBorder` dan state terpilih memakai `Highlight` / `HighlightText`.
+- **Breakpoint & Container Matrix:**
+  - **Compact (`<=767px` atau touch landscape `<=500px` tinggi):** Header tanpa tabrakan (padat `44px` di landscape), `BottomNav` (`64px` portrait / `48px` horizontal landscape), `PaymentPanel` via modal drawer, Admin mengalir vertikal tanpa height-lock `overflow-hidden`.
+  - **Tablet (`768×1024`):** Split POS dengan `PaymentPanel` `288px` dan `@container cart-pane < 34rem` otomatis menggunakan Touch Card View (nol pemecahan kolom `Subtotal`), `Scan Kamera` aktif untuk `any-pointer: coarse`, seluruh target sentuh `>= 44×44px`.
+  - **Desktop (`1024–1440px`) & Ultrawide (`1920×1080`):** Admin dibatasi `max-w-[1440px]`, Quick-Pick grid intrinsik `auto-fill minmax(168px, 1fr)`, `PaymentPanel` ter-clamp `clamp(17.5rem, 29vw, 24rem)` / `max-inline-size: min(38vw, 440px)` agar tahan zoom OS `200%` (WCAG 1.4.4).
+  - **Foldable (`horizontal-viewport-segments: 2`):** Split column mengikuti `env(viewport-segment-width 0 0)` tanpa konten menabrak engsel.
+
+## 5. Target Figma Pages & Artboards
+
+- **Page 1 — `00 Foundations`**: Swatch matrix (`Dark`, `Light`, `High Contrast`, `Print`), typography specimen (`rem`-scaled), elevation/border discipline, touch target `44×44px` spec.
+- **Page 2 — `01 Components`**: Semua 10 `COMPONENT_SET` di atas (termasuk state `Focus` & `ForcedColors`).
+- **Page 3 — `02 Auth & Resilience`**: `/login` (`1440×900` 60/40 split, `667×375` short landscape, `360×640` mobile), `loading.tsx`, `error.tsx`, `not-found.tsx`, `<noscript>`.
+- **Page 4 — `03 POS Counter`**: `/` Desktop (`1440×900` & `1920×1080`), Tablet Portrait (`768×1024`), Phone Landscape (`667×375`), Small Phone (`360×640`), `QrisPaymentModal`.
+- **Page 5 — `04 Admin, Mobile & Print`**: `AdminWorkspace` (Expanded `240px` / Icon-Rail `56px` / Mobile `360×640`), `/pos/reports` (`1440×900`, `360×640`, & **`A4 Print`**), `/mobile` (`360×640` dengan bottom-nav clearance).
