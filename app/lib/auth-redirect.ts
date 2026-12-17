@@ -1,20 +1,16 @@
-const ALLOWED_NEXT_PATH_PATTERN = /^\/(?:mobile|pos\/reports)(?:[/?#]|$)/;
+const ALLOWED_NEXT_PATH_PATTERN = /^\/pos\/reports(?:[/?#]|$)/;
 
 /**
  * Resolves a safe post-login redirect target while blocking open-redirect vectors
  * (external origins, protocol-relative `//`, or non-whitelisted paths).
  *
  * @param nextParam - Raw `next` query parameter from URL search params.
- * @param isMobileViewport - Whether the current device matches compact mobile width.
- * @returns Safe relative application path (`/`, `/mobile`, or allowed target).
+ * @returns Safe relative application path (`/` or allowed internal target).
  * @example
- * sanitizeLoginRedirect('/pos/reports?range=7d', false); // '/pos/reports?range=7d'
- * sanitizeLoginRedirect('//evil.example', false); // '/'
+ * sanitizeLoginRedirect('/pos/reports?range=7d'); // '/pos/reports?range=7d'
+ * sanitizeLoginRedirect('//evil.example'); // '/'
  */
-export function sanitizeLoginRedirect(
-  nextParam: string | null | undefined,
-  isMobileViewport: boolean
-): string {
+export function sanitizeLoginRedirect(nextParam: string | null | undefined): string {
   const trimmed = (nextParam || '').trim();
   if (
     trimmed &&
@@ -24,5 +20,5 @@ export function sanitizeLoginRedirect(
   ) {
     return trimmed;
   }
-  return isMobileViewport ? '/mobile' : '/';
+  return '/';
 }

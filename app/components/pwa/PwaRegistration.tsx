@@ -19,21 +19,6 @@ const InstallContext = createContext<InstallContextValue>({
 
 export function usePwaInstall() { return useContext(InstallContext); }
 
-export function InstallAppButton() {
-  const { installed, promptAvailable, requestInstall } = usePwaInstall();
-  const [showHelp, setShowHelp] = useState(false);
-  const [busy, setBusy] = useState(false);
-  return <div className="pwa-install">
-    {installed ? <p className="mobile-caption">Aplikasi sedang dibuka dari layar utama.</p> : <>
-      <button type="button" className="mobile-secondary" disabled={busy} onClick={async () => {
-        if (!promptAvailable) { setShowHelp(true); return; }
-        setBusy(true); const accepted = await requestInstall(); setBusy(false); setShowHelp(!accepted);
-      }}>{busy ? 'Membuka pemasangan…' : 'Pasang Fahinex POS di HP'}</button>
-      {showHelp && <p className="mobile-caption" role="status">Di Chrome Android, buka menu ⋮ lalu pilih “Tambahkan ke layar utama” atau “Instal aplikasi”. Buka melalui domain HTTPS POS.</p>}
-    </>}
-  </div>;
-}
-
 export function PwaRegistration({ children }: { children: ReactNode }) {
   const [prompt, setPrompt] = useState<InstallPromptEvent | null>(null);
   const [installed, setInstalled] = useState(false);

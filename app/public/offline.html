@@ -6,63 +6,43 @@
     <meta name="theme-color" content="#070709">
     <meta name="color-scheme" content="dark light">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2">
-    <title>Fahinex POS — Data Tersimpan Offline</title>
+    <title>Fahinex POS — Koneksi Terputus</title>
     <style>
       :root {
         color-scheme: dark light;
         --bg: #070709;
         --card: #101114;
-        --well: #15171C;
         --fg: #F4F4F5;
         --muted: #A1A1AA;
         --border: #262932;
         --primary: #008080;
         --focus-ring: #14B8A6;
-        --anchor: #101114;
         font-family: 'Inter', system-ui, -apple-system, sans-serif;
         background: var(--bg);
         color: var(--fg);
       }
       @media (prefers-color-scheme: light) {
         :root {
-          --bg: #F4F8F8;
+          --bg: #F8FAFC;
           --card: #FFFFFF;
-          --well: #EEF4F4;
           --fg: #0F172A;
           --muted: #475569;
-          --border: #D4E2E2;
+          --border: #E2E8F0;
           --primary: #008080;
           --focus-ring: #008080;
-          --anchor: #044A4D;
         }
       }
       * { box-sizing: border-box; }
       body { margin: 0; padding: 24px 16px calc(32px + env(safe-area-inset-bottom)); background: var(--bg); color: var(--fg); }
-      main { width: min(100%, 640px); margin: 0 auto; }
+      main { width: min(100%, 560px); margin: 0 auto; }
       .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
       .brand svg { width: 32px; height: 32px; color: var(--primary); }
       .brand-name { font-size: 1.35rem; font-weight: 700; letter-spacing: -0.02em; margin: 0; line-height: 1; }
       .brand-sub { font-size: 0.78rem; color: var(--muted); display: block; margin-top: 2px; }
-      p { color: var(--muted); line-height: 1.55; }
-      .notice { padding: 14px 16px; border: 1px solid var(--border); border-left: 3px solid var(--primary); border-radius: 10px; background: var(--card); color: var(--fg); font-size: 0.9rem; }
-      .summary { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 16px 0; }
-      .metric { padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
-      .metric small { color: var(--muted); display: block; font-size: 0.75rem; }
-      .metric strong { display: block; margin-top: 6px; font-size: 1.1rem; font-family: ui-monospace, monospace; }
-      label { display: block; font-size: 0.82rem; font-weight: 600; margin-bottom: 6px; color: var(--fg); }
-      input { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--fg); font-size: 16px; }
-      input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-color: var(--focus-ring); }
-      ul { list-style: none; padding: 0; margin: 12px 0; background: var(--card); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
-      li { display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
-      li:last-child { border-bottom: 0; }
-      li span { color: var(--muted); font-size: 0.8rem; display: block; margin-top: 3px; }
-      li strong { white-space: nowrap; font-family: ui-monospace, monospace; }
+      .notice { padding: 14px 16px; border: 1px solid var(--border); border-left: 3px solid var(--primary); border-radius: 10px; background: var(--card); color: var(--fg); font-size: 0.9rem; line-height: 1.55; }
       .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; align-items: center; }
-      button, a.primary-link { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 0 16px; border-radius: 8px; font: inherit; font-size: 0.88rem; font-weight: 600; text-decoration: none; cursor: pointer; }
-      a.primary-link { background: #008080; color: #FFFFFF; border: 1px solid #008080; }
-      button { background: var(--card); color: var(--fg); border: 1px solid var(--border); }
-      .empty { text-align: center; padding: 30px 0; }
-      .hidden { display: none; }
+      a.primary-link { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; border-radius: 8px; font: inherit; font-size: 0.88rem; font-weight: 600; text-decoration: none; background: #008080; color: #FFFFFF; border: 1px solid #008080; }
+      a.primary-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
     </style>
   </head>
   <body>
@@ -75,20 +55,11 @@
         </svg>
         <div>
           <h1 class="brand-name">Fahinex</h1>
-          <span class="brand-sub">Fahinex POS · Data Tersimpan Offline</span>
+          <span class="brand-sub">Fahinex POS · Koneksi Offline</span>
         </div>
       </header>
-      <p class="notice">Server POS belum bisa dihubungi. Halaman ini hanya menampilkan data baca saja yang pernah disimpan di perangkat ini. Jangan gunakan data ini untuk menyelesaikan transaksi.</p>
-      <section id="snapshot" class="hidden" aria-live="polite">
-        <p id="saved-at"></p>
-        <div class="summary"><div class="metric"><small>Penjualan tersimpan</small><strong id="revenue">—</strong></div><div class="metric"><small>Transaksi tersimpan</small><strong id="transactions">—</strong></div></div>
-        <label for="search">Cari barang tersimpan</label>
-        <input id="search" type="search" placeholder="Nama atau barcode">
-        <ul id="products"></ul>
-      </section>
-      <p id="empty" class="empty">Belum ada data tersimpan di HP ini.</p>
-      <div class="actions"><a class="primary-link" href="/mobile">Coba sambungkan lagi</a><button type="button" id="clear">Hapus data HP</button></div>
+      <p class="notice">Server POS belum dapat dihubungi. Pastikan perangkat tersambung ke jaringan dan server kasir aktif sebelum melanjutkan transaksi.</p>
+      <div class="actions"><a class="primary-link" href="/">Coba sambungkan lagi</a></div>
     </main>
-    <script src="/offline.js" defer></script>
   </body>
 </html>

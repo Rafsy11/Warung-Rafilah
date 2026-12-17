@@ -101,4 +101,4 @@ Semua frame induk wajib menggunakan `figma.createAutoLayout()` dengan sizing `HU
 - **Page 2 — `01 Components`**: Semua 10 `COMPONENT_SET` di atas (termasuk state `Focus` & `ForcedColors`).
 - **Page 3 — `02 Auth & Resilience`**: `/login` (`1440×900` 60/40 split, `667×375` short landscape, `360×640` mobile), `loading.tsx`, `error.tsx`, `not-found.tsx`, `<noscript>`.
 - **Page 4 — `03 POS Counter`**: `/` Desktop (`1440×900` & `1920×1080`), Tablet Portrait (`768×1024`), Phone Landscape (`667×375`), Small Phone (`360×640`), `QrisPaymentModal`.
-- **Page 5 — `04 Admin, Mobile & Print`**: `AdminWorkspace` (Expanded `240px` / Icon-Rail `56px` / Mobile `360×640`), `/pos/reports` (`1440×900`, `360×640`, & **`A4 Print`**), `/mobile` (`360×640` dengan bottom-nav clearance).
+- **Page 5 — `04 Admin & Print`**: `AdminWorkspace` (Expanded `240px` / Icon-Rail `56px` / Mobile `360×640`), `/pos/reports` (`1440×900`, `360×640`, & **`A4 Print`**).

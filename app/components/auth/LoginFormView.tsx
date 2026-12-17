@@ -3,7 +3,6 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff, AlertCircle, Sun, Moon } from 'lucide-react';
-import { clearMobileSnapshot } from '@/lib/mobile-snapshot';
 import { sanitizeLoginRedirect } from '@/lib/auth-redirect';
 import type { PublicStoreBranding } from '@/lib/store-settings-types';
 import FahinexLogo from '@/components/brand/FahinexLogo';
@@ -20,7 +19,6 @@ const SHAKE_DURATION_MS = 450;
 const LIVE_ANNOUNCE_DELAY_MS = 450;
 const DEFAULT_LOCKOUT_SECONDS = 60;
 const LOCKOUT_TICK_MS = 1000;
-const MOBILE_BREAKPOINT_QUERY = '(max-width: 639px)';
 
 interface LoginFormViewProps {
   initialBranding: PublicStoreBranding;
@@ -92,7 +90,6 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
   }, []);
 
   useEffect(() => {
-    clearMobileSnapshot();
     const timer = setTimeout(() => {
       setIsDark(document.documentElement.classList.contains('dark'));
     }, 0);
@@ -237,11 +234,9 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
           return;
         }
 
-        clearMobileSnapshot();
         void refreshSettings(true);
         const nextParam = new URLSearchParams(window.location.search).get('next');
-        const isMobile = window.matchMedia(MOBILE_BREAKPOINT_QUERY).matches;
-        const target = sanitizeLoginRedirect(nextParam, isMobile);
+        const target = sanitizeLoginRedirect(nextParam);
         router.push(target);
         router.refresh();
       } catch {

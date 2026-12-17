@@ -12,7 +12,7 @@ import { useRouter } from 'next/navigation';
 import FahinexLogo from '@/components/brand/FahinexLogo';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import { slugifyStoreName } from '@/lib/store-settings-types';
-import { jakartaDate } from '@/lib/mobile-api';
+import { jakartaDate } from '@/lib/date';
 import { SkeletonCardGrid, SkeletonTableRows } from '@/components/ui/Skeleton';
 
 // ─── Types ───────────────────────────────────────────────────────────────────

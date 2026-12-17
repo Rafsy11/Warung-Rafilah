@@ -29,17 +29,16 @@ test('loginSchema aligns with staff-validation username rules including dots and
 });
 
 test('sanitizeLoginRedirect allows internal targets and blocks open-redirect payloads', () => {
-  assert.equal(sanitizeLoginRedirect('/mobile', false), '/mobile');
-  assert.equal(sanitizeLoginRedirect('/pos/reports?range=7d', false), '/pos/reports?range=7d');
-  assert.equal(sanitizeLoginRedirect(null, false), '/');
-  assert.equal(sanitizeLoginRedirect(null, true), '/mobile');
+  assert.equal(sanitizeLoginRedirect('/pos/reports?range=7d'), '/pos/reports?range=7d');
+  assert.equal(sanitizeLoginRedirect(null), '/');
+  assert.equal(sanitizeLoginRedirect('/mobile'), '/');
 
   // Open-redirect & non-whitelisted paths must fall back cleanly
-  assert.equal(sanitizeLoginRedirect('//evil.example/phish', false), '/');
-  assert.equal(sanitizeLoginRedirect('https://evil.example', false), '/');
-  assert.equal(sanitizeLoginRedirect('/\\evil.example', false), '/');
-  assert.equal(sanitizeLoginRedirect('javascript:alert(1)', true), '/mobile');
-  assert.equal(sanitizeLoginRedirect('/api/auth/logout', false), '/');
+  assert.equal(sanitizeLoginRedirect('//evil.example/phish'), '/');
+  assert.equal(sanitizeLoginRedirect('https://evil.example'), '/');
+  assert.equal(sanitizeLoginRedirect('/\\evil.example'), '/');
+  assert.equal(sanitizeLoginRedirect('javascript:alert(1)'), '/');
+  assert.equal(sanitizeLoginRedirect('/api/auth/logout'), '/');
 });
 
 test('POST /api/auth/login authenticates dotted usernames case-insensitively and blocks inactive accounts', async () => {

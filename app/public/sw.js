@@ -1,7 +1,7 @@
 /* Public offline shell only. Authenticated responses and transactions are never cached. */
-const CACHE_NAME = 'fahinex-pos-public-v4';
+const CACHE_NAME = 'fahinex-pos-public-v5';
 const OFFLINE_PAGE = '/offline.html';
-const PUBLIC_ASSETS = [OFFLINE_PAGE, '/offline.js', '/manifest.json', '/favicon.svg', '/logo-192.png', '/logo-512.png'];
+const PUBLIC_ASSETS = [OFFLINE_PAGE, '/manifest.json', '/favicon.svg', '/logo-192.png', '/logo-512.png'];
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(

@@ -16,13 +16,11 @@ import {
   SlidersHorizontal,
   ChevronDown,
   ReceiptText,
-  Smartphone,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import BottomNav from '@/components/layout/BottomNav';
 import FahinexLogo from '@/components/brand/FahinexLogo';
 import Link from 'next/link';
-import { clearMobileSnapshot } from '@/lib/mobile-snapshot';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import { useDeviceEnvironment } from '@/hooks/useDeviceEnvironment';
@@ -123,7 +121,6 @@ export default function AppShell({
     try {
       const res = await fetch('/api/auth/logout', { method: 'POST' });
       if (res.ok) {
-        clearMobileSnapshot();
         router.push('/login');
         router.refresh();
       }
@@ -751,15 +748,6 @@ export default function AppShell({
                 onKeyDown={(e) => handleMenuKeyDown(e, 'user')}
                 className="fahinex-popover-menu w-52 z-50"
               >
-                <Link
-                  href="/mobile"
-                  role="menuitem"
-                  onClick={() => setShowUserDropdown(false)}
-                  className="flex items-center gap-2.5 px-3.5 py-2.5 text-sm text-on-surface hover:bg-surface-container-low transition-colors"
-                >
-                  <Smartphone size={14} className="text-on-surface-variant shrink-0" aria-hidden="true" />
-                  <span>Operasional mobile</span>
-                </Link>
                 <button
                   id="btn-logout"
                   type="button"

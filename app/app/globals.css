@@ -1162,9 +1162,7 @@ progress.login-spinner:indeterminate {
 /* ── Windows High Contrast / Forced Colors Mode (WCAG 1.4.11 & 2.4.7) ── */
 @media (forced-colors: active) {
   button,
-  [role="button"],
-  .mobile-primary,
-  .mobile-secondary {
+  [role="button"] {
     border: 1px solid ButtonBorder;
   }
 
@@ -1621,9 +1619,7 @@ dialog.velo-assistant-dialog[open] {
   #admin-sidebar-nav,
   .fahinex-sidebar-rail,
   .toast-region,
-  dialog,
-  .mobile-nav,
-  .mobile-header-actions {
+  dialog {
     display: none !important;
   }
 

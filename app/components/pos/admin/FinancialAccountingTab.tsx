@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import { slugifyStoreName } from '@/lib/store-settings-types';
-import { jakartaDate } from '@/lib/mobile-api';
+import { jakartaDate } from '@/lib/date';
 import { SkeletonCardGrid } from '@/components/ui/Skeleton';
 
 interface FinancialData {
