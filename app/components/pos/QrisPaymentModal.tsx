@@ -141,11 +141,11 @@ export default function QrisPaymentModal({
             <div className="flex items-center gap-1">
               <span className="text-sm font-bold tracking-tight text-error">QR</span>
               <span className="text-sm font-bold tracking-tight text-on-surface">IS</span>
-              <span className="text-[11px] bg-[#B91C1C] text-white font-semibold px-1.5 py-0.5 rounded ml-1 leading-none">GPN</span>
+              <span className="text-[0.6875rem] bg-[#B91C1C] text-white font-semibold px-1.5 py-0.5 rounded ml-1 leading-none">GPN</span>
             </div>
             {storeSettings.qris_nmid && (
               <div className="text-right">
-                <div id="qris-nmid" className="text-[11px] font-mono font-semibold text-on-surface-variant">
+                <div id="qris-nmid" className="text-[0.6875rem] font-mono font-semibold text-on-surface-variant">
                   NMID: {storeSettings.qris_nmid}
                 </div>
               </div>

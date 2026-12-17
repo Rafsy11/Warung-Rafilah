@@ -169,7 +169,7 @@ export function ConsignmentTab({ onToast }: TabProps) {
               <tbody className="divide-y divide-outline-variant/40">
                 {consignmentLogs.map(log => (
                   <tr key={log.id} className="hover:bg-surface-container-high/50 transition-colors">
-                    <td className="p-3 pl-4 text-on-surface-variant text-[11px] font-mono leading-snug tabular-nums whitespace-nowrap">
+                    <td className="p-3 pl-4 text-on-surface-variant text-[0.6875rem] font-mono leading-snug tabular-nums whitespace-nowrap">
                       <div>{new Date(log.created_at).toLocaleDateString('id-ID')}</div>
                       <div>{new Date(log.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</div>
                     </td>
@@ -185,7 +185,7 @@ export function ConsignmentTab({ onToast }: TabProps) {
                       Rp {Number(log.total_owed).toLocaleString('id-ID')}
                     </td>
                     <td className="p-3 text-center">
-                      <span className={`px-2 py-0.5 rounded text-[11px] font-medium border ${
+                      <span className={`px-2 py-0.5 rounded text-[0.6875rem] font-medium border ${
                         log.status === 'paid'
                           ? 'bg-success-container text-on-success-container border-success/25'
                           : 'bg-error-container text-on-error-container border-error/25'
@@ -327,10 +327,10 @@ export function ProcurementTab({ onToast }: TabProps) {
               <tbody className="divide-y divide-outline-variant/40">
                 {procurementItems.map(p => (
                   <tr key={p.id} className="hover:bg-surface-container-high/50 transition-colors">
-                    <td className="p-3 pl-4 font-mono text-[11px] text-on-surface-variant">{p.barcode}</td>
+                    <td className="p-3 pl-4 font-mono text-[0.6875rem] text-on-surface-variant">{p.barcode}</td>
                     <td className="p-3 font-semibold text-on-surface">{p.name}</td>
                     <td className="p-3 text-center">
-                      <span className="bg-error-container text-on-error-container px-2 py-0.5 rounded text-[11px] font-medium tabular-nums">
+                      <span className="bg-error-container text-on-error-container px-2 py-0.5 rounded text-[0.6875rem] font-medium tabular-nums">
                         {Number(p.stock_qty)} {p.unit}
                       </span>
                     </td>

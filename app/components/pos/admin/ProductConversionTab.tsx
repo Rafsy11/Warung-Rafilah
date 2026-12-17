@@ -406,7 +406,7 @@ export default function ProductConversionTab({
                       >
                         <div className="flex flex-col text-left">
                           <span className="font-semibold text-on-surface">{p.name}</span>
-                          <span className="text-[11px] text-on-surface-variant font-mono">{p.barcode}</span>
+                          <span className="text-[0.6875rem] text-on-surface-variant font-mono">{p.barcode}</span>
                         </div>
                         <span className="text-right font-medium text-on-surface-variant tabular-nums">Stok: {Number(p.stock_qty)} {p.unit}</span>
                       </div>
@@ -463,7 +463,7 @@ export default function ProductConversionTab({
                       >
                         <div className="flex flex-col text-left">
                           <span className="font-semibold text-on-surface">{p.name}</span>
-                          <span className="text-[11px] text-on-surface-variant font-mono">{p.barcode}</span>
+                          <span className="text-[0.6875rem] text-on-surface-variant font-mono">{p.barcode}</span>
                         </div>
                         <span className="text-right font-medium text-on-surface-variant tabular-nums">Stok: {Number(p.stock_qty)} {p.unit}</span>
                       </div>
@@ -697,17 +697,17 @@ export default function ProductConversionTab({
                   <tr key={m.id} className="hover:bg-surface-container-high/50 transition-colors">
                     <td className="p-2.5 pl-4">
                       <div className="font-semibold text-on-surface text-xs">{m.source_name}</div>
-                      <div className="text-[11px] text-on-surface-variant font-mono tabular-nums">Stok: <strong className="text-on-surface">{Number(m.source_stock)}</strong> {m.source_unit}</div>
+                      <div className="text-[0.6875rem] text-on-surface-variant font-mono tabular-nums">Stok: <strong className="text-on-surface">{Number(m.source_stock)}</strong> {m.source_unit}</div>
                     </td>
                     <td className="p-2.5 font-mono text-xs font-semibold text-on-surface tabular-nums">
                       1 → {m.conversion_ratio}
                     </td>
                     <td className="p-2.5">
                       <div className="font-semibold text-on-surface text-xs">{m.dest_name}</div>
-                      <div className="text-[11px] text-on-surface-variant font-mono tabular-nums">Stok: <strong className="text-on-surface">{Number(m.dest_stock)}</strong> {m.dest_unit}</div>
+                      <div className="text-[0.6875rem] text-on-surface-variant font-mono tabular-nums">Stok: <strong className="text-on-surface">{Number(m.dest_stock)}</strong> {m.dest_unit}</div>
                     </td>
                     <td className="p-2.5 text-center">
-                      <span className="bg-success-container text-on-success-container border border-success/25 px-2 py-0.5 rounded text-[11px] font-medium leading-none">
+                      <span className="bg-success-container text-on-success-container border border-success/25 px-2 py-0.5 rounded text-[0.6875rem] font-medium leading-none">
                         Aktif
                       </span>
                     </td>

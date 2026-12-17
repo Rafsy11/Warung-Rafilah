@@ -243,7 +243,7 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
                       <div className="flex items-center gap-2">
                         <span>{member.full_name}</span>
                         {isSelf && (
-                          <span className="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant text-on-surface-variant text-[11px] font-medium">
+                          <span className="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant text-on-surface-variant text-[0.6875rem] font-medium">
                             Anda
                           </span>
                         )}
@@ -254,7 +254,7 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
                     </td>
                     <td className="p-3">
                       <span
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium border bg-surface-container-high text-on-surface border-outline-variant"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[0.6875rem] font-medium border bg-surface-container-high text-on-surface border-outline-variant"
                       >
                         {member.role === 'owner' && <ShieldCheck size={12} className="text-on-surface-variant" aria-hidden="true" />}
                         <span>{member.role === 'owner' ? 'Pemilik' : 'Kasir'}</span>
@@ -262,7 +262,7 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
                     </td>
                     <td className="p-3 text-center">
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+                        className={`px-2 py-0.5 rounded-full text-[0.6875rem] font-medium border ${
                           member.is_active
                             ? 'bg-success-container text-on-success-container border-success/25'
                             : 'bg-error-container text-on-error-container border-error/25'

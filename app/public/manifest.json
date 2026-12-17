@@ -6,7 +6,8 @@
   "start_url": "/mobile",
   "scope": "/",
   "display": "standalone",
-  "orientation": "portrait",
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "orientation": "any",
   "background_color": "#070709",
   "theme_color": "#070709",
   "icons": [

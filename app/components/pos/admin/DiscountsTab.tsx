@@ -316,7 +316,7 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
                       <span className="font-semibold text-on-surface">{d.name}</span>
                     </td>
                     <td className="p-3">
-                      <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface-container-high text-on-surface border border-outline-variant">
+                      <span className="px-2 py-0.5 rounded-full text-[0.6875rem] font-medium bg-surface-container-high text-on-surface border border-outline-variant">
                         {d.discount_type === 'global' ? 'Global' : 'Per produk'}
                       </span>
                     </td>
@@ -336,7 +336,7 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
                       <button
                         type="button"
                         onClick={() => handleToggleDiscountStatus(d)}
-                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium cursor-pointer transition-colors border ${
+                        className={`px-2.5 py-0.5 rounded-full text-[0.6875rem] font-medium cursor-pointer transition-colors border ${
                           d.is_active
                             ? 'bg-success-container text-on-success-container border-success/25 hover:opacity-90'
                             : 'bg-surface-container-high text-on-surface-variant border-outline-variant hover:text-on-surface'
@@ -627,7 +627,7 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
                     className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 pl-10 text-on-surface text-sm font-mono tabular-nums focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/50"
                   />
                 </div>
-                <p className="text-[11px] text-on-surface-variant">Isi 0 agar berlaku tanpa minimal pembelian.</p>
+                <p className="text-[0.6875rem] text-on-surface-variant">Isi 0 agar berlaku tanpa minimal pembelian.</p>
               </div>
             )}
           </div>
@@ -635,7 +635,7 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
           <div className="flex items-center justify-between bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-2.5">
             <div className="flex flex-col">
               <span className="text-xs text-on-surface font-medium">Aktifkan diskon</span>
-              <span className="text-[11px] text-on-surface-variant">Langsung tersedia untuk dipilih di halaman kasir</span>
+              <span className="text-[0.6875rem] text-on-surface-variant">Langsung tersedia untuk dipilih di halaman kasir</span>
             </div>
             <button
               type="button"

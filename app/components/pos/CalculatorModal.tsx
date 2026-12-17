@@ -207,7 +207,7 @@ export default function CalculatorModal({ isOpen, onClose }: CalculatorModalProp
                     }}
                     title="Salin hasil ke kalkulator"
                   >
-                    <span className="text-[11px] text-on-surface-variant font-mono tracking-tight text-right break-all w-full">{parts[0]}</span>
+                    <span className="text-[0.6875rem] text-on-surface-variant font-mono tracking-tight text-right break-all w-full">{parts[0]}</span>
                     <output className="text-sm font-bold text-on-surface font-mono tracking-tight tabular-nums block">{parts[1]}</output>
                   </article>
                 );

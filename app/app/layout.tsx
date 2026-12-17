@@ -31,9 +31,10 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  interactiveWidget: "resizes-content",
   themeColor: [
     { media: "(prefers-color-scheme: dark)", color: "#070709" },
-    { media: "(prefers-color-scheme: light)", color: "#070709" },
+    { media: "(prefers-color-scheme: light)", color: "#F8FAFC" },
   ],
 };
 
@@ -69,25 +70,32 @@ export default function RootLayout({
     >
       <head>
         <meta name="color-scheme" content="dark light" />
+        <meta name="text-scale" content="scale" />
         <script
           dangerouslySetInnerHTML={{
             __html: `
               try {
                 const savedTheme = localStorage.getItem('theme');
                 const meta = document.querySelector('meta[name="color-scheme"]');
-                if (savedTheme === 'light') {
-                  document.documentElement.classList.remove('dark');
-                  if (meta) meta.setAttribute('content', 'light');
-                } else {
-                  document.documentElement.classList.add('dark');
-                  if (meta) meta.setAttribute('content', 'dark');
-                }
+                const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+                const resolved = savedTheme === 'light'
+                  ? 'light'
+                  : savedTheme === 'system'
+                    ? (prefersDark ? 'dark' : 'light')
+                    : 'dark';
+                document.documentElement.classList.toggle('dark', resolved === 'dark');
+                if (meta) meta.setAttribute('content', savedTheme === 'system' ? 'light dark' : resolved);
               } catch (_) {}
             `,
           }}
         />
       </head>
       <body className="min-h-full flex flex-col" suppressHydrationWarning>
+        <noscript>
+          <div className="noscript-banner" role="alert">
+            Fahinex POS memerlukan JavaScript aktif di browser untuk menjalankan kasir, stok, dan sinkronisasi data.
+          </div>
+        </noscript>
         <PwaRegistration>
           <ToastProvider>
             <StoreSettingsProvider>{children}</StoreSettingsProvider>

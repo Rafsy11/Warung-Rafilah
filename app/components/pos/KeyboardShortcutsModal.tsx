@@ -18,6 +18,7 @@ const SHORTCUT_COLUMNS = [
       items: [
         { key: 'F1', desc: 'Pindah ke mode Kasir' },
         { key: 'F2', desc: 'Pindah ke mode Admin (Khusus Pemilik) / Diskon (Kasir)' },
+        { key: 'Ctrl + B', desc: 'Ciutkan / perluas sidebar Admin' },
       ],
     },
     {
@@ -106,7 +107,7 @@ export default function KeyboardShortcutsModal({ isOpen, onClose }: KeyboardShor
                   {group.items.map((item) => (
                     <div key={item.key} className="flex justify-between items-center gap-3 text-xs">
                       <span className="text-on-surface-variant leading-snug">{item.desc}</span>
-                      <kbd className="px-2 py-0.5 bg-surface-container-highest border border-outline-variant rounded-md font-mono font-semibold text-on-surface text-[11px] shrink-0">
+                      <kbd className="px-2 py-0.5 bg-surface-container-highest border border-outline-variant rounded-md font-mono font-semibold text-on-surface text-[0.6875rem] shrink-0">
                         {item.key}
                       </kbd>
                     </div>

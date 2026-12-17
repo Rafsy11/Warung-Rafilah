@@ -56,6 +56,7 @@
 :root {
   color-scheme: light dark;
   --target-size: 24px;
+  --keyboard-inset-height: 0px;
 
   --background: #F8FAFC;
   --on-background: #0F172A;
@@ -137,24 +138,24 @@
   --font-family-sans: var(--font-inter), 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-family-mono: var(--font-jetbrains-mono), 'JetBrains Mono', ui-monospace, monospace;
 
-  --text-label-sm: 12px;
-  --text-label-sm--line-height: 16px;
+  --text-label-sm: 0.75rem;
+  --text-label-sm--line-height: 1.333;
   --text-label-sm--font-weight: 500;
 
-  --text-body-md: 14px;
-  --text-body-md--line-height: 21px;
+  --text-body-md: 0.875rem;
+  --text-body-md--line-height: 1.5;
   --text-body-md--font-weight: 400;
 
-  --text-body-lg: 16px;
-  --text-body-lg--line-height: 24px;
+  --text-body-lg: 1rem;
+  --text-body-lg--line-height: 1.5;
   --text-body-lg--font-weight: 400;
 
-  --text-headline-md: 20px;
-  --text-headline-md--line-height: 25px;
+  --text-headline-md: 1.25rem;
+  --text-headline-md--line-height: 1.25;
   --text-headline-md--font-weight: 700;
 
-  --text-display-price: 28px;
-  --text-display-price--line-height: 36px;
+  --text-display-price: 1.75rem;
+  --text-display-price--line-height: 1.285;
   --text-display-price--letter-spacing: -0.025em;
   --text-display-price--font-weight: 700;
 
@@ -245,7 +246,7 @@
 
 @layer base {
   html {
-    scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+    scroll-padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px) + var(--keyboard-inset-height, 0px));
   }
   body {
     font-family: var(--font-family-sans);
@@ -256,7 +257,7 @@
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    font-size: 14px;
+    font-size: 0.875rem;
     line-height: 1.5;
     overflow-wrap: break-word;
     -webkit-font-smoothing: antialiased;
@@ -282,12 +283,32 @@
   }
   button, input, select, textarea { font: inherit; }
   button { touch-action: manipulation; }
-  :where(button, select, textarea, input:not([type="checkbox"], [type="radio"]), [role="button"]) {
+  :where(button, select, textarea, input:not([type="checkbox"], [type="radio"]), [role="button"], label:has(input[type="checkbox"], input[type="radio"])) {
     min-block-size: var(--target-size);
+  }
+  @media (pointer: coarse) {
+    :where(button, [role="button"], nav a) {
+      min-inline-size: var(--target-size);
+    }
   }
   input, textarea { caret-color: var(--signal-teal); }
   ::selection { background: var(--primary-container); color: var(--on-primary-container); }
   input::placeholder, textarea::placeholder { color: var(--on-surface-variant); opacity: 0.72; }
+}
+
+.noscript-banner {
+  padding: 0.75rem 1rem;
+  background: var(--warning-container);
+  color: var(--on-warning-container);
+  border-block-end: 1px solid var(--warning);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.fahinex-deferred-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 56px;
 }
 
 /* ── Modern Web Guidance: Native Top-Layer Modal <dialog> ── */
@@ -1019,23 +1040,176 @@ progress.login-spinner:indeterminate {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
+@media (max-height: 500px) {
+  .login-form-stage {
+    justify-content: flex-start;
+    padding-block: 0.75rem 1.5rem;
+  }
+  .login-form-stack {
+    margin-block-start: 1rem;
+    gap: 0.75rem;
+  }
+}
+
+@media (horizontal-viewport-segments: 2) {
+  .login-split-shell {
+    grid-template-columns: env(viewport-segment-width 0 0) minmax(0, 1fr);
+    column-gap: calc(env(viewport-segment-left 1 0) - env(viewport-segment-right 0 0));
+  }
+  .login-avatar-pane {
+    display: grid;
+    place-items: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce), (update: slow) {
   html {
     scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+  .animate-spin,
+  .animate-pulse,
+  .animate-bounce,
+  .fahinex-skeleton {
+    animation: none !important;
   }
   progress.login-spinner:indeterminate {
     --_used-spinner-duration: 6s;
     --progress-dash-animation: ;
     --arc-end: 158deg;
   }
+}
+
+/* ── Modern Web Guidance: High Contrast, Low Contrast, Reduced Transparency, Save-Data & Wide Gamut ── */
+@media (prefers-contrast: more) {
+  :root {
+    --on-background: #000000;
+    --on-surface: #000000;
+    --on-surface-variant: #1E293B;
+    --outline: #334155;
+    --outline-variant: #475569;
+    --scrollbar-thumb: #000000;
+    --scrollbar-track: #FFFFFF;
+  }
+  .dark {
+    --background: #000000;
+    --on-background: #FFFFFF;
+    --on-surface: #FFFFFF;
+    --on-surface-variant: #E4E4E7;
+    --outline: #A1A1AA;
+    --outline-variant: #525866;
+    --scrollbar-thumb: #FFFFFF;
+    --scrollbar-track: #000000;
+  }
+}
+
+@media (prefers-contrast: less) {
+  :root {
+    --on-background: #1E293B;
+    --on-surface: #1E293B;
+  }
+  .dark {
+    --on-background: #E4E4E7;
+    --on-surface: #E4E4E7;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  dialog.app-modal-dialog[open]:where(:not([data-closing]))::backdrop,
+  dialog.app-sheet-dialog[open]:where(:not([data-closing]))::backdrop,
+  dialog.velo-assistant-dialog::backdrop,
+  .camera-dialog::backdrop {
+    background-color: rgba(7, 7, 9, 0.96);
+  }
+  :root:not(.dark) dialog.app-modal-dialog[open]:where(:not([data-closing]))::backdrop,
+  :root:not(.dark) dialog.app-sheet-dialog[open]:where(:not([data-closing]))::backdrop,
+  :root:not(.dark) dialog.velo-assistant-dialog::backdrop {
+    background-color: rgba(15, 23, 42, 0.92);
+  }
+}
+
+@media (prefers-reduced-data: reduce) {
   .fahinex-skeleton {
     animation: none;
   }
-  dialog.app-sheet-dialog,
-  dialog.app-sheet-dialog::backdrop,
-  dialog.velo-assistant-dialog,
-  dialog.velo-assistant-dialog::backdrop {
-    transition-duration: 0.08s;
+}
+
+:root[data-save-data="true"] .fahinex-skeleton,
+:root[data-low-power="true"] .fahinex-skeleton {
+  animation: none;
+}
+
+@media (color-gamut: p3) {
+  @supports (color: color(display-p3 0 0 0)) {
+    .dark {
+      --signal-teal: color(display-p3 0.14 0.76 0.68);
+      --focus-ring: color(display-p3 0.14 0.76 0.68);
+    }
+  }
+}
+
+@media (inverted-colors: inverted) {
+  video {
+    filter: invert(1);
+  }
+}
+
+/* ── Windows High Contrast / Forced Colors Mode (WCAG 1.4.11 & 2.4.7) ── */
+@media (forced-colors: active) {
+  button,
+  [role="button"],
+  .mobile-primary,
+  .mobile-secondary {
+    border: 1px solid ButtonBorder;
+  }
+
+  button:disabled,
+  [aria-disabled="true"] {
+    border-color: GrayText;
+    color: GrayText;
+  }
+
+  button[aria-pressed="true"],
+  button[aria-current="page"],
+  a[aria-current="page"],
+  [role="tab"][aria-selected="true"],
+  [role="option"][aria-selected="true"] {
+    forced-color-adjust: none;
+    background-color: Highlight !important;
+    color: HighlightText !important;
+    border: 2px solid Highlight !important;
+  }
+
+  button[aria-pressed="true"] *:not(kbd),
+  button[aria-current="page"] *:not(kbd),
+  a[aria-current="page"] *:not(kbd),
+  [role="tab"][aria-selected="true"] *:not(kbd),
+  [role="option"][aria-selected="true"] *:not(kbd) {
+    color: inherit !important;
+  }
+
+  button[aria-pressed="true"] kbd,
+  button[aria-current="page"] kbd {
+    forced-color-adjust: none;
+    background-color: HighlightText !important;
+    color: Highlight !important;
+    border-color: HighlightText !important;
+  }
+
+  #btn-pay,
+  #btn-login-submit,
+  #btn-open-add-product-modal {
+    border: 2px solid ButtonBorder;
+  }
+
+  :where(a, button, summary, [tabindex], [role="button"], [role="tab"], [role="menuitem"]):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
   }
 }
 
@@ -1387,25 +1561,89 @@ dialog.velo-assistant-dialog[open] {
   }
 }
 
-/* ── Clean Print Stylesheet for Reports & Accounting ── */
+/* ── Ink-Safe Print Stylesheet for Reports, Accounting & POS Tables ── */
+@page {
+  size: auto;
+  margin: 12mm;
+}
+
 @media print {
+  :root,
+  .dark {
+    color-scheme: light !important;
+    --background: #ffffff !important;
+    --on-background: #0f172a !important;
+    --surface-container-lowest: #ffffff !important;
+    --surface-container-low: #f8fafc !important;
+    --surface-container: #ffffff !important;
+    --surface-container-high: #f1f5f9 !important;
+    --surface-container-highest: #e2e8f0 !important;
+    --surface-dim: #f8fafc !important;
+    --surface-variant: #f1f5f9 !important;
+    --surface-bright: #ffffff !important;
+    --on-surface: #0f172a !important;
+    --on-surface-variant: #334155 !important;
+    --outline: #64748b !important;
+    --outline-variant: #cbd5e1 !important;
+    --primary: #008080 !important;
+    --on-primary: #ffffff !important;
+    --accent-text: #006b6b !important;
+    --success: #047857 !important;
+    --success-container: #ecfdf5 !important;
+    --on-success-container: #065f46 !important;
+    --warning: #b45309 !important;
+    --warning-container: #fffbeb !important;
+    --on-warning-container: #92400e !important;
+    --error: #dc2626 !important;
+    --error-container: #fef2f2 !important;
+    --on-error-container: #991b1b !important;
+  }
+
   html,
-  body {
+  body,
+  #pos-main-layout,
+  #pos-main-content,
+  #admin-workspace-section,
+  #admin-main-content-area {
     height: auto !important;
+    max-height: none !important;
+    width: 100% !important;
     overflow: visible !important;
     background: #ffffff !important;
     color: #0f172a !important;
+    padding-bottom: 0 !important;
   }
 
-  .print-hidden {
+  .print-hidden,
+  #pos-header,
+  #pos-footer,
+  #mobile-bottom-nav,
+  #admin-sidebar-nav,
+  .fahinex-sidebar-rail,
+  .toast-region,
+  dialog,
+  .mobile-nav,
+  .mobile-header-actions {
     display: none !important;
   }
 
-  .print-surface {
+  .print-surface,
+  section,
+  article,
+  table {
     background: #ffffff !important;
     color: #0f172a !important;
     border-color: #cbd5e1 !important;
     box-shadow: none !important;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  tr,
+  .print-surface {
+    break-inside: avoid;
   }
 
   .responsive-table-region {

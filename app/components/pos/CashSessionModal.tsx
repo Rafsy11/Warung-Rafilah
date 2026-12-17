@@ -206,7 +206,7 @@ export default function CashSessionModal({ mode, onSuccess, onClose }: CashSessi
                   disabled={loading}
                 />
               </div>
-              <p className="text-[11px] text-on-surface-variant leading-relaxed">
+              <p className="text-[0.6875rem] text-on-surface-variant leading-relaxed">
                 Masukkan jumlah uang tunai awal di laci kasir untuk modal kembalian.
               </p>
             </div>
@@ -231,7 +231,7 @@ export default function CashSessionModal({ mode, onSuccess, onClose }: CashSessi
                     disabled={loading}
                   />
                 </div>
-                <p className="text-[11px] text-on-surface-variant leading-relaxed">
+                <p className="text-[0.6875rem] text-on-surface-variant leading-relaxed">
                   Hitung seluruh uang tunai fisik di laci kasir saat ini secara presisi.
                 </p>
               </div>

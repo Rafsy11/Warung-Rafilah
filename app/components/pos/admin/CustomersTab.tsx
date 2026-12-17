@@ -571,14 +571,14 @@ export default function CustomersTab({ onToast }: CustomersTabProps) {
                   customerLedger.map(l => (
                     <div key={l.id} className="bg-surface-container border border-outline-variant/60 rounded-lg p-2.5 flex flex-col gap-1 text-xs">
                       <div className="flex justify-between items-center gap-2">
-                        <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${
+                        <span className={`px-1.5 py-0.5 rounded text-[0.6875rem] font-medium ${
                           l.entry_type === 'debt_added'
                             ? 'bg-error-container text-on-error-container'
                             : 'bg-success-container text-on-success-container'
                         }`}>
                           {l.entry_type === 'debt_added' ? 'Hutang baru' : 'Bayar hutang'}
                         </span>
-                        <span className="text-[11px] text-on-surface-variant font-mono tabular-nums">
+                        <span className="text-[0.6875rem] text-on-surface-variant font-mono tabular-nums">
                           {new Date(l.created_at).toLocaleDateString('id-ID')} {new Date(l.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
                         </span>
                       </div>
@@ -588,11 +588,11 @@ export default function CustomersTab({ onToast }: CustomersTabProps) {
                           {l.entry_type === 'debt_added' ? `+ Rp ${Number(l.amount).toLocaleString('id-ID')}` : `- Rp ${Number(l.amount).toLocaleString('id-ID')}`}
                         </span>
                       </div>
-                      <div className="flex justify-between items-baseline text-[11px] text-on-surface-variant tabular-nums">
+                      <div className="flex justify-between items-baseline text-[0.6875rem] text-on-surface-variant tabular-nums">
                         <span>Saldo akhir</span>
                         <span className="font-mono">Rp {Number(l.balance_after).toLocaleString('id-ID')}</span>
                       </div>
-                      <div className="text-[11px] text-on-surface-variant mt-0.5 border-t border-outline-variant/40 pt-1 max-w-full truncate" title={l.note || ''}>
+                      <div className="text-[0.6875rem] text-on-surface-variant mt-0.5 border-t border-outline-variant/40 pt-1 max-w-full truncate" title={l.note || ''}>
                         {l.note || '—'} · {l.created_by_name || 'Kasir'}
                       </div>
                     </div>
@@ -740,7 +740,7 @@ export default function CustomersTab({ onToast }: CustomersTabProps) {
                     type="button"
                     disabled={saving}
                     onClick={() => setCustomerCreditLimit(String(preset.value))}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-mono transition-colors cursor-pointer border ${
+                    className={`px-2.5 py-1 rounded-md text-[0.6875rem] font-mono transition-colors cursor-pointer border ${
                       isSelected
                         ? 'bg-surface-container-highest border-outline text-on-surface font-semibold'
                         : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
@@ -751,7 +751,7 @@ export default function CustomersTab({ onToast }: CustomersTabProps) {
                 );
               })}
             </div>
-            <p id="admin-customer-limit-hint" className="text-[11px] text-on-surface-variant">
+            <p id="admin-customer-limit-hint" className="text-[0.6875rem] text-on-surface-variant">
               Tombol −/+ dan panah naik/turun mengubah kelipatan Rp 50.000 (Shift + panah: Rp 100.000).
             </p>
           </div>

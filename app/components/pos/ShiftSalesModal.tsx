@@ -151,11 +151,11 @@ export default function ShiftSalesModal({ open, onClose, onToast }: ShiftSalesMo
                     <span className="font-mono text-xs font-semibold text-on-surface truncate">
                       {row.transaction_code}
                     </span>
-                    <span className="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant text-[11px] font-medium text-on-surface-variant shrink-0">
+                    <span className="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant text-[0.6875rem] font-medium text-on-surface-variant shrink-0">
                       {formatPaymentMethodLabel(row.payment_method)}
                     </span>
                   </div>
-                  <span className="font-mono text-[11px] text-on-surface-variant mt-0.5 tabular-nums">
+                  <span className="font-mono text-[0.6875rem] text-on-surface-variant mt-0.5 tabular-nums">
                     {new Date(row.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
                   </span>
                 </div>

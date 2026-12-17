@@ -269,7 +269,7 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
                 className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-2.5 text-sm text-on-surface focus:border-primary outline-none transition-colors"
                 disabled={saving}
               />
-              <span id="settings-store-name-hint" className="text-[11px] text-on-surface-variant">
+              <span id="settings-store-name-hint" className="text-[0.6875rem] text-on-surface-variant">
                 Tampil di header aplikasi, halaman login, struk belanja, dan ekspor CSV.
               </span>
             </div>
@@ -360,7 +360,7 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
               <span className="text-xs font-semibold text-on-surface">
                 Gambar QRIS Statis (Opsional)
               </span>
-              <p className="text-[11px] text-on-surface-variant">
+              <p className="text-[0.6875rem] text-on-surface-variant">
                 Unggah gambar QRIS merchant Anda (PNG/JPG/WebP) agar langsung tampil di layar pembayaran QRIS untuk di-scan pelanggan.
               </p>
 
@@ -441,7 +441,7 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
                   />
                   <span className="flex flex-col">
                     <span className="text-xs font-semibold text-on-surface">{opt.label}</span>
-                    <span className="text-[11px] text-on-surface-variant mt-0.5">{opt.desc}</span>
+                    <span className="text-[0.6875rem] text-on-surface-variant mt-0.5">{opt.desc}</span>
                   </span>
                 </label>
               ))}
@@ -478,7 +478,7 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
                 <span className="text-xs font-semibold text-on-surface">
                   Cetak struk otomatis setelah pembayaran berhasil
                 </span>
-                <span className="text-[11px] text-on-surface-variant mt-0.5">
+                <span className="text-[0.6875rem] text-on-surface-variant mt-0.5">
                   Jika nonaktif, kasir akan melihat dialog konfirmasi cetak cepat setelah transaksi selesai.
                 </span>
               </label>

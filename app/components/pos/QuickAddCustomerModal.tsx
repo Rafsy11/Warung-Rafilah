@@ -220,7 +220,7 @@ export default function QuickAddCustomerModal({ initialName, onSaved, onClose }:
                   type="button"
                   disabled={saving}
                   onClick={() => setCreditLimitDigits(String(preset.value))}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-mono transition-colors cursor-pointer border ${
+                  className={`px-2.5 py-1 rounded-md text-[0.6875rem] font-mono transition-colors cursor-pointer border ${
                     isSelected
                       ? 'bg-surface-container-highest border-outline text-on-surface font-semibold'
                       : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'

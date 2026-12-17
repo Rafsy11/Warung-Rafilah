@@ -87,7 +87,7 @@ export function SessionsTab({ onToast }: TabProps) {
             <tbody className="divide-y divide-outline-variant/40">
               {sessions.map(s => (
                 <tr key={s.id} className="hover:bg-surface-container-high/50 transition-colors">
-                  <td className="p-3 pl-4 text-on-surface-variant text-[11px] font-mono leading-snug tabular-nums whitespace-nowrap">
+                  <td className="p-3 pl-4 text-on-surface-variant text-[0.6875rem] font-mono leading-snug tabular-nums whitespace-nowrap">
                     <div>
                       <span className="text-success font-semibold">Buka:</span> {new Date(s.opened_at).toLocaleDateString('id-ID')} {new Date(s.opened_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
                     </div>
@@ -124,7 +124,7 @@ export function SessionsTab({ onToast }: TabProps) {
                     )}
                   </td>
                   <td className="p-3">
-                    <span className={`px-2 py-0.5 rounded text-[11px] font-medium border ${
+                    <span className={`px-2 py-0.5 rounded text-[0.6875rem] font-medium border ${
                       s.status === 'open'
                         ? 'bg-success-container text-on-success-container border-success/25'
                         : 'bg-surface-container-high text-on-surface-variant border-outline-variant'

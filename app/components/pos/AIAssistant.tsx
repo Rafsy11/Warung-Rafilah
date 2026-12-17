@@ -376,7 +376,7 @@ export default function AIAssistant({ userRole, userId, isOpen = false, onClose 
               <h3 id="ai-assistant-title" className="font-heading font-semibold text-sm leading-tight text-on-surface">
                 Velo · Asisten Operasional
               </h3>
-              <span className="text-[11px] text-on-surface-variant leading-none mt-0.5">
+              <span className="text-[0.6875rem] text-on-surface-variant leading-none mt-0.5">
                 Fahinex
               </span>
             </div>
@@ -475,7 +475,7 @@ export default function AIAssistant({ userRole, userId, isOpen = false, onClose 
                 </div>
               )}
 
-              <time className="text-[11px] font-mono text-on-surface-variant mt-1 px-1 block">
+              <time className="text-[0.6875rem] font-mono text-on-surface-variant mt-1 px-1 block">
                 {msg.timestamp.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
               </time>
             </article>

@@ -72,7 +72,7 @@ export default function OnboardingChecklist({
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="px-2 py-0.5 rounded-md bg-primary-container text-on-primary-container text-[11px] font-mono font-bold shrink-0">
+          <span className="px-2 py-0.5 rounded-md bg-primary-container text-on-primary-container text-[0.6875rem] font-mono font-bold shrink-0">
             {completedCount}/{steps.length}
           </span>
           <h2 className="font-heading text-xs sm:text-sm font-bold text-on-surface truncate">
@@ -113,7 +113,7 @@ export default function OnboardingChecklist({
                     <StepIcon size={13} className="text-primary shrink-0" aria-hidden="true" />
                     <span className="truncate">{step.label}</span>
                   </div>
-                  <p className="text-[11px] text-on-surface-variant leading-snug mt-0.5 truncate">
+                  <p className="text-[0.6875rem] text-on-surface-variant leading-snug mt-0.5 truncate">
                     {step.hint}
                   </p>
                 </div>
@@ -122,7 +122,7 @@ export default function OnboardingChecklist({
                 <button
                   type="button"
                   onClick={step.onAction}
-                  className="px-2.5 py-1.5 rounded-md bg-primary-container hover:bg-primary text-on-primary-container hover:text-on-primary text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-1 shrink-0"
+                  className="px-2.5 py-1.5 rounded-md bg-primary-container hover:bg-primary text-on-primary-container hover:text-on-primary text-[0.6875rem] font-semibold transition-colors cursor-pointer flex items-center gap-1 shrink-0"
                 >
                   <span>{step.actionLabel}</span>
                   <ArrowRight size={12} aria-hidden="true" />
