@@ -5,6 +5,7 @@ import {
   EXCEL_NUM_FMT,
   EXCEL_ROW_HEIGHT,
   applyStatusPill,
+  autoFitTableLayout,
   createFahinexWorkbook,
   formatWibDateTime,
   formatWibTime,
@@ -16,6 +17,7 @@ import {
   styleDataTable,
   styleTotalRow,
   type ColumnSpec,
+  type KpiCardSpec,
 } from '@/lib/exports/workbook-theme';
 import type { ExportWorkbookMeta } from '@/lib/exports/products-workbook';
 
@@ -132,55 +134,55 @@ function formatShrinkageTypeLabel(type: string): string {
 }
 
 const TX_COLUMNS: readonly ColumnSpec[] = [
-  { header: 'No.', minWidth: 6, maxWidth: 8, align: 'center', numFmt: EXCEL_NUM_FMT.INT, secondary: true },
-  { header: 'Kode Transaksi', minWidth: 20, maxWidth: 26, align: 'left', numFmt: EXCEL_NUM_FMT.TEXT },
-  { header: 'Jam (WIB)', minWidth: 11, maxWidth: 13, align: 'center', numFmt: EXCEL_NUM_FMT.TEXT, secondary: true },
-  { header: 'Kasir', minWidth: 16, maxWidth: 24, align: 'left' },
-  { header: 'Metode Bayar', minWidth: 15, maxWidth: 18, align: 'center' },
-  { header: 'Subtotal', minWidth: 16, maxWidth: 20, align: 'right', numFmt: EXCEL_NUM_FMT.IDR },
-  { header: 'Diskon', minWidth: 14, maxWidth: 18, align: 'right', numFmt: EXCEL_NUM_FMT.IDR, secondary: true },
-  { header: 'Total Bayar', minWidth: 17, maxWidth: 21, align: 'right', numFmt: EXCEL_NUM_FMT.IDR },
-  { header: 'Status', minWidth: 12, maxWidth: 15, align: 'center' },
+  { header: 'No.', minWidth: 7, maxWidth: 10, align: 'center', numFmt: EXCEL_NUM_FMT.INT, secondary: true },
+  { header: 'Kode Transaksi', minWidth: 22, maxWidth: 32, align: 'left', numFmt: EXCEL_NUM_FMT.TEXT },
+  { header: 'Jam (WIB)', minWidth: 13, maxWidth: 16, align: 'center', numFmt: EXCEL_NUM_FMT.TEXT, secondary: true },
+  { header: 'Kasir', minWidth: 18, maxWidth: 30, align: 'left', wrapText: true },
+  { header: 'Metode Bayar', minWidth: 17, maxWidth: 22, align: 'center' },
+  { header: 'Subtotal', minWidth: 17, maxWidth: 26, align: 'right', numFmt: EXCEL_NUM_FMT.IDR },
+  { header: 'Diskon', minWidth: 15, maxWidth: 24, align: 'right', numFmt: EXCEL_NUM_FMT.IDR, secondary: true },
+  { header: 'Total Bayar', minWidth: 18, maxWidth: 28, align: 'right', numFmt: EXCEL_NUM_FMT.IDR },
+  { header: 'Status', minWidth: 14, maxWidth: 18, align: 'center' },
 ];
 
 const PERF_COLUMNS: readonly ColumnSpec[] = [
-  { header: 'No.', minWidth: 6, maxWidth: 8, align: 'center', numFmt: EXCEL_NUM_FMT.INT, secondary: true },
-  { header: 'Barcode', minWidth: 16, maxWidth: 22, align: 'left', numFmt: EXCEL_NUM_FMT.TEXT },
-  { header: 'Nama Produk', minWidth: 28, maxWidth: 44, align: 'left', wrapText: true },
-  { header: 'Kategori', minWidth: 15, maxWidth: 22, align: 'left' },
-  { header: 'Qty Terjual', minWidth: 13, maxWidth: 15, align: 'right', numFmt: EXCEL_NUM_FMT.INT },
-  { header: 'Satuan', minWidth: 9, maxWidth: 12, align: 'center', secondary: true },
-  { header: 'Omzet', minWidth: 17, maxWidth: 21, align: 'right', numFmt: EXCEL_NUM_FMT.IDR },
-  { header: 'Estimasi Laba', minWidth: 17, maxWidth: 21, align: 'right', numFmt: EXCEL_NUM_FMT.IDR },
-  { header: 'Margin %', minWidth: 12, maxWidth: 14, align: 'right', numFmt: EXCEL_NUM_FMT.PCT },
+  { header: 'No.', minWidth: 7, maxWidth: 10, align: 'center', numFmt: EXCEL_NUM_FMT.INT, secondary: true },
+  { header: 'Barcode', minWidth: 18, maxWidth: 32, align: 'left', numFmt: EXCEL_NUM_FMT.TEXT },
+  { header: 'Nama Produk', minWidth: 28, maxWidth: 56, align: 'left', wrapText: true },
+  { header: 'Kategori', minWidth: 16, maxWidth: 30, align: 'left', wrapText: true },
+  { header: 'Qty Terjual', minWidth: 15, maxWidth: 19, align: 'right', numFmt: EXCEL_NUM_FMT.INT },
+  { header: 'Satuan', minWidth: 11, maxWidth: 16, align: 'center', secondary: true },
+  { header: 'Omzet', minWidth: 18, maxWidth: 28, align: 'right', numFmt: EXCEL_NUM_FMT.IDR },
+  { header: 'Estimasi Laba', minWidth: 18, maxWidth: 28, align: 'right', numFmt: EXCEL_NUM_FMT.IDR },
+  { header: 'Margin %', minWidth: 13, maxWidth: 16, align: 'right', numFmt: EXCEL_NUM_FMT.PCT },
 ];
 
 const EXPIRING_COLUMNS: readonly ColumnSpec[] = [
-  { header: 'No.', minWidth: 6, maxWidth: 8, align: 'center', numFmt: EXCEL_NUM_FMT.INT, secondary: true },
-  { header: 'Barcode', minWidth: 16, maxWidth: 22, align: 'left', numFmt: EXCEL_NUM_FMT.TEXT },
-  { header: 'Nama Produk', minWidth: 28, maxWidth: 42, align: 'left', wrapText: true },
-  { header: 'Kategori', minWidth: 15, maxWidth: 22, align: 'left' },
-  { header: 'Stok', minWidth: 10, maxWidth: 13, align: 'right', numFmt: EXCEL_NUM_FMT.INT },
-  { header: 'Satuan', minWidth: 9, maxWidth: 12, align: 'center', secondary: true },
-  { header: 'Tgl Kedaluwarsa', minWidth: 16, maxWidth: 18, align: 'center', numFmt: EXCEL_NUM_FMT.TEXT },
-  { header: 'Status', minWidth: 16, maxWidth: 19, align: 'center' },
+  { header: 'No.', minWidth: 7, maxWidth: 10, align: 'center', numFmt: EXCEL_NUM_FMT.INT, secondary: true },
+  { header: 'Barcode', minWidth: 18, maxWidth: 32, align: 'left', numFmt: EXCEL_NUM_FMT.TEXT },
+  { header: 'Nama Produk', minWidth: 28, maxWidth: 56, align: 'left', wrapText: true },
+  { header: 'Kategori', minWidth: 16, maxWidth: 30, align: 'left', wrapText: true },
+  { header: 'Stok', minWidth: 11, maxWidth: 16, align: 'right', numFmt: EXCEL_NUM_FMT.INT },
+  { header: 'Satuan', minWidth: 11, maxWidth: 16, align: 'center', secondary: true },
+  { header: 'Tgl Kedaluwarsa', minWidth: 18, maxWidth: 22, align: 'center', numFmt: EXCEL_NUM_FMT.TEXT },
+  { header: 'Status', minWidth: 17, maxWidth: 22, align: 'center' },
 ];
 
 const SHRINKAGE_COLUMNS: readonly ColumnSpec[] = [
-  { header: 'No.', minWidth: 6, maxWidth: 8, align: 'center', numFmt: EXCEL_NUM_FMT.INT, secondary: true },
-  { header: 'Tanggal (WIB)', minWidth: 19, maxWidth: 22, align: 'center', numFmt: EXCEL_NUM_FMT.TEXT, secondary: true },
-  { header: 'Nama Produk', minWidth: 28, maxWidth: 44, align: 'left', wrapText: true },
-  { header: 'Kategori Kerugian', minWidth: 18, maxWidth: 22, align: 'center' },
-  { header: 'Qty', minWidth: 10, maxWidth: 13, align: 'right', numFmt: EXCEL_NUM_FMT.INT },
-  { header: 'Estimasi Kerugian', minWidth: 19, maxWidth: 23, align: 'right', numFmt: EXCEL_NUM_FMT.IDR_ACCOUNTING },
+  { header: 'No.', minWidth: 7, maxWidth: 10, align: 'center', numFmt: EXCEL_NUM_FMT.INT, secondary: true },
+  { header: 'Tanggal (WIB)', minWidth: 22, maxWidth: 26, align: 'center', numFmt: EXCEL_NUM_FMT.TEXT, secondary: true },
+  { header: 'Nama Produk', minWidth: 28, maxWidth: 56, align: 'left', wrapText: true },
+  { header: 'Kategori Kerugian', minWidth: 20, maxWidth: 26, align: 'center' },
+  { header: 'Qty', minWidth: 11, maxWidth: 16, align: 'right', numFmt: EXCEL_NUM_FMT.INT },
+  { header: 'Estimasi Kerugian', minWidth: 21, maxWidth: 28, align: 'right', numFmt: EXCEL_NUM_FMT.IDR_ACCOUNTING },
 ];
 
 const PAYMENT_BREAKDOWN_COLUMNS: readonly ColumnSpec[] = [
-  { header: 'No.', minWidth: 6, maxWidth: 8, align: 'center', numFmt: EXCEL_NUM_FMT.INT, secondary: true },
-  { header: 'Metode Pembayaran', minWidth: 22, maxWidth: 28, align: 'left' },
-  { header: 'Jumlah Transaksi', minWidth: 17, maxWidth: 20, align: 'right', numFmt: EXCEL_NUM_FMT.INT },
-  { header: 'Total Nominal', minWidth: 19, maxWidth: 24, align: 'right', numFmt: EXCEL_NUM_FMT.IDR },
-  { header: 'Porsi (%)', minWidth: 13, maxWidth: 15, align: 'right', numFmt: EXCEL_NUM_FMT.PCT },
+  { header: 'No.', minWidth: 7, maxWidth: 10, align: 'center', numFmt: EXCEL_NUM_FMT.INT, secondary: true },
+  { header: 'Metode Pembayaran', minWidth: 24, maxWidth: 34, align: 'left' },
+  { header: 'Jumlah Transaksi', minWidth: 19, maxWidth: 24, align: 'right', numFmt: EXCEL_NUM_FMT.INT },
+  { header: 'Total Nominal', minWidth: 20, maxWidth: 28, align: 'right', numFmt: EXCEL_NUM_FMT.IDR },
+  { header: 'Porsi (%)', minWidth: 14, maxWidth: 18, align: 'right', numFmt: EXCEL_NUM_FMT.PCT },
 ];
 
 interface StatementLine {
@@ -194,13 +196,18 @@ interface StatementLine {
 function renderAccountingStatementSheet(
   ws: ExcelJS.Worksheet,
   startRow: number,
-  lines: readonly StatementLine[]
+  lines: readonly StatementLine[],
+  fitOpts?: {
+    kpiStartRow?: number;
+    kpiCards?: readonly KpiCardSpec[];
+    bannerSubtitle?: string;
+  }
 ): number {
   const columns: readonly ColumnSpec[] = [
-    { header: 'Komponen Laporan', minWidth: 44, maxWidth: 54, align: 'left', wrapText: true },
-    { header: 'Jumlah (IDR)', minWidth: 20, maxWidth: 24, align: 'right', numFmt: EXCEL_NUM_FMT.IDR_ACCOUNTING },
-    { header: '% Omzet', minWidth: 12, maxWidth: 15, align: 'right', numFmt: EXCEL_NUM_FMT.PCT },
-    { header: 'Keterangan', minWidth: 32, maxWidth: 48, align: 'left', wrapText: true, secondary: true },
+    { header: 'Komponen Laporan', minWidth: 38, maxWidth: 58, align: 'left', wrapText: true },
+    { header: 'Jumlah (IDR)', minWidth: 21, maxWidth: 28, align: 'right', numFmt: EXCEL_NUM_FMT.IDR_ACCOUNTING },
+    { header: '% Omzet', minWidth: 15, maxWidth: 20, align: 'right', numFmt: EXCEL_NUM_FMT.PCT },
+    { header: 'Keterangan', minWidth: 36, maxWidth: 58, align: 'left', wrapText: true, secondary: true },
   ];
 
   const headerRow = ws.getRow(startRow);
@@ -324,10 +331,16 @@ function renderAccountingStatementSheet(
     r++;
   }
 
-  ws.getColumn(1).width = 46;
-  ws.getColumn(2).width = 22;
-  ws.getColumn(3).width = 13;
-  ws.getColumn(4).width = 42;
+  autoFitTableLayout(ws, {
+    columns,
+    headerRow: startRow,
+    firstDataRow: startRow + 1,
+    lastDataRow: r - 1,
+    kpiStartRow: fitOpts?.kpiStartRow,
+    kpiCards: fitOpts?.kpiCards,
+    bannerSubtitle: fitOpts?.bannerSubtitle,
+    hasAutoFilter: false,
+  });
 
   ws.views = [{ state: 'frozen', ySplit: startRow, showGridLines: false }];
   ws.pageSetup = {
@@ -463,20 +476,10 @@ export function buildDailyReportWorkbook(
     });
   }
 
-  styleDataTable(wsTx, {
-    headerRow: txHeaderRow,
-    firstDataRow: txFirstRow,
-    lastDataRow: txLastRow,
-    columns: TX_COLUMNS,
-    freeze: true,
-    autoFilter: payload.transactions.length > 0,
-    showGridLines: false,
-    landscape: true,
-    preserveCustomCellStyles: (r, c) => txCustomCells.has(`${r}:${c}`),
-  });
-
+  let txTotalRowIdx: number | undefined;
   if (payload.transactions.length > 0) {
-    const totalRow = wsTx.getRow(txLastRow + 1);
+    txTotalRowIdx = txLastRow + 1;
+    const totalRow = wsTx.getRow(txTotalRowIdx);
     const sumSubtotal = payload.transactions.reduce((acc, t) => acc + Math.round(Number(t.subtotal) || 0), 0);
     const sumDiscount = payload.transactions.reduce((acc, t) => acc + Math.round(Number(t.discount) || 0), 0);
     const sumTotal = payload.transactions.reduce((acc, t) => acc + Math.round(Number(t.total_amount) || 0), 0);
@@ -486,6 +489,19 @@ export function buildDailyReportWorkbook(
     totalRow.getCell(8).value = { formula: `SUBTOTAL(109,H${txFirstRow}:H${txLastRow})`, result: sumTotal };
     styleTotalRow(totalRow, TX_COLUMNS);
   }
+
+  styleDataTable(wsTx, {
+    headerRow: txHeaderRow,
+    firstDataRow: txFirstRow,
+    lastDataRow: txLastRow,
+    totalRow: txTotalRowIdx,
+    columns: TX_COLUMNS,
+    freeze: true,
+    autoFilter: payload.transactions.length > 0,
+    showGridLines: false,
+    landscape: true,
+    preserveCustomCellStyles: (r, c) => txCustomCells.has(`${r}:${c}`),
+  });
 
   // ── Sheet 2: Performa Produk ──────────────────────────────────────────────
   const wsPerf = wb.addWorksheet('Performa Produk', {
@@ -579,19 +595,10 @@ export function buildDailyReportWorkbook(
     });
   }
 
-  styleDataTable(wsPerf, {
-    headerRow: perfCursor,
-    firstDataRow: perfFirstRow,
-    lastDataRow: perfLastRow,
-    columns: PERF_COLUMNS,
-    freeze: true,
-    autoFilter: payload.performance.length > 0,
-    showGridLines: false,
-    landscape: true,
-  });
-
+  let perfTotalRowIdx: number | undefined;
   if (payload.performance.length > 0) {
-    const totalRow = wsPerf.getRow(perfLastRow + 1);
+    perfTotalRowIdx = perfLastRow + 1;
+    const totalRow = wsPerf.getRow(perfTotalRowIdx);
     totalRow.getCell(3).value = 'TOTAL PERFORMA PRODUK';
     totalRow.getCell(5).value = { formula: `SUBTOTAL(109,E${perfFirstRow}:E${perfLastRow})`, result: totalPerfQty };
     totalRow.getCell(7).value = { formula: `SUBTOTAL(109,G${perfFirstRow}:G${perfLastRow})`, result: totalPerfRev };
@@ -599,6 +606,18 @@ export function buildDailyReportWorkbook(
     totalRow.getCell(9).value = totalPerfRev > 0 ? totalPerfMargin / totalPerfRev : 0;
     styleTotalRow(totalRow, PERF_COLUMNS);
   }
+
+  styleDataTable(wsPerf, {
+    headerRow: perfCursor,
+    firstDataRow: perfFirstRow,
+    lastDataRow: perfLastRow,
+    totalRow: perfTotalRowIdx,
+    columns: PERF_COLUMNS,
+    freeze: true,
+    autoFilter: payload.performance.length > 0,
+    showGridLines: false,
+    landscape: true,
+  });
 
   // ── Sheet 3: Laba Rugi & Penyusutan ───────────────────────────────────────
   const wsPnl = wb.addWorksheet('Laba Rugi & Penyusutan', {
@@ -744,14 +763,16 @@ export function buildFinancialReportWorkbook(
     properties: { tabColor: { argb: EXCEL_COLORS.BANNER_BG } },
   });
 
+  const finSubtitle = `${branchLabel}Periode: ${data.startDate} s/d ${data.endDate} (WIB)  •  Diekspor: ${formatWibTimestamp(now)}`;
   let cursor = renderSheetBanner(ws, {
     title: `Laporan Akuntansi & Laba Rugi — ${meta.storeName}`,
-    subtitle: `${branchLabel}Periode: ${data.startDate} s/d ${data.endDate} (WIB)  •  Diekspor: ${formatWibTimestamp(now)}`,
+    subtitle: finSubtitle,
     colCount: 4,
   });
 
+  const finKpiStartRow = cursor;
   const netMarginPct = data.gross_revenue > 0 ? data.net_profit / data.gross_revenue : 0;
-  cursor = renderKpiStrip(ws, cursor, [
+  const finKpiCards: KpiCardSpec[] = [
     {
       label: `OMZET PENJUALAN (${data.total_transactions.toLocaleString('id-ID')} TRX)`,
       value: Math.round(data.gross_revenue),
@@ -782,7 +803,8 @@ export function buildFinancialReportWorkbook(
       startCol: 4,
       endCol: 4,
     },
-  ]);
+  ];
+  cursor = renderKpiStrip(ws, finKpiStartRow, finKpiCards);
 
   const pct = (v: number) => (data.gross_revenue > 0 ? v / data.gross_revenue : 0);
   const statementLines: StatementLine[] = [
@@ -855,7 +877,11 @@ export function buildFinancialReportWorkbook(
     },
   ];
 
-  renderAccountingStatementSheet(ws, cursor, statementLines);
+  renderAccountingStatementSheet(ws, cursor, statementLines, {
+    kpiStartRow: finKpiStartRow,
+    kpiCards: finKpiCards,
+    bannerSubtitle: finSubtitle,
+  });
 
   // ── Sheet 2: Rincian Pembayaran ───────────────────────────────────────────
   const wsPay = wb.addWorksheet('Rincian Pembayaran', {
@@ -894,25 +920,28 @@ export function buildFinancialReportWorkbook(
     });
   }
 
-  styleDataTable(wsPay, {
-    headerRow: payHeaderRow,
-    firstDataRow: payFirstRow,
-    lastDataRow: payLastRow,
-    columns: PAYMENT_BREAKDOWN_COLUMNS,
-    freeze: true,
-    autoFilter: data.payment_methods.length > 0,
-    showGridLines: false,
-    landscape: false,
-  });
-
+  let payTotalRowIdx: number | undefined;
   if (data.payment_methods.length > 0) {
-    const totalRow = wsPay.getRow(payLastRow + 1);
+    payTotalRowIdx = payLastRow + 1;
+    const totalRow = wsPay.getRow(payTotalRowIdx);
     totalRow.getCell(2).value = 'TOTAL PEMBAYARAN';
     totalRow.getCell(3).value = { formula: `SUM(C${payFirstRow}:C${payLastRow})`, result: totalPayCount };
     totalRow.getCell(4).value = { formula: `SUM(D${payFirstRow}:D${payLastRow})`, result: totalPayAmount };
     totalRow.getCell(5).value = totalPayAmount > 0 ? 1 : 0;
     styleTotalRow(totalRow, PAYMENT_BREAKDOWN_COLUMNS);
   }
+
+  styleDataTable(wsPay, {
+    headerRow: payHeaderRow,
+    firstDataRow: payFirstRow,
+    lastDataRow: payLastRow,
+    totalRow: payTotalRowIdx,
+    columns: PAYMENT_BREAKDOWN_COLUMNS,
+    freeze: true,
+    autoFilter: data.payment_methods.length > 0,
+    showGridLines: false,
+    landscape: false,
+  });
 
   // ── Sheet 3: Rincian Kerugian Stok ────────────────────────────────────────
   const wsShrink = wb.addWorksheet('Rincian Kerugian Stok', {
@@ -956,20 +985,10 @@ export function buildFinancialReportWorkbook(
     });
   }
 
-  styleDataTable(wsShrink, {
-    headerRow: shrinkHeaderRow,
-    firstDataRow: shrinkFirstRow,
-    lastDataRow: shrinkLastRow,
-    columns: SHRINKAGE_COLUMNS,
-    freeze: true,
-    autoFilter: data.shrinkage_details.length > 0,
-    showGridLines: false,
-    landscape: true,
-    preserveCustomCellStyles: (r, c) => shrinkCustomCells.has(`${r}:${c}`),
-  });
-
+  let shrinkTotalRowIdx: number | undefined;
   if (data.shrinkage_details.length > 0) {
-    const totalRow = wsShrink.getRow(shrinkLastRow + 1);
+    shrinkTotalRowIdx = shrinkLastRow + 1;
+    const totalRow = wsShrink.getRow(shrinkTotalRowIdx);
     const totalQty = data.shrinkage_details.reduce((a, s) => a + Math.round(Number(s.qty) || 0), 0);
     const totalLoss = data.shrinkage_details.reduce((a, s) => a + Math.abs(Math.round(Number(s.loss) || 0)), 0);
     totalRow.getCell(3).value = 'TOTAL KERUGIAN STOK';
@@ -977,6 +996,19 @@ export function buildFinancialReportWorkbook(
     totalRow.getCell(6).value = { formula: `SUBTOTAL(109,F${shrinkFirstRow}:F${shrinkLastRow})`, result: -totalLoss };
     styleTotalRow(totalRow, SHRINKAGE_COLUMNS);
   }
+
+  styleDataTable(wsShrink, {
+    headerRow: shrinkHeaderRow,
+    firstDataRow: shrinkFirstRow,
+    lastDataRow: shrinkLastRow,
+    totalRow: shrinkTotalRowIdx,
+    columns: SHRINKAGE_COLUMNS,
+    freeze: true,
+    autoFilter: data.shrinkage_details.length > 0,
+    showGridLines: false,
+    landscape: true,
+    preserveCustomCellStyles: (r, c) => shrinkCustomCells.has(`${r}:${c}`),
+  });
 
   return wb;
 }

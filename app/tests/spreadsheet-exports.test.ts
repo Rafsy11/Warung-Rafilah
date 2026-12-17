@@ -115,6 +115,28 @@ test('Katalog Produk workbook renders 250+ ergonomic rows with frozen header, ze
   const wsCat = reloaded.getWorksheet('Ringkasan Kategori')!;
   assert.equal(wsCat.views[0]?.state, 'frozen');
   assert.equal(wsCat.getRow(8).getCell(2).value, 'TOTAL KESELURUHAN');
+
+  // Auto-fit check: long barcode, wide Rupiah totals, wrapped long names, and unmerged KPI headers fit cleanly
+  const wideWb = buildProductsCatalogWorkbook(
+    { storeName: 'Supermarket Nusantara', generatedAt: now },
+    [
+      {
+        barcode: 'SKU-LONG-BARCODE-2026121700999',
+        name: 'Indomie Goreng Rendang Spesial Jumbo Keluarga Ekonomis Isi 5 Bungkus Promo Akhir Tahun 2026',
+        category: 'Makanan Instan & Kebutuhan Pokok',
+        unit: 'karton',
+        cost_price: 125_000_000,
+        sell_price: 145_000_000,
+        stock_qty: 12,
+        reorder_threshold: 2,
+      },
+    ]
+  );
+  const wideReloaded = await loadWorkbook(await workbookToBuffer(wideWb));
+  const wideWs = wideReloaded.getWorksheet('Katalog Produk')!;
+  assert.ok((wideWs.getColumn(2).width ?? 0) >= 32, 'Barcode column must expand for long SKU strings');
+  assert.ok((wideWs.getColumn(12).width ?? 0) >= 24, 'Asset valuation column must fit Rp 1.500.000.000 bold total');
+  assert.ok((wideWs.getRow(8).height ?? 0) >= 39, 'Long wrapped product name must automatically expand row height');
 });
 
 test('Template Excel (.xlsx) supports editing and clean round-trip parsing via parseProductsXlsxBuffer', async () => {

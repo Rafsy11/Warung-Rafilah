@@ -430,26 +430,305 @@ export function styleTotalRow(
   });
 }
 
-function estimateCellDisplayWidth(cell: ExcelJS.Cell, col: ColumnSpec): number {
-  const val = cell.value;
-  if (val === null || val === undefined) return 0;
-  if (typeof val === 'object' && 'result' in val) {
-    const res = val.result;
-    if (typeof res === 'number') {
-      if (col.numFmt?.includes('Rp')) return `Rp ${Math.round(res).toLocaleString('id-ID')}`.length + 2;
-      if (col.numFmt?.includes('%')) return 8;
-      return String(Math.round(res)).length + 2;
+export interface AutoFitOptions {
+  columns: readonly ColumnSpec[];
+  headerRow: number;
+  firstDataRow: number;
+  lastDataRow: number;
+  totalRow?: number;
+  kpiStartRow?: number;
+  kpiCards?: readonly KpiCardSpec[];
+  hasAutoFilter?: boolean;
+  bannerSubtitle?: string;
+}
+
+const CHAR_WIDTH_WIDE = 1.32;
+const CHAR_WIDTH_UPPER = 1.18;
+const CHAR_WIDTH_DIGIT = 1.1;
+const CHAR_WIDTH_NARROW = 0.68;
+const CHAR_WIDTH_NORMAL = 1.04;
+const AUTOFILTER_ARROW_EXTRA_CHARS = 5.5;
+const HEADER_PADDING_CHARS = 3.5;
+const DATA_CELL_PADDING_CHARS = 4.5;
+const TOTAL_CELL_PADDING_CHARS = 5.5;
+const LINE_HEIGHT_PT = 15;
+
+function measurePlainTextWidth(text: string): number {
+  let width = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if ('WMQGOHDU@%—'.includes(ch)) {
+      width += CHAR_WIDTH_WIDE;
+    } else if (ch >= 'A' && ch <= 'Z') {
+      width += CHAR_WIDTH_UPPER;
+    } else if ((ch >= '0' && ch <= '9') || '.,-+Rp/'.includes(ch)) {
+      width += CHAR_WIDTH_DIGIT;
+    } else if ("ilItfjr :;!'|()".includes(ch)) {
+      width += CHAR_WIDTH_NARROW;
+    } else {
+      width += CHAR_WIDTH_NORMAL;
     }
-    return String(res ?? '').length;
   }
+  return width;
+}
+
+function measureStyledTextWidth(
+  text: string,
+  opts: { bold?: boolean; fontSize?: number; indent?: number } = {}
+): number {
+  if (!text) return 0;
+  const fontScale = (opts.fontSize ?? 10.5) / 10.5;
+  const boldScale = opts.bold ? 1.12 : 1.0;
+  const indentExtra = (opts.indent ?? 0) * 2.4;
+  let maxLine = 0;
+  for (const line of text.split('\n')) {
+    const w = measurePlainTextWidth(line) * fontScale * boldScale + indentExtra;
+    if (w > maxLine) maxLine = w;
+  }
+  return maxLine;
+}
+
+function formatNumberForWidth(num: number, numFmt?: string): string {
+  if (!Number.isFinite(num)) return '';
+  if (numFmt?.includes('Rp')) {
+    const abs = Math.abs(Math.round(num)).toLocaleString('id-ID');
+    return num < 0 ? `-Rp ${abs}` : `Rp ${abs}`;
+  }
+  if (numFmt?.includes('%')) {
+    return `${(num * 100).toFixed(1)}%`;
+  }
+  return Math.round(num).toLocaleString('id-ID');
+}
+
+function getCellDisplayText(cell: ExcelJS.Cell, fallbackNumFmt?: string): string {
+  const val = cell.value;
+  if (val === null || val === undefined) return '';
+  const fmt = cell.numFmt || fallbackNumFmt;
   if (typeof val === 'number') {
-    if (col.numFmt?.includes('Rp')) return `Rp ${Math.round(val).toLocaleString('id-ID')}`.length + 2;
-    if (col.numFmt?.includes('%')) return 8;
-    return String(Math.round(val)).length + 2;
+    return formatNumberForWidth(val, fmt);
   }
-  const str = String(val);
-  const longestLine = str.split('\n').reduce((m, line) => Math.max(m, line.length), 0);
-  return longestLine;
+  if (typeof val === 'object') {
+    if ('result' in val && val.result !== undefined && val.result !== null) {
+      if (typeof val.result === 'number') {
+        return formatNumberForWidth(val.result, fmt);
+      }
+      return String(val.result);
+    }
+    if ('richText' in val && Array.isArray(val.richText)) {
+      return val.richText.map(p => p.text).join('');
+    }
+    if ('text' in val && typeof val.text === 'string') {
+      return val.text;
+    }
+  }
+  if (val instanceof Date) {
+    return val.toISOString().slice(0, 10);
+  }
+  return String(val);
+}
+
+function estimateWrappedLines(
+  text: string,
+  colWidth: number,
+  opts: { bold?: boolean; fontSize?: number; indent?: number } = {}
+): number {
+  if (!text) return 1;
+  const fontScale = ((opts.fontSize ?? 10.5) / 10.5) * (opts.bold ? 1.12 : 1.0);
+  const indentExtra = (opts.indent ?? 0) * 2.4;
+  const usable = Math.max(6, (colWidth - 2.6 - indentExtra) / fontScale);
+  let totalLines = 0;
+
+  for (const paragraph of text.split('\n')) {
+    if (!paragraph.trim()) {
+      totalLines += 1;
+      continue;
+    }
+    let currentLen = 0;
+    let lines = 1;
+    for (const word of paragraph.split(/\s+/)) {
+      const wordW = measurePlainTextWidth(word);
+      if (currentLen === 0) {
+        if (wordW > usable) {
+          lines += Math.ceil(wordW / usable) - 1;
+          currentLen = wordW % usable || usable;
+        } else {
+          currentLen = wordW;
+        }
+      } else if (currentLen + CHAR_WIDTH_NARROW + wordW <= usable) {
+        currentLen += CHAR_WIDTH_NARROW + wordW;
+      } else {
+        lines += 1;
+        if (wordW > usable) {
+          lines += Math.ceil(wordW / usable) - 1;
+          currentLen = wordW % usable || usable;
+        } else {
+          currentLen = wordW;
+        }
+      }
+    }
+    totalLines += lines;
+  }
+  return Math.max(1, totalLines);
+}
+
+/**
+ * Computes true visual auto-fit column widths across headers (including AutoFilter arrows),
+ * all data rows, total/summary rows, KPI cards, and banners, then sets exact wrapped row
+ * heights so no cell value is ever clipped horizontally (`###`) or vertically.
+ */
+export function autoFitTableLayout(
+  ws: ExcelJS.Worksheet,
+  opts: AutoFitOptions
+): void {
+  const {
+    columns,
+    headerRow,
+    firstDataRow,
+    lastDataRow,
+    totalRow,
+    kpiStartRow,
+    kpiCards,
+    hasAutoFilter = false,
+    bannerSubtitle,
+  } = opts;
+
+  const widths = columns.map((col, i) => {
+    const headerExtra = hasAutoFilter ? AUTOFILTER_ARROW_EXTRA_CHARS : HEADER_PADDING_CHARS;
+    const headerW = measureStyledTextWidth(col.header, { bold: true, fontSize: 10.5 }) + headerExtra;
+    const existingW = Number(ws.getColumn(i + 1).width || 0);
+    return Math.max(col.minWidth, existingW, headerW);
+  });
+
+  // Measure every data row cell (skip full-row merged section/note cells)
+  for (let r = firstDataRow; r <= lastDataRow; r++) {
+    const row = ws.getRow(r);
+    columns.forEach((col, i) => {
+      const cell = row.getCell(i + 1);
+      if (cell.isMerged) return;
+      const text = getCellDisplayText(cell, col.numFmt);
+      if (!text) return;
+      const cellW =
+        measureStyledTextWidth(text, {
+          bold: Boolean(cell.font?.bold),
+          fontSize: cell.font?.size ?? 10.5,
+          indent: cell.alignment?.indent ?? 0,
+        }) + DATA_CELL_PADDING_CHARS;
+      if (cellW > widths[i]) {
+        widths[i] = cellW;
+      }
+    });
+  }
+
+  // Measure total/footer row cells (bold values like "Rp 1.250.000.000" or "TOTAL (250 SKU)")
+  if (totalRow !== undefined) {
+    const tRow = ws.getRow(totalRow);
+    columns.forEach((col, i) => {
+      const cell = tRow.getCell(i + 1);
+      const text = getCellDisplayText(cell, col.numFmt);
+      if (!text) return;
+      const cellW =
+        measureStyledTextWidth(text, {
+          bold: true,
+          fontSize: cell.font?.size ?? 10.5,
+          indent: cell.alignment?.indent ?? 0,
+        }) + TOTAL_CELL_PADDING_CHARS;
+      if (cellW > widths[i]) {
+        widths[i] = cellW;
+      }
+    });
+  }
+
+  // Clamp wrapped long-text columns to maxWidth; allow non-wrapped numeric/code/status columns
+  // to expand up to a generous ceiling so numbers never render as "###".
+  columns.forEach((col, i) => {
+    const ceiling = col.wrapText ? col.maxWidth : Math.max(col.maxWidth, 42);
+    widths[i] = Math.ceil(Math.max(col.minWidth, Math.min(ceiling, widths[i])) * 10) / 10;
+  });
+
+  // Ensure KPI cards fit cleanly inside their single or merged column spans
+  if (kpiCards && kpiStartRow !== undefined) {
+    for (const card of kpiCards) {
+      const startIdx = Math.max(0, card.startCol - 1);
+      const endIdx = Math.min(columns.length - 1, card.endCol - 1);
+      if (endIdx < startIdx) continue;
+
+      const labelW = measureStyledTextWidth(card.label, { bold: true, fontSize: 8.5, indent: 1 }) + 3;
+      const valueCell = ws.getRow(kpiStartRow + 1).getCell(card.startCol);
+      const valText = getCellDisplayText(valueCell, card.numFmt);
+      const valW = measureStyledTextWidth(valText, { bold: true, fontSize: 12, indent: 1 }) + 4;
+      const requiredW = Math.max(labelW, valW);
+
+      let spanW = 0;
+      for (let c = startIdx; c <= endIdx; c++) spanW += widths[c];
+      if (requiredW > spanW) {
+        const extraPerCol = (requiredW - spanW) / (endIdx - startIdx + 1);
+        for (let c = startIdx; c <= endIdx; c++) {
+          widths[c] = Math.ceil((widths[c] + extraPerCol) * 10) / 10;
+        }
+      }
+    }
+  }
+
+  // Ensure narrow tables still fit banner subtitle comfortably without horizontal cutoff
+  if (bannerSubtitle && columns.length > 0) {
+    const neededBannerW = measureStyledTextWidth(bannerSubtitle, { fontSize: 9.5, indent: 1 }) + 4;
+    const totalSheetW = widths.reduce((sum, w) => sum + w, 0);
+    if (neededBannerW > totalSheetW) {
+      const deficit = neededBannerW - totalSheetW;
+      const targetIdx = columns.findIndex(c => c.wrapText);
+      const expandIdx = targetIdx >= 0 ? targetIdx : columns.length - 1;
+      widths[expandIdx] = Math.ceil((widths[expandIdx] + deficit) * 10) / 10;
+    }
+  }
+
+  // Apply final widths
+  widths.forEach((w, i) => {
+    ws.getColumn(i + 1).width = w;
+  });
+
+  // Recompute exact wrapped row heights using final locked widths
+  const hRow = ws.getRow(headerRow);
+  let maxHeaderLines = 1;
+  columns.forEach((col, i) => {
+    const usableHeaderW = Math.max(6, widths[i] - (hasAutoFilter ? 2.2 : 0));
+    const lines = estimateWrappedLines(col.header, usableHeaderW, { bold: true, fontSize: 10.5 });
+    if (lines > maxHeaderLines) maxHeaderLines = lines;
+  });
+  hRow.height = EXCEL_ROW_HEIGHT.HEADER + (maxHeaderLines - 1) * LINE_HEIGHT_PT;
+
+  for (let r = firstDataRow; r <= lastDataRow; r++) {
+    const row = ws.getRow(r);
+    if (row.getCell(1).isMerged) continue;
+    let maxLines = 1;
+    columns.forEach((col, i) => {
+      if (!col.wrapText) return;
+      const cell = row.getCell(i + 1);
+      if (cell.isMerged) return;
+      const text = getCellDisplayText(cell, col.numFmt);
+      if (!text) return;
+      const lines = estimateWrappedLines(text, widths[i], {
+        bold: Boolean(cell.font?.bold),
+        fontSize: cell.font?.size ?? 10.5,
+        indent: cell.alignment?.indent ?? 0,
+      });
+      if (lines > maxLines) maxLines = lines;
+    });
+    row.height = EXCEL_ROW_HEIGHT.DATA + (maxLines - 1) * LINE_HEIGHT_PT;
+  }
+
+  if (totalRow !== undefined) {
+    const tRow = ws.getRow(totalRow);
+    let maxTotalLines = 1;
+    columns.forEach((col, i) => {
+      if (!col.wrapText) return;
+      const cell = tRow.getCell(i + 1);
+      const text = getCellDisplayText(cell, col.numFmt);
+      if (!text) return;
+      const lines = estimateWrappedLines(text, widths[i], { bold: true, fontSize: 10.5 });
+      if (lines > maxTotalLines) maxTotalLines = lines;
+    });
+    tRow.height = EXCEL_ROW_HEIGHT.TOTAL + (maxTotalLines - 1) * LINE_HEIGHT_PT;
+  }
 }
 
 /**
@@ -467,6 +746,10 @@ export function styleDataTable(
     headerRow: number;
     firstDataRow: number;
     lastDataRow: number;
+    totalRow?: number;
+    kpiStartRow?: number;
+    kpiCards?: readonly KpiCardSpec[];
+    bannerSubtitle?: string;
     columns: readonly ColumnSpec[];
     freeze?: boolean;
     autoFilter?: boolean;
@@ -479,6 +762,10 @@ export function styleDataTable(
     headerRow,
     firstDataRow,
     lastDataRow,
+    totalRow,
+    kpiStartRow,
+    kpiCards,
+    bannerSubtitle,
     columns,
     freeze = true,
     autoFilter = true,
@@ -512,13 +799,10 @@ export function styleDataTable(
     };
   });
 
-  const maxObservedWidths = columns.map(c => c.header.length + 3);
-
   for (let r = firstDataRow; r <= lastDataRow; r++) {
     const row = ws.getRow(r);
     const isEven = (r - firstDataRow) % 2 === 1;
     const zebraBg = isEven ? EXCEL_COLORS.ZEBRA_EVEN : EXCEL_COLORS.ZEBRA_ODD;
-    let needsTallRow = false;
 
     columns.forEach((col, i) => {
       const colIdx = i + 1;
@@ -550,22 +834,23 @@ export function styleDataTable(
       cell.border = {
         bottom: { style: 'thin', color: { argb: EXCEL_COLORS.BORDER_ROW } },
       };
-
-      const estWidth = estimateCellDisplayWidth(cell, col);
-      if (estWidth > maxObservedWidths[i]) {
-        maxObservedWidths[i] = estWidth;
-      }
-      if (col.wrapText && estWidth > col.maxWidth * 1.15) {
-        needsTallRow = true;
-      }
     });
 
-    row.height = needsTallRow ? EXCEL_ROW_HEIGHT.DATA_WRAPPED : EXCEL_ROW_HEIGHT.DATA;
+    row.height = EXCEL_ROW_HEIGHT.DATA;
   }
 
-  columns.forEach((col, i) => {
-    const rawWidth = maxObservedWidths[i] + 3;
-    ws.getColumn(i + 1).width = Math.max(col.minWidth, Math.min(col.maxWidth, rawWidth));
+  const filterActive = autoFilter && lastDataRow >= firstDataRow;
+
+  autoFitTableLayout(ws, {
+    columns,
+    headerRow,
+    firstDataRow,
+    lastDataRow,
+    totalRow,
+    kpiStartRow,
+    kpiCards,
+    hasAutoFilter: filterActive,
+    bannerSubtitle,
   });
 
   ws.views = [
@@ -576,7 +861,7 @@ export function styleDataTable(
     },
   ];
 
-  if (autoFilter && lastDataRow >= firstDataRow) {
+  if (filterActive) {
     ws.autoFilter = {
       from: { row: headerRow, column: 1 },
       to: { row: lastDataRow, column: columns.length },

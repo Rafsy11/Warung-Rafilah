@@ -44,30 +44,30 @@ const TEMPLATE_ENTRY_ROWS = 500;
 const TEMPLATE_UNIT_DROPDOWN = '"pcs,botol,bungkus,sachet,dus,pack,kg,gram,liter,box,kaleng"';
 
 const CATALOG_COLUMNS: readonly ColumnSpec[] = [
-  { header: 'No.', minWidth: 6, maxWidth: 8, align: 'center', numFmt: EXCEL_NUM_FMT.INT, secondary: true },
-  { header: 'Barcode', minWidth: 16, maxWidth: 22, align: 'left', numFmt: EXCEL_NUM_FMT.TEXT },
-  { header: 'Nama Produk', minWidth: 26, maxWidth: 42, align: 'left', wrapText: true },
-  { header: 'Kategori', minWidth: 14, maxWidth: 22, align: 'left' },
-  { header: 'Satuan', minWidth: 9, maxWidth: 12, align: 'center', secondary: true },
-  { header: 'Harga Modal', minWidth: 15, maxWidth: 19, align: 'right', numFmt: EXCEL_NUM_FMT.IDR },
-  { header: 'Harga Jual', minWidth: 15, maxWidth: 19, align: 'right', numFmt: EXCEL_NUM_FMT.IDR },
-  { header: 'Margin / Unit', minWidth: 15, maxWidth: 19, align: 'right', numFmt: EXCEL_NUM_FMT.IDR },
-  { header: 'Margin %', minWidth: 11, maxWidth: 13, align: 'right', numFmt: EXCEL_NUM_FMT.PCT },
-  { header: 'Stok', minWidth: 9, maxWidth: 12, align: 'right', numFmt: EXCEL_NUM_FMT.INT },
-  { header: 'Min. Stok', minWidth: 10, maxWidth: 13, align: 'right', numFmt: EXCEL_NUM_FMT.INT, secondary: true },
-  { header: 'Nilai Aset Stok', minWidth: 17, maxWidth: 21, align: 'right', numFmt: EXCEL_NUM_FMT.IDR },
-  { header: 'Status Stok', minWidth: 13, maxWidth: 15, align: 'center' },
-  { header: 'Kedaluwarsa', minWidth: 13, maxWidth: 16, align: 'center', numFmt: EXCEL_NUM_FMT.TEXT, secondary: true },
+  { header: 'No.', minWidth: 7, maxWidth: 10, align: 'center', numFmt: EXCEL_NUM_FMT.INT, secondary: true },
+  { header: 'Barcode', minWidth: 18, maxWidth: 32, align: 'left', numFmt: EXCEL_NUM_FMT.TEXT },
+  { header: 'Nama Produk', minWidth: 28, maxWidth: 56, align: 'left', wrapText: true },
+  { header: 'Kategori', minWidth: 16, maxWidth: 30, align: 'left', wrapText: true },
+  { header: 'Satuan', minWidth: 11, maxWidth: 16, align: 'center', secondary: true },
+  { header: 'Harga Modal', minWidth: 16, maxWidth: 26, align: 'right', numFmt: EXCEL_NUM_FMT.IDR },
+  { header: 'Harga Jual', minWidth: 16, maxWidth: 26, align: 'right', numFmt: EXCEL_NUM_FMT.IDR },
+  { header: 'Margin / Unit', minWidth: 17, maxWidth: 26, align: 'right', numFmt: EXCEL_NUM_FMT.IDR },
+  { header: 'Margin %', minWidth: 13, maxWidth: 16, align: 'right', numFmt: EXCEL_NUM_FMT.PCT },
+  { header: 'Stok', minWidth: 10, maxWidth: 16, align: 'right', numFmt: EXCEL_NUM_FMT.INT },
+  { header: 'Min. Stok', minWidth: 13, maxWidth: 16, align: 'right', numFmt: EXCEL_NUM_FMT.INT, secondary: true },
+  { header: 'Nilai Aset Stok', minWidth: 19, maxWidth: 28, align: 'right', numFmt: EXCEL_NUM_FMT.IDR },
+  { header: 'Status Stok', minWidth: 15, maxWidth: 18, align: 'center' },
+  { header: 'Kedaluwarsa', minWidth: 15, maxWidth: 18, align: 'center', numFmt: EXCEL_NUM_FMT.TEXT, secondary: true },
 ];
 
 const CATEGORY_SUMMARY_COLUMNS: readonly ColumnSpec[] = [
-  { header: 'No.', minWidth: 6, maxWidth: 8, align: 'center', numFmt: EXCEL_NUM_FMT.INT, secondary: true },
-  { header: 'Kategori', minWidth: 22, maxWidth: 34, align: 'left' },
-  { header: 'Jumlah SKU', minWidth: 13, maxWidth: 16, align: 'right', numFmt: EXCEL_NUM_FMT.INT },
-  { header: 'Total Unit Stok', minWidth: 16, maxWidth: 20, align: 'right', numFmt: EXCEL_NUM_FMT.INT },
-  { header: 'Nilai Aset Modal', minWidth: 19, maxWidth: 24, align: 'right', numFmt: EXCEL_NUM_FMT.IDR },
-  { header: 'Stok Menipis / Habis', minWidth: 19, maxWidth: 22, align: 'right', numFmt: EXCEL_NUM_FMT.INT },
-  { header: 'Rata-rata Margin %', minWidth: 18, maxWidth: 21, align: 'right', numFmt: EXCEL_NUM_FMT.PCT },
+  { header: 'No.', minWidth: 7, maxWidth: 10, align: 'center', numFmt: EXCEL_NUM_FMT.INT, secondary: true },
+  { header: 'Kategori', minWidth: 24, maxWidth: 42, align: 'left', wrapText: true },
+  { header: 'Jumlah SKU', minWidth: 15, maxWidth: 19, align: 'right', numFmt: EXCEL_NUM_FMT.INT },
+  { header: 'Total Unit Stok', minWidth: 18, maxWidth: 22, align: 'right', numFmt: EXCEL_NUM_FMT.INT },
+  { header: 'Nilai Aset Modal', minWidth: 20, maxWidth: 28, align: 'right', numFmt: EXCEL_NUM_FMT.IDR },
+  { header: 'Stok Menipis / Habis', minWidth: 22, maxWidth: 26, align: 'right', numFmt: EXCEL_NUM_FMT.INT },
+  { header: 'Rata-rata Margin %', minWidth: 20, maxWidth: 24, align: 'right', numFmt: EXCEL_NUM_FMT.PCT },
 ];
 
 function formatExpiryDateIso(val: string | Date | null | undefined): string {
@@ -111,12 +111,14 @@ export function buildProductsCatalogWorkbook(
   const branchLabel = meta.outletName && meta.outletName !== meta.storeName
     ? `Cabang: ${meta.outletName}  •  `
     : '';
+  const catalogSubtitle = `${branchLabel}Diekspor: ${formatWibTimestamp(now)}  •  Total SKU Aktif: ${products.length.toLocaleString('id-ID')}`;
   let cursor = renderSheetBanner(ws, {
     title: `Katalog Produk & Stok — ${meta.storeName}`,
-    subtitle: `${branchLabel}Diekspor: ${formatWibTimestamp(now)}  •  Total SKU Aktif: ${products.length.toLocaleString('id-ID')}`,
+    subtitle: catalogSubtitle,
     colCount: CATALOG_COLUMNS.length,
   });
 
+  const kpiStartRow = cursor;
   const headerRow = cursor + 3; // KPI strip occupies cursor..cursor+2
   const firstDataRow = headerRow + 1;
   const lastDataRow = products.length > 0 ? firstDataRow + products.length - 1 : firstDataRow;
@@ -134,7 +136,7 @@ export function buildProductsCatalogWorkbook(
     if (stock <= reorder) lowStockCount++;
   }
 
-  cursor = renderKpiStrip(ws, cursor, [
+  const catalogKpis = [
     {
       label: 'SKU DITAMPILKAN (TERFILTER)',
       value:
@@ -169,11 +171,12 @@ export function buildProductsCatalogWorkbook(
       label: 'PERLU RESTOK (HABIS / MENIPIS)',
       value: lowStockCount,
       numFmt: EXCEL_NUM_FMT.INT,
-      tone: lowStockCount > 0 ? 'warning' : 'success',
+      tone: (lowStockCount > 0 ? 'warning' : 'success') as 'warning' | 'success',
       startCol: 11,
       endCol: 14,
     },
-  ]);
+  ];
+  cursor = renderKpiStrip(ws, kpiStartRow, catalogKpis);
 
   const customStyledCells = new Set<string>();
 
@@ -231,21 +234,10 @@ export function buildProductsCatalogWorkbook(
     });
   }
 
-  styleDataTable(ws, {
-    headerRow: cursor,
-    firstDataRow,
-    lastDataRow: products.length > 0 ? lastDataRow : firstDataRow - 1,
-    columns: CATALOG_COLUMNS,
-    freeze: true,
-    autoFilter: products.length > 0,
-    showGridLines: false,
-    landscape: true,
-    preserveCustomCellStyles: (r, c) => customStyledCells.has(`${r}:${c}`),
-  });
-
+  let catalogTotalRowIdx: number | undefined;
   if (products.length > 0) {
-    const totalRowIdx = lastDataRow + 1;
-    const totalRow = ws.getRow(totalRowIdx);
+    catalogTotalRowIdx = lastDataRow + 1;
+    const totalRow = ws.getRow(catalogTotalRowIdx);
     totalRow.getCell(3).value = `TOTAL (${products.length.toLocaleString('id-ID')} SKU)`;
     totalRow.getCell(10).value = {
       formula: `SUBTOTAL(109,J${firstDataRow}:J${lastDataRow})`,
@@ -257,6 +249,22 @@ export function buildProductsCatalogWorkbook(
     };
     styleTotalRow(totalRow, CATALOG_COLUMNS);
   }
+
+  styleDataTable(ws, {
+    headerRow: cursor,
+    firstDataRow,
+    lastDataRow: products.length > 0 ? lastDataRow : firstDataRow - 1,
+    totalRow: catalogTotalRowIdx,
+    kpiStartRow,
+    kpiCards: catalogKpis,
+    bannerSubtitle: catalogSubtitle,
+    columns: CATALOG_COLUMNS,
+    freeze: true,
+    autoFilter: products.length > 0,
+    showGridLines: false,
+    landscape: true,
+    preserveCustomCellStyles: (r, c) => customStyledCells.has(`${r}:${c}`),
+  });
 
   // ── Sheet 2: Ringkasan Kategori ───────────────────────────────────────────
   const catMap = new Map<
@@ -323,20 +331,10 @@ export function buildProductsCatalogWorkbook(
     }
   });
 
-  styleDataTable(wsCat, {
-    headerRow: catHeaderRow,
-    firstDataRow: catFirstRow,
-    lastDataRow: catLastRow,
-    columns: CATEGORY_SUMMARY_COLUMNS,
-    freeze: true,
-    autoFilter: catEntries.length > 0,
-    showGridLines: false,
-    landscape: false,
-    preserveCustomCellStyles: (r, c) => catCustomCells.has(`${r}:${c}`),
-  });
-
+  let catTotalRowIdx: number | undefined;
   if (catEntries.length > 0) {
-    const totalRow = wsCat.getRow(catLastRow + 1);
+    catTotalRowIdx = catLastRow + 1;
+    const totalRow = wsCat.getRow(catTotalRowIdx);
     totalRow.getCell(2).value = 'TOTAL KESELURUHAN';
     totalRow.getCell(3).value = {
       formula: `SUM(C${catFirstRow}:C${catLastRow})`,
@@ -357,26 +355,39 @@ export function buildProductsCatalogWorkbook(
     styleTotalRow(totalRow, CATEGORY_SUMMARY_COLUMNS);
   }
 
+  styleDataTable(wsCat, {
+    headerRow: catHeaderRow,
+    firstDataRow: catFirstRow,
+    lastDataRow: catLastRow,
+    totalRow: catTotalRowIdx,
+    columns: CATEGORY_SUMMARY_COLUMNS,
+    freeze: true,
+    autoFilter: catEntries.length > 0,
+    showGridLines: false,
+    landscape: false,
+    preserveCustomCellStyles: (r, c) => catCustomCells.has(`${r}:${c}`),
+  });
+
   return wb;
 }
 
 const TEMPLATE_COLUMNS: readonly ColumnSpec[] = [
-  { header: 'Barcode *', minWidth: 19, maxWidth: 24, align: 'left', numFmt: EXCEL_NUM_FMT.TEXT },
-  { header: 'Nama Produk *', minWidth: 30, maxWidth: 40, align: 'left', wrapText: true },
-  { header: 'Kategori', minWidth: 16, maxWidth: 22, align: 'left' },
-  { header: 'Satuan', minWidth: 12, maxWidth: 15, align: 'center' },
-  { header: 'Harga Modal', minWidth: 15, maxWidth: 18, align: 'right', numFmt: EXCEL_NUM_FMT.INT },
-  { header: 'Harga Jual *', minWidth: 15, maxWidth: 18, align: 'right', numFmt: EXCEL_NUM_FMT.INT },
-  { header: 'Stok Awal', minWidth: 12, maxWidth: 15, align: 'right', numFmt: EXCEL_NUM_FMT.INT },
-  { header: 'Batas Min. Stok', minWidth: 15, maxWidth: 18, align: 'right', numFmt: EXCEL_NUM_FMT.INT },
+  { header: 'Barcode *', minWidth: 20, maxWidth: 28, align: 'left', numFmt: EXCEL_NUM_FMT.TEXT },
+  { header: 'Nama Produk *', minWidth: 32, maxWidth: 46, align: 'left', wrapText: true },
+  { header: 'Kategori', minWidth: 18, maxWidth: 26, align: 'left' },
+  { header: 'Satuan', minWidth: 14, maxWidth: 18, align: 'center' },
+  { header: 'Harga Modal', minWidth: 17, maxWidth: 22, align: 'right', numFmt: EXCEL_NUM_FMT.INT },
+  { header: 'Harga Jual *', minWidth: 17, maxWidth: 22, align: 'right', numFmt: EXCEL_NUM_FMT.INT },
+  { header: 'Stok Awal', minWidth: 14, maxWidth: 18, align: 'right', numFmt: EXCEL_NUM_FMT.INT },
+  { header: 'Batas Min. Stok', minWidth: 18, maxWidth: 22, align: 'right', numFmt: EXCEL_NUM_FMT.INT },
 ];
 
 const GUIDE_COLUMNS: readonly ColumnSpec[] = [
-  { header: 'Nama Kolom', minWidth: 18, maxWidth: 22, align: 'left' },
-  { header: 'Status', minWidth: 12, maxWidth: 14, align: 'center' },
-  { header: 'Format Data', minWidth: 18, maxWidth: 22, align: 'left' },
-  { header: 'Contoh', minWidth: 22, maxWidth: 26, align: 'left' },
-  { header: 'Catatan Pengisian', minWidth: 38, maxWidth: 54, align: 'left', wrapText: true },
+  { header: 'Nama Kolom', minWidth: 20, maxWidth: 26, align: 'left' },
+  { header: 'Status', minWidth: 14, maxWidth: 16, align: 'center' },
+  { header: 'Format Data', minWidth: 20, maxWidth: 24, align: 'left' },
+  { header: 'Contoh', minWidth: 24, maxWidth: 30, align: 'left' },
+  { header: 'Catatan Pengisian', minWidth: 42, maxWidth: 64, align: 'left', wrapText: true },
 ];
 
 /**
