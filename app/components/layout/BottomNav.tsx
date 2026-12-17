@@ -3,7 +3,7 @@
 import type { CashSession, OutletSummary } from '@/types/api';
 import type { PosMode } from '@/lib/pos/mode';
 import React, { useEffect, useRef, useState } from 'react';
-import { Store, Shield, MessageSquareText, Menu, X, Printer, Calculator, Keyboard, Sun, Moon, LogOut, RefreshCw, BarChart3, ReceiptText, Building2, Check } from 'lucide-react';
+import { Store, Shield, MessageSquareText, Menu, X, Printer, Calculator, Keyboard, Sun, Moon, LogOut, RefreshCw, BarChart3, ReceiptText, Building2, Check, Boxes } from 'lucide-react';
 import Link from 'next/link';
 
 interface BottomNavProps {
@@ -16,6 +16,7 @@ interface BottomNavProps {
   onToggleCalculator?: () => void;
   onOpenShiftHistory?: () => void;
   onCloseSession?: () => void;
+  onRefreshData?: () => void;
   activeSession?: CashSession | null;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
@@ -36,6 +37,7 @@ export default function BottomNav({
   onToggleCalculator,
   onOpenShiftHistory,
   onCloseSession,
+  onRefreshData,
   activeSession,
   theme,
   onToggleTheme,
@@ -113,15 +115,17 @@ export default function BottomNav({
                 </button>
               )}
 
-              <button
-                type="button"
-                onClick={() => { onReprint?.(); setShowMenu(false); }}
-                disabled={!onReprint}
-                className="flex flex-col items-center justify-center p-3 rounded-lg bg-surface-dim border border-outline-variant text-on-surface hover:bg-surface-container-high disabled:opacity-40 transition-colors cursor-pointer"
-              >
-                <Printer size={18} className="mb-1 text-on-surface-variant" aria-hidden="true" />
-                <span className="text-[0.6875rem] font-medium">Cetak Struk</span>
-              </button>
+              {userRole !== 'warehouse' && (
+                <button
+                  type="button"
+                  onClick={() => { onReprint?.(); setShowMenu(false); }}
+                  disabled={!onReprint}
+                  className="flex flex-col items-center justify-center p-3 rounded-lg bg-surface-dim border border-outline-variant text-on-surface hover:bg-surface-container-high disabled:opacity-40 transition-colors cursor-pointer"
+                >
+                  <Printer size={18} className="mb-1 text-on-surface-variant" aria-hidden="true" />
+                  <span className="text-[0.6875rem] font-medium">Cetak Struk</span>
+                </button>
+              )}
 
               {onOpenShiftHistory && (
                 <button
@@ -178,11 +182,20 @@ export default function BottomNav({
 
               <button
                 type="button"
-                onClick={() => window.location.reload()}
+                onClick={() => {
+                  if (onRefreshData && mode === 'warung') {
+                    onRefreshData();
+                    setShowMenu(false);
+                  } else {
+                    window.location.reload();
+                  }
+                }}
                 className="flex flex-col items-center justify-center p-3 rounded-lg bg-surface-dim border border-outline-variant text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer"
               >
                 <RefreshCw size={18} className="mb-1 text-on-surface-variant" aria-hidden="true" />
-                <span className="text-[0.6875rem] font-medium">Muat Ulang</span>
+                <span className="text-[0.6875rem] font-medium">
+                  {onRefreshData && mode === 'warung' ? 'Sinkron Stok' : 'Muat Ulang'}
+                </span>
               </button>
 
               {activeSession && onCloseSession && (
@@ -232,7 +245,10 @@ export default function BottomNav({
 
             <div className="mt-3 pt-3 border-t border-outline-variant flex justify-between items-center">
               <span className="text-xs text-on-surface-variant font-medium">
-                Peran: <strong className="text-on-surface capitalize">{userRole === 'owner' ? 'Pemilik' : 'Kasir'}</strong>
+                Peran:{' '}
+                <strong className="text-on-surface">
+                  {userRole === 'owner' ? 'Pemilik' : userRole === 'warehouse' ? 'Staf Gudang' : 'Kasir'}
+                </strong>
               </span>
               <button
                 type="button"
@@ -255,38 +271,53 @@ export default function BottomNav({
         aria-label="Navigasi Mobile"
         className="pos-compact-only fixed bottom-0 inset-x-0 bg-surface-container-lowest border-t border-outline-variant flex items-center justify-around z-40 px-2"
       >
-        {/* Mode Kasir / Warung */}
-        <button
-          type="button"
-          onClick={() => onModeChange('warung')}
-          aria-current={mode === 'warung' ? 'page' : undefined}
-          aria-pressed={mode === 'warung'}
-          className={`flex flex-col items-center justify-center flex-1 min-h-11 py-1.5 rounded-lg transition-colors cursor-pointer ${
-            mode === 'warung'
-              ? 'text-on-surface font-semibold bg-surface-container-high'
-              : 'text-on-surface-variant hover:text-on-surface'
-          }`}
-        >
-          <Store size={19} aria-hidden="true" />
-          <span className="text-[0.6875rem] mt-0.5">Kasir</span>
-        </button>
-
-        {/* Mode Admin (Owner Only) */}
-        {userRole === 'owner' && (
+        {userRole === 'warehouse' ? (
           <button
             type="button"
-            onClick={() => onModeChange('admin')}
-            aria-current={mode === 'admin' ? 'page' : undefined}
-            aria-pressed={mode === 'admin'}
-            className={`flex flex-col items-center justify-center flex-1 min-h-11 py-1.5 rounded-lg transition-colors cursor-pointer ${
-              mode === 'admin'
-                ? 'text-on-surface font-semibold bg-surface-container-high'
-                : 'text-on-surface-variant hover:text-on-surface'
-            }`}
+            onClick={() => onModeChange('warehouse')}
+            aria-current="page"
+            aria-pressed
+            className="flex flex-col items-center justify-center flex-1 min-h-11 py-1.5 rounded-lg transition-colors cursor-pointer text-on-surface font-semibold bg-surface-container-high"
           >
-            <Shield size={19} aria-hidden="true" />
-            <span className="text-[0.6875rem] mt-0.5">Admin</span>
+            <Boxes size={19} aria-hidden="true" />
+            <span className="text-[0.6875rem] mt-0.5">Gudang</span>
           </button>
+        ) : (
+          <>
+            {/* Mode Kasir / Warung */}
+            <button
+              type="button"
+              onClick={() => onModeChange('warung')}
+              aria-current={mode === 'warung' ? 'page' : undefined}
+              aria-pressed={mode === 'warung'}
+              className={`flex flex-col items-center justify-center flex-1 min-h-11 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                mode === 'warung'
+                  ? 'text-on-surface font-semibold bg-surface-container-high'
+                  : 'text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              <Store size={19} aria-hidden="true" />
+              <span className="text-[0.6875rem] mt-0.5">Kasir</span>
+            </button>
+
+            {/* Mode Admin (Owner Only) */}
+            {userRole === 'owner' && (
+              <button
+                type="button"
+                onClick={() => onModeChange('admin')}
+                aria-current={mode === 'admin' ? 'page' : undefined}
+                aria-pressed={mode === 'admin'}
+                className={`flex flex-col items-center justify-center flex-1 min-h-11 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                  mode === 'admin'
+                    ? 'text-on-surface font-semibold bg-surface-container-high'
+                    : 'text-on-surface-variant hover:text-on-surface'
+                }`}
+              >
+                <Shield size={19} aria-hidden="true" />
+                <span className="text-[0.6875rem] mt-0.5">Admin</span>
+              </button>
+            )}
+          </>
         )}
 
         {/* More Operations Menu */}

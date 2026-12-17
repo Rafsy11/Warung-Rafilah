@@ -45,6 +45,8 @@ type AppShellProps = {
   onToggleCalculator?: () => void;
   onOpenShiftHistory?: () => void;
   onCancel?: () => void;
+  onRefreshData?: () => void;
+  refreshingData?: boolean;
   outlets?: OutletSummary[];
   activeOutletId?: string;
   switchingOutlet?: boolean;
@@ -77,6 +79,8 @@ export default function AppShell({
   onToggleCalculator,
   onOpenShiftHistory,
   onCancel,
+  onRefreshData,
+  refreshingData = false,
   outlets = [],
   activeOutletId,
   switchingOutlet = false,
@@ -429,46 +433,52 @@ export default function AppShell({
           </div>
 
           {/* Monochrome Mode Switcher Tabs (Desktop/Tablet Split Shell) */}
-          <nav id="pos-mode-navigation" aria-label="Mode Aplikasi Kasir" className="pos-desktop-only flex bg-surface-container-low border border-outline-variant rounded-lg p-0.5 gap-0.5 shrink-0">
-            <button
-              id="btn-mode-warung"
-              type="button"
-              aria-current={mode === 'warung' ? 'page' : undefined}
-              aria-pressed={mode === 'warung'}
-              onClick={() => onModeChange('warung')}
-              className={`px-3 py-1 rounded-md flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                mode === 'warung'
-                  ? 'bg-surface-container-highest text-on-surface font-semibold'
-                  : 'text-on-surface-variant hover:text-on-surface'
-              }`}
-            >
-              {userRole === 'owner' && (
-                <kbd className="px-1.5 py-0.5 text-[0.6875rem] font-mono rounded bg-surface-dim text-on-surface-variant border border-outline-variant/60">
-                  F1
-                </kbd>
-              )}
-              Kasir
-            </button>
-            {userRole === 'owner' && (
+          {userRole === 'warehouse' ? (
+            <span className="pos-desktop-only inline-flex items-center px-2.5 py-1 rounded-lg bg-surface-container-low border border-outline-variant text-xs font-semibold text-on-surface shrink-0">
+              Gudang · Pantau Stok
+            </span>
+          ) : (
+            <nav id="pos-mode-navigation" aria-label="Mode Aplikasi Kasir" className="pos-desktop-only flex bg-surface-container-low border border-outline-variant rounded-lg p-0.5 gap-0.5 shrink-0">
               <button
-                id="btn-mode-admin"
+                id="btn-mode-warung"
                 type="button"
-                aria-current={mode === 'admin' ? 'page' : undefined}
-                aria-pressed={mode === 'admin'}
-                onClick={() => onModeChange('admin')}
+                aria-current={mode === 'warung' ? 'page' : undefined}
+                aria-pressed={mode === 'warung'}
+                onClick={() => onModeChange('warung')}
                 className={`px-3 py-1 rounded-md flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                  mode === 'admin'
+                  mode === 'warung'
                     ? 'bg-surface-container-highest text-on-surface font-semibold'
                     : 'text-on-surface-variant hover:text-on-surface'
                 }`}
               >
-                <kbd className="px-1.5 py-0.5 text-[0.6875rem] font-mono rounded bg-surface-dim text-on-surface-variant border border-outline-variant/60">
-                  F2
-                </kbd>
-                Admin
+                {userRole === 'owner' && (
+                  <kbd className="px-1.5 py-0.5 text-[0.6875rem] font-mono rounded bg-surface-dim text-on-surface-variant border border-outline-variant/60">
+                    F1
+                  </kbd>
+                )}
+                Kasir
               </button>
-            )}
-          </nav>
+              {userRole === 'owner' && (
+                <button
+                  id="btn-mode-admin"
+                  type="button"
+                  aria-current={mode === 'admin' ? 'page' : undefined}
+                  aria-pressed={mode === 'admin'}
+                  onClick={() => onModeChange('admin')}
+                  className={`px-3 py-1 rounded-md flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                    mode === 'admin'
+                      ? 'bg-surface-container-highest text-on-surface font-semibold'
+                      : 'text-on-surface-variant hover:text-on-surface'
+                  }`}
+                >
+                  <kbd className="px-1.5 py-0.5 text-[0.6875rem] font-mono rounded bg-surface-dim text-on-surface-variant border border-outline-variant/60">
+                    F2
+                  </kbd>
+                  Admin
+                </button>
+              )}
+            </nav>
+          )}
         </div>
 
         {/* Right Section Tools */}
@@ -498,6 +508,25 @@ export default function AppShell({
             >
               <MessageSquareText size={15} aria-hidden="true" />
               <span className="hidden xl:inline">Velo</span>
+            </button>
+          )}
+
+          {/* Direct Control: Compact Soft-Sync Refresh in Kasir Mode (outside Alat dropdown) */}
+          {mode === 'warung' && onRefreshData && userRole !== 'warehouse' && (
+            <button
+              id="btn-kasir-refresh-data"
+              type="button"
+              onClick={onRefreshData}
+              disabled={refreshingData}
+              title="Sinkronkan stok & katalog kasir"
+              aria-label="Sinkronkan stok dan katalog kasir"
+              className="flex items-center justify-center p-2 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high border border-transparent hover:border-outline-variant transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw
+                size={15}
+                className={refreshingData ? 'animate-spin' : ''}
+                aria-hidden="true"
+              />
             </button>
           )}
 
@@ -590,27 +619,29 @@ export default function AppShell({
                   )}
                 </button>
 
-                <button
-                  id="btn-reprint-receipt"
-                  type="button"
-                  role="menuitem"
-                  disabled={!onReprint}
-                  onClick={() => {
-                    onReprint?.();
-                    closeMenus();
-                  }}
-                  className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-left text-sm text-on-surface hover:bg-surface-container-low transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Printer size={15} className="text-on-surface-variant" aria-hidden="true" />
-                    <span>Cetak Struk</span>
-                  </span>
-                  <kbd aria-hidden="true" className="px-1.5 py-0.5 text-[0.6875rem] font-mono rounded bg-surface-container-high text-on-surface-variant">
-                    F10
-                  </kbd>
-                </button>
+                {userRole !== 'warehouse' && (
+                  <button
+                    id="btn-reprint-receipt"
+                    type="button"
+                    role="menuitem"
+                    disabled={!onReprint}
+                    onClick={() => {
+                      onReprint?.();
+                      closeMenus();
+                    }}
+                    className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-left text-sm text-on-surface hover:bg-surface-container-low transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Printer size={15} className="text-on-surface-variant" aria-hidden="true" />
+                      <span>Cetak Struk</span>
+                    </span>
+                    <kbd aria-hidden="true" className="px-1.5 py-0.5 text-[0.6875rem] font-mono rounded bg-surface-container-high text-on-surface-variant">
+                      F10
+                    </kbd>
+                  </button>
+                )}
 
-                {onOpenShiftHistory && (
+                {userRole !== 'warehouse' && onOpenShiftHistory && (
                   <button
                     id="btn-shift-history"
                     type="button"
@@ -703,14 +734,14 @@ export default function AppShell({
                   className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors cursor-pointer"
                 >
                   <RefreshCw size={15} aria-hidden="true" />
-                  <span>Muat Ulang Halaman</span>
+                  <span>Muat Ulang Halaman Penuh</span>
                 </button>
               </div>
             )}
           </div>
 
           {/* Direct Control 2: Tutup Shift (Desktop/Tablet Split Shell; compact uses BottomNav Menu) */}
-          {activeSession && onCloseSession && (
+          {userRole !== 'warehouse' && activeSession && onCloseSession && (
             <button
               id="btn-close-shift"
               type="button"
@@ -747,9 +778,11 @@ export default function AppShell({
               aria-controls="user-dropdown-menu"
             >
               <div className="w-6 h-6 rounded-full bg-surface-container-highest text-on-surface flex items-center justify-center font-semibold text-[0.6875rem]">
-                {userRole === 'owner' ? 'OW' : 'CA'}
+                {userRole === 'owner' ? 'OW' : userRole === 'warehouse' ? 'GD' : 'CA'}
               </div>
-              <span className="font-medium text-xs text-on-surface capitalize">{userRole || 'Cashier'}</span>
+              <span className="font-medium text-xs text-on-surface">
+                {userRole === 'owner' ? 'Pemilik' : userRole === 'warehouse' ? 'Gudang' : 'Kasir'}
+              </span>
             </button>
 
             {showUserDropdown && (
@@ -825,9 +858,10 @@ export default function AppShell({
         onToggleAi={onToggleAi}
         onToggleShortcuts={onToggleShortcuts}
         onToggleCalculator={onToggleCalculator}
-        onOpenShiftHistory={onOpenShiftHistory}
-        onCloseSession={onCloseSession}
-        activeSession={activeSession}
+        onOpenShiftHistory={userRole !== 'warehouse' ? onOpenShiftHistory : undefined}
+        onCloseSession={userRole !== 'warehouse' ? onCloseSession : undefined}
+        onRefreshData={onRefreshData}
+        activeSession={userRole !== 'warehouse' ? activeSession : null}
         theme={theme}
         onToggleTheme={toggleTheme}
         onLogout={handleLogout}
@@ -844,7 +878,13 @@ export default function AppShell({
             id="btn-footer-f7"
             type="button"
             onClick={() => {
-              const target = document.getElementById(mode === 'admin' ? 'admin-product-search-input' : 'input-barcode-scan') as HTMLInputElement | null;
+              const targetId =
+                mode === 'warehouse'
+                  ? 'warehouse-search-input'
+                  : mode === 'admin'
+                  ? 'admin-product-search-input'
+                  : 'input-barcode-scan';
+              const target = document.getElementById(targetId) as HTMLInputElement | null;
               target?.focus();
               target?.select();
             }}
@@ -862,24 +902,28 @@ export default function AppShell({
               <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-semibold text-on-surface text-[0.6875rem]">Alt+N</kbd> Item Manual
             </button>
           )}
-          <button
-            id="btn-footer-f10"
-            type="button"
-            onClick={onReprint}
-            disabled={!onReprint}
-            className="hover:text-on-surface transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-30"
-          >
-            <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-semibold text-on-surface text-[0.6875rem]">F10</kbd> Cetak Ulang
-          </button>
-          <button
-            id="btn-footer-esc"
-            type="button"
-            onClick={onCancel}
-            disabled={!onCancel}
-            className="hover:text-on-surface transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-30"
-          >
-            <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-semibold text-on-surface text-[0.6875rem]">ESC</kbd> Batal
-          </button>
+          {userRole !== 'warehouse' && (
+            <>
+              <button
+                id="btn-footer-f10"
+                type="button"
+                onClick={onReprint}
+                disabled={!onReprint}
+                className="hover:text-on-surface transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-30"
+              >
+                <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-semibold text-on-surface text-[0.6875rem]">F10</kbd> Cetak Ulang
+              </button>
+              <button
+                id="btn-footer-esc"
+                type="button"
+                onClick={onCancel}
+                disabled={!onCancel}
+                className="hover:text-on-surface transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-30"
+              >
+                <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-semibold text-on-surface text-[0.6875rem]">ESC</kbd> Batal
+              </button>
+            </>
+          )}
         </nav>
         <div id="app-version-indicator" className="font-mono text-[0.6875rem] text-on-surface-variant">
           Fahinex POS · v2.4.0

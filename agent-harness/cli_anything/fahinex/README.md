@@ -4,7 +4,7 @@ Agent-native CLI harness and interactive REPL for **Fahinex POS**.
 
 ## Prerequisites
 
-1. **Fahinex POS backend** running (default `http://localhost:3000`, or set `FAHINEX_API_URL`) backed by PostgreSQL migrated through `030_saas_onboarding_and_outlets.sql`.
+1. **Fahinex POS backend** running (default `http://localhost:3000`, or set `FAHINEX_API_URL`) backed by PostgreSQL migrated through `031_warehouse_role_and_session_policy.sql`.
 2. **Python 3.10+** (`py` / `python3`) or `uv`.
 
 ## Installation
@@ -45,7 +45,8 @@ cli-anything-fahinex --json report export-daily-xlsx ./laporan-harian.xlsx --dat
 
 # Preview mutating actions safely with --dry-run
 cli-anything-fahinex --json stock adjust --product-id <UUID> --type restock --qty 10 --dry-run
-cli-anything-fahinex --json settings update --split-payment --transfer-payment --paper-width 80 --dry-run
+cli-anything-fahinex --json settings update --split-payment --transfer-payment --paper-width 80 --session-hours 12 --no-remember-me --dry-run
+cli-anything-fahinex --json staff create --username gudang1 --full-name "Staf Gudang" --role warehouse --pin 123456 --outlet-id <OUTLET_UUID> --dry-run
 cli-anything-fahinex --json outlet create --name "Cabang Selatan" --paper-width 80 --dry-run
 cli-anything-fahinex --json tenant export ./backup-toko.json
 ```

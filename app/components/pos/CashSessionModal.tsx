@@ -22,9 +22,15 @@ interface CashSessionModalProps {
   mode: 'open' | 'close';
   onSuccess: (session: CashSession | null) => void;
   onClose?: () => void;
+  onSwitchToAdmin?: () => void;
 }
 
-export default function CashSessionModal({ mode, onSuccess, onClose }: CashSessionModalProps) {
+export default function CashSessionModal({
+  mode,
+  onSuccess,
+  onClose,
+  onSwitchToAdmin,
+}: CashSessionModalProps) {
   const [amount, setAmount] = useState('');
   const [notes, setNotes] = useState('');
   const [loading, setLoading] = useState(false);
@@ -112,6 +118,17 @@ export default function CashSessionModal({ mode, onSuccess, onClose }: CashSessi
           </button>
         ) : (
           <>
+            {mode === 'open' && onSwitchToAdmin && (
+              <button
+                id="btn-open-admin-without-shift"
+                type="button"
+                onClick={onSwitchToAdmin}
+                disabled={loading}
+                className="bg-surface-container-highest border border-outline-variant text-on-surface text-xs font-semibold rounded-lg px-4 py-2.5 hover:bg-surface-container-high transition-colors cursor-pointer"
+              >
+                Kelola Admin Saja
+              </button>
+            )}
             {mode === 'close' && onClose && (
               <button
                 id="btn-cancel-cash-session"

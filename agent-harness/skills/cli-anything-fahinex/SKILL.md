@@ -9,7 +9,7 @@ Programmatic CLI harness wrapping the live **Fahinex POS** HTTP API (`FAHINEX_AP
 
 ## Prerequisites
 
-- Running Fahinex POS backend with PostgreSQL migrated to `030_saas_onboarding_and_outlets.sql`.
+- Running Fahinex POS backend with PostgreSQL migrated to `031_warehouse_role_and_session_policy.sql`.
 - Installed CLI entry point: `cli-anything-fahinex` (`cd agent-harness && uv tool install -e .` or `pip install -e .`).
 
 ## Global Flags
@@ -31,7 +31,8 @@ Programmatic CLI harness wrapping the live **Fahinex POS** HTTP API (`FAHINEX_AP
 | `report` | Operational P&L, balance sheet, consignment ledger, CSV export | `cli-anything-fahinex --json report net-profit` |
 | `outlet` | List tenant branches, create new branch (`--dry-run`), switch active branch | `cli-anything-fahinex --json outlet list` |
 | `tenant` | Export sanitized full-tenant JSON snapshot across all outlets | `cli-anything-fahinex --json tenant export ./snapshot.json` |
-| `settings` | Inspect/update store profile, payment toggles (`--split-payment`, `--transfer-payment`), printer mode, and paper width (`58`/`80`) | `cli-anything-fahinex --json settings update --split-payment --paper-width 80 --dry-run` |
+| `staff` | List/create/update staff (`owner`, `cashier`, `warehouse`) and branch assignments | `cli-anything-fahinex --json staff list` |
+| `settings` | Inspect/update store profile, payment toggles, bounded login session duration (`--session-hours 1..72`, `--no-remember-me`), printer mode, and paper width (`58`/`80`) | `cli-anything-fahinex --json settings update --session-hours 12 --no-remember-me --dry-run` |
 
 ## Agent Guidance
 

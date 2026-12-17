@@ -19,6 +19,7 @@ from cli_anything.fahinex.core import (
     sales as sales_ops,
     settings as settings_ops,
     shift as shift_ops,
+    staff as staff_ops,
     stock as stock_ops,
 )
 from cli_anything.fahinex.fahinex_cli import cli
@@ -289,7 +290,7 @@ def test_click_cli_runner_help_and_dry_run_json():
     runner = CliRunner()
     help_res = runner.invoke(cli, ["--help"])
     assert help_res.exit_code == 0
-    for group in ("ops", "auth", "product", "stock", "sales", "shift", "report", "outlet", "tenant", "settings"):
+    for group in ("ops", "auth", "product", "stock", "sales", "shift", "report", "outlet", "tenant", "staff", "settings"):
         assert group in help_res.output
     assert "customer" not in help_res.output
 
@@ -398,3 +399,112 @@ def test_product_custom_category_expiry_and_future_date_guards():
             assert meta["ok"] is True
             assert meta["format"] == "xlsx"
             assert open(path, "rb").read().startswith(b"PK\x03\x04")
+
+
+def test_staff_branch_assignment_warehouse_role_and_session_policy():
+    outlet_all = str(uuid.uuid4())
+    staff_id = str(uuid.uuid4())
+    called = False
+
+    def handler(_req: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return httpx.Response(500)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        _, client = _make_client(tmp, handler)
+        # 1. Warehouse/cashier without outlet_id is rejected before HTTP
+        with pytest.raises(ValueError, match="outlet-id"):
+            staff_ops.create_staff(
+                client,
+                username="gudang1",
+                full_name="Budi Gudang",
+                role="warehouse",
+                pin="123456",
+                outlet_id=None,
+                dry_run=True,
+            )
+
+        # 2. Warehouse with explicit outlet_id succeeds in dry-run
+        created = staff_ops.create_staff(
+            client,
+            username="gudang1",
+            full_name="Budi Gudang",
+            role="warehouse",
+            pin="123456",
+            outlet_id=outlet_all,
+            dry_run=True,
+        )
+        assert created["dry_run"] is True
+        assert created["payload"]["role"] == "warehouse"
+        assert created["payload"]["outlet_id"] == outlet_all
+
+        # 3. Reassign branch dry-run
+        moved = staff_ops.update_staff(client, staff_id, {"outlet_id": outlet_all}, dry_run=True)
+        assert moved["path"] == f"/api/staff/{staff_id}"
+        assert moved["payload"]["outlet_id"] == outlet_all
+
+        # 4. Bounded session_duration_hours (1..72) enforced client-side
+        with pytest.raises(ValueError, match="session_duration_hours"):
+            settings_ops.update_settings(client, {"session_duration_hours": 0}, dry_run=True)
+        with pytest.raises(ValueError, match="session_duration_hours"):
+            settings_ops.update_settings(client, {"session_duration_hours": 73}, dry_run=True)
+
+        valid_policy = settings_ops.update_settings(
+            client,
+            {"session_duration_hours": 8, "remember_me_enabled": False},
+            dry_run=True,
+        )
+        assert valid_policy["dry_run"] is True
+        assert valid_policy["payload"] == {
+            "session_duration_hours": 8,
+            "remember_me_enabled": False,
+        }
+        assert called is False
+
+        # 5. Click CLI dry-run for staff create & settings session policy
+        runner = CliRunner()
+        sess = os.path.join(tmp, "sess.json")
+        cli_staff = runner.invoke(
+            cli,
+            [
+                "--json",
+                "--session",
+                sess,
+                "staff",
+                "create",
+                "--username",
+                "kasir_makhau",
+                "--full-name",
+                "Kasir Makhau",
+                "--role",
+                "cashier",
+                "--pin",
+                "654321",
+                "--outlet-id",
+                outlet_all,
+                "--dry-run",
+            ],
+        )
+        assert cli_staff.exit_code == 0
+        assert json.loads(cli_staff.output)["payload"]["outlet_id"] == outlet_all
+
+        cli_sess = runner.invoke(
+            cli,
+            [
+                "--json",
+                "--session",
+                sess,
+                "settings",
+                "update",
+                "--session-hours",
+                "12",
+                "--no-remember-me",
+                "--dry-run",
+            ],
+        )
+        assert cli_sess.exit_code == 0
+        assert json.loads(cli_sess.output)["payload"] == {
+            "session_duration_hours": 12,
+            "remember_me_enabled": False,
+        }

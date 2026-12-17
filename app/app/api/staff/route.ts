@@ -28,10 +28,13 @@ export async function GET(req: NextRequest) {
            u.full_name,
            m.role,
            (u.is_active AND m.is_active) AS is_active,
+           m.outlet_id,
+           o.name AS outlet_name,
            u.created_at,
            u.updated_at
          FROM core.tenant_memberships m
          JOIN core.users u ON u.id = m.user_id
+         LEFT JOIN core.outlets o ON o.id = m.outlet_id AND o.tenant_id = m.tenant_id
          WHERE m.tenant_id = $1
          ORDER BY (u.is_active AND m.is_active) DESC, m.role DESC, u.created_at ASC`,
         [tenantContext.tenantId]
@@ -72,10 +75,38 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: validation.error || 'Input tidak valid.' }, { status: 400 });
   }
 
-  const { username, full_name, role, pin } = validation.data;
+  const { username, full_name, role, pin, outlet_id } = validation.data;
+  const requestedOutletId =
+    outlet_id !== undefined
+      ? outlet_id
+      : role === 'owner'
+      ? null
+      : tenantContext.outletId;
+
+  if (role !== 'owner' && !requestedOutletId) {
+    return NextResponse.json(
+      { error: 'Kasir dan Staf Gudang wajib ditempatkan pada cabang tertentu.' },
+      { status: 400 }
+    );
+  }
 
   try {
     const result = await withTenantTransaction(tenantContext, async client => {
+      let resolvedOutletName: string | null = null;
+      if (requestedOutletId) {
+        const outletCheck = await client.query<{ id: string; name: string }>(
+          `SELECT id, name
+           FROM core.outlets
+           WHERE id = $1 AND tenant_id = $2 AND is_active = true
+           LIMIT 1`,
+          [requestedOutletId, tenantContext.tenantId]
+        );
+        if (outletCheck.rows.length === 0) {
+          return { invalidOutlet: true as const };
+        }
+        resolvedOutletName = outletCheck.rows[0].name;
+      }
+
       const existing = await client.query(
         'SELECT id FROM core.users WHERE LOWER(username) = LOWER($1)',
         [username]
@@ -95,13 +126,28 @@ export async function POST(req: NextRequest) {
       await client.query(
         `INSERT INTO core.tenant_memberships (tenant_id, user_id, outlet_id, role, is_active)
          VALUES ($1, $2, $3, $4, true)`,
-        [tenantContext.tenantId, created.id, tenantContext.outletId, role]
+        [tenantContext.tenantId, created.id, requestedOutletId, role]
       );
 
-      return { conflict: false as const, staff: created };
+      return {
+        conflict: false as const,
+        invalidOutlet: false as const,
+        staff: {
+          ...created,
+          outlet_id: requestedOutletId,
+          outlet_name: resolvedOutletName,
+        },
+      };
     });
 
-    if (result.conflict) {
+    if ('invalidOutlet' in result && result.invalidOutlet) {
+      return NextResponse.json(
+        { error: 'Cabang yang dipilih tidak ditemukan atau tidak aktif.' },
+        { status: 400 }
+      );
+    }
+
+    if ('conflict' in result && result.conflict) {
       return NextResponse.json({ error: `Username "${username}" sudah digunakan.` }, { status: 409 });
     }
 
@@ -113,7 +159,7 @@ export async function POST(req: NextRequest) {
       resource_id: String(result.staff.id),
       ip_address: getClientIp(req),
       user_agent: getUserAgent(req),
-      metadata: { username, role },
+      metadata: { username, role, outlet_id: requestedOutletId },
       status: 'success',
     });
 

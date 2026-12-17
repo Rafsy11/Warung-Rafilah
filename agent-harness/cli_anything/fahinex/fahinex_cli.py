@@ -19,6 +19,7 @@ from cli_anything.fahinex.core import (
     sales as sales_ops,
     settings as settings_ops,
     shift as shift_ops,
+    staff as staff_ops,
     stock as stock_ops,
 )
 from cli_anything.fahinex.utils.api_backend import FahinexApiError, FahinexClient
@@ -828,6 +829,111 @@ def tenant_export(ctx: CliContext, output_path: str) -> None:
         _handle_error(ctx, err)
 
 
+# ── STAFF GROUP ───────────────────────────────────────────────────────────────
+
+@cli.group()
+def staff() -> None:
+    """Staff accounts, roles (owner/cashier/warehouse), and branch assignments."""
+
+
+@staff.command("list")
+@click.pass_obj
+def staff_list(ctx: CliContext) -> None:
+    """List all staff accounts and assigned branches in the active tenant (owner-only)."""
+    try:
+        data = staff_ops.list_staff(ctx.client)
+        items = data.get("items") or []
+        rows = [
+            [
+                str(m.get("id", "")),
+                str(m.get("username", "")),
+                str(m.get("full_name", "")),
+                str(m.get("role", "")),
+                str(m.get("outlet_name") or ("Semua Cabang" if m.get("role") == "owner" else "-")),
+                "Aktif" if m.get("is_active") else "Nonaktif",
+            ]
+            for m in items
+        ]
+        _emit_table(ctx, data, ["ID", "Username", "Nama", "Role", "Cabang", "Status"], rows, title="Daftar Karyawan")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@staff.command("create")
+@click.option("--username", required=True, help="Login username (3-32 lowercase chars).")
+@click.option("--full-name", required=True, help="Display full name.")
+@click.option("--role", type=click.Choice(staff_ops.VALID_STAFF_ROLES), required=True)
+@click.option("--pin", required=True, help="Initial password / PIN (min 6 chars).")
+@click.option("--outlet-id", default=None, help="Target outlet UUID (required for cashier & warehouse).")
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def staff_create(
+    ctx: CliContext,
+    username: str,
+    full_name: str,
+    role: str,
+    pin: str,
+    outlet_id: str | None,
+    dry_run: bool,
+) -> None:
+    """Create a staff account with explicit branch placement (owner-only)."""
+    try:
+        data = staff_ops.create_staff(
+            ctx.client,
+            username=username,
+            full_name=full_name,
+            role=role,
+            pin=pin,
+            outlet_id=outlet_id,
+            dry_run=dry_run,
+        )
+        _emit(ctx, data, title="Buat Akun Karyawan")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@staff.command("update")
+@click.argument("staff_id")
+@click.option("--full-name", default=None)
+@click.option("--role", type=click.Choice(staff_ops.VALID_STAFF_ROLES), default=None)
+@click.option("--outlet-id", default=None, help="Reassign staff to another active branch UUID (revokes sessions).")
+@click.option("--all-outlets", is_flag=True, default=False, help="Clear pinned branch (owner-only).")
+@click.option("--pin", default=None, help="Reset password / PIN (min 6 chars).")
+@click.option("--active/--inactive", "is_active", default=None)
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def staff_update(
+    ctx: CliContext,
+    staff_id: str,
+    full_name: str | None,
+    role: str | None,
+    outlet_id: str | None,
+    all_outlets: bool,
+    pin: str | None,
+    is_active: bool | None,
+    dry_run: bool,
+) -> None:
+    """Update staff profile, role, active flag, PIN, or branch placement (owner-only)."""
+    patch: dict[str, Any] = {}
+    if full_name is not None:
+        patch["full_name"] = full_name
+    if role is not None:
+        patch["role"] = role
+    if all_outlets:
+        patch["outlet_id"] = None
+    elif outlet_id is not None:
+        patch["outlet_id"] = outlet_id
+    if pin is not None:
+        patch["pin"] = pin
+    if is_active is not None:
+        patch["is_active"] = is_active
+    try:
+        data = staff_ops.update_staff(ctx.client, staff_id, patch, dry_run=dry_run)
+        _emit(ctx, data, title="Perbarui Karyawan")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
 # ── SETTINGS GROUP ────────────────────────────────────────────────────────────
 
 @cli.group()
@@ -866,6 +972,8 @@ def settings_get(ctx: CliContext) -> None:
 @click.option("--paper-width", type=click.Choice(["58", "80"]), default=None, help="Thermal receipt paper width in mm (58 or 80).")
 @click.option("--split-payment/--no-split-payment", "split_payment", default=None, help="Enable or disable split payment (Cash + QRIS).")
 @click.option("--transfer-payment/--no-transfer-payment", "transfer_payment", default=None, help="Enable or disable Bank Transfer / EDC payment.")
+@click.option("--session-hours", type=int, default=None, help="Login session lifetime in hours (1-72).")
+@click.option("--remember-me/--no-remember-me", "remember_me", default=None, help="Allow or disable 30-day Remember Me at login.")
 @click.option("--dry-run", is_flag=True, default=False)
 @click.pass_obj
 def settings_update(
@@ -878,9 +986,11 @@ def settings_update(
     paper_width: str | None,
     split_payment: bool | None,
     transfer_payment: bool | None,
+    session_hours: int | None,
+    remember_me: bool | None,
     dry_run: bool,
 ) -> None:
-    """Update store profile, payment toggles, and printer defaults (owner-only)."""
+    """Update store profile, payment toggles, session policy, and printer defaults (owner-only)."""
     patch: dict[str, Any] = {}
     if store_name is not None:
         patch["store_name"] = store_name
@@ -898,6 +1008,10 @@ def settings_update(
         patch["split_payment_enabled"] = split_payment
     if transfer_payment is not None:
         patch["transfer_payment_enabled"] = transfer_payment
+    if session_hours is not None:
+        patch["session_duration_hours"] = session_hours
+    if remember_me is not None:
+        patch["remember_me_enabled"] = remember_me
     if not patch:
         _handle_error(ctx, ValueError("Sertakan minimal satu opsi untuk diperbarui."))
     try:

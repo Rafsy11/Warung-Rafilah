@@ -4,7 +4,7 @@ import { tenantQuery } from '@/lib/transaction';
 import { apiError, parseIntQueryParam } from '@/lib/api/response';
 
 export async function GET(req: NextRequest) {
-  const forbidden = requireRole(req, ['owner', 'cashier']);
+  const forbidden = requireRole(req, ['owner', 'cashier', 'warehouse']);
   if (forbidden) return forbidden;
 
   const tenantRes = resolveTenantContext(req);

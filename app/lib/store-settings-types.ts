@@ -14,6 +14,8 @@ export interface StoreSettings {
   auto_print_receipt: boolean;
   split_payment_enabled: boolean;
   transfer_payment_enabled: boolean;
+  session_duration_hours: number;
+  remember_me_enabled: boolean;
   onboarding_dismissed: boolean;
   updated_at?: string;
 }
@@ -21,10 +23,16 @@ export interface StoreSettings {
 export interface PublicStoreBranding {
   store_name: string;
   store_subtitle: string;
+  session_duration_hours?: number;
+  remember_me_enabled?: boolean;
 }
 
 export const VALID_PRINT_MODES: readonly PrintMode[] = ['browser', 'cups', 'bluetooth'] as const;
 export const VALID_RECEIPT_PAPER_WIDTHS: readonly ReceiptPaperWidth[] = [58, 80] as const;
+export const MIN_STORE_SESSION_HOURS = 1;
+export const MAX_STORE_SESSION_HOURS = 72;
+export const DEFAULT_STORE_SESSION_HOURS = 24;
+export const SESSION_DURATION_PRESET_HOURS: readonly number[] = [4, 8, 12, 16, 24] as const;
 export const MAX_QRIS_IMAGE_DATA_LENGTH = 350_000;
 const SAFE_IMAGE_DATA_URL_REGEX = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 
@@ -41,6 +49,8 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   auto_print_receipt: false,
   split_payment_enabled: false,
   transfer_payment_enabled: false,
+  session_duration_hours: DEFAULT_STORE_SESSION_HOURS,
+  remember_me_enabled: true,
   onboarding_dismissed: false,
 };
 
@@ -162,6 +172,29 @@ export function sanitizeStoreSettingsPatch(raw: unknown): StoreSettingsValidatio
     patch.transfer_payment_enabled = input.transfer_payment_enabled;
   }
 
+  if ('session_duration_hours' in input) {
+    const parsedHours = Number(input.session_duration_hours);
+    if (
+      !Number.isInteger(parsedHours) ||
+      parsedHours < MIN_STORE_SESSION_HOURS ||
+      parsedHours > MAX_STORE_SESSION_HOURS
+    ) {
+      return {
+        valid: false,
+        patch: {},
+        error: `Durasi sesi login harus bilangan bulat antara ${MIN_STORE_SESSION_HOURS} hingga ${MAX_STORE_SESSION_HOURS} jam.`,
+      };
+    }
+    patch.session_duration_hours = parsedHours;
+  }
+
+  if ('remember_me_enabled' in input) {
+    if (typeof input.remember_me_enabled !== 'boolean') {
+      return { valid: false, patch: {}, error: 'Format remember_me_enabled harus boolean.' };
+    }
+    patch.remember_me_enabled = input.remember_me_enabled;
+  }
+
   if ('onboarding_dismissed' in input) {
     if (typeof input.onboarding_dismissed !== 'boolean') {
       return { valid: false, patch: {}, error: 'Format onboarding_dismissed harus boolean.' };
@@ -197,6 +230,14 @@ export function normalizeStoreSettings(row: Partial<StoreSettings> | null | unde
     ? (rawWidth as ReceiptPaperWidth)
     : DEFAULT_STORE_SETTINGS.receipt_paper_width;
 
+  const rawSessionHours = Number(row.session_duration_hours);
+  const sessionDurationHours =
+    Number.isInteger(rawSessionHours) &&
+    rawSessionHours >= MIN_STORE_SESSION_HOURS &&
+    rawSessionHours <= MAX_STORE_SESSION_HOURS
+      ? rawSessionHours
+      : DEFAULT_STORE_SESSION_HOURS;
+
   return {
     store_name: typeof row.store_name === 'string' && row.store_name.trim() ? row.store_name.trim() : DEFAULT_STORE_SETTINGS.store_name,
     store_subtitle: typeof row.store_subtitle === 'string' && row.store_subtitle.trim() ? row.store_subtitle.trim() : DEFAULT_STORE_SETTINGS.store_subtitle,
@@ -210,6 +251,8 @@ export function normalizeStoreSettings(row: Partial<StoreSettings> | null | unde
     auto_print_receipt: Boolean(row.auto_print_receipt),
     split_payment_enabled: Boolean(row.split_payment_enabled),
     transfer_payment_enabled: Boolean(row.transfer_payment_enabled),
+    session_duration_hours: sessionDurationHours,
+    remember_me_enabled: row.remember_me_enabled !== false,
     onboarding_dismissed: Boolean(row.onboarding_dismissed),
     updated_at: typeof row.updated_at === 'string' ? row.updated_at : undefined,
   };

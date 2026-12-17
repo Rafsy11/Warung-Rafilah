@@ -50,6 +50,7 @@ import type { ExpiringProductItem } from '@/components/pos/ExpiryAlertModal';
 import { jakartaDate } from '@/lib/date';
 
 const AdminWorkspace = dynamic(() => import('@/components/pos/AdminWorkspace'), { ssr: false });
+const WarehouseStockView = dynamic(() => import('@/components/pos/WarehouseStockView'), { ssr: false });
 const QrisPaymentModal = dynamic(() => import('@/components/pos/QrisPaymentModal'), { ssr: false });
 const CashSessionModal = dynamic(() => import('@/components/pos/CashSessionModal'), { ssr: false });
 const AIAssistant = dynamic(() => import('@/components/pos/AIAssistant'), { ssr: false });
@@ -108,6 +109,7 @@ export default function PosDashboard() {
   );
   const [adminInitialTab, setAdminInitialTab] = useState<'products' | 'settings'>('products');
   const [hasCatalogProducts, setHasCatalogProducts] = useState(true);
+  const [refreshingKasir, setRefreshingKasir] = useState(false);
   const [pendingPrintReceipt, setPendingPrintReceipt] = useState<{
     receipt: WarungReceiptData;
     kickDrawerOnSkip: boolean;
@@ -281,17 +283,21 @@ export default function PosDashboard() {
         if (data.full_name || data.username) {
           userNameRef.current = data.full_name || data.username;
         }
-        // Check active session
-        fetch('/api/cashier-sessions/active')
-          .then(res => res.json())
-          .then(sData => {
-            setActiveSession(sData.session);
-            setCheckingSession(false);
-            if (sData.session) {
-              fetchCashStatus();
-            }
-          })
-          .catch(() => setCheckingSession(false));
+        // Check active session (warehouse role never opens cash register sessions)
+        if (data.role !== 'warehouse') {
+          fetch('/api/cashier-sessions/active')
+            .then(res => res.json())
+            .then(sData => {
+              setActiveSession(sData.session);
+              setCheckingSession(false);
+              if (sData.session) {
+                fetchCashStatus();
+              }
+            })
+            .catch(() => setCheckingSession(false));
+        } else {
+          setCheckingSession(false);
+        }
 
         // Check if catalog has at least 1 product for Day-1 onboarding
         if (data.role === 'owner') {
@@ -513,17 +519,17 @@ export default function PosDashboard() {
   }, [heldCarts, cart, discount, userId, tenantId, outletId, showToast, applyCart]);
 
   const handleRestoreHeldCart = useCallback((heldId: string) => {
-    let workingList = heldCarts;
+    const { popped, remaining: withoutPopped } = popHeldCart(heldCarts, heldId);
+    if (!popped) return;
+    let nextHeldList = withoutPopped;
     if (cart.length > 0) {
-      const parked = holdCart(workingList, cart, discount, 'Keranjang sebelumnya');
+      const parked = holdCart(withoutPopped, cart, discount, 'Keranjang sebelumnya');
       if (parked.ok) {
-        workingList = parked.list;
+        nextHeldList = parked.list;
       }
     }
-    const { popped, remaining } = popHeldCart(workingList, heldId);
-    if (!popped) return;
-    setHeldCarts(remaining);
-    if (userId) saveHeldCarts(buildPosStorageKey('pos-held-carts', { tenantId, outletId, userId }), remaining);
+    setHeldCarts(nextHeldList);
+    if (userId) saveHeldCarts(buildPosStorageKey('pos-held-carts', { tenantId, outletId, userId }), nextHeldList);
     applyCart(popped.items);
     setDiscount(popped.discount);
     showToast(`Transaksi "${popped.label}" dipulihkan.`, 'success');
@@ -531,11 +537,60 @@ export default function PosDashboard() {
   }, [heldCarts, cart, discount, userId, tenantId, outletId, showToast, applyCart, syncCartStockFromCatalog]);
 
   const handleDeleteHeldCart = useCallback((heldId: string) => {
+    const removedEntry = heldCarts.find(h => h.id === heldId);
     const remaining = removeHeldCart(heldCarts, heldId);
     setHeldCarts(remaining);
-    if (userId) saveHeldCarts(buildPosStorageKey('pos-held-carts', { tenantId, outletId, userId }), remaining);
-    showToast('Antrean parkir dihapus.', 'info');
+    const storageKey = userId ? buildPosStorageKey('pos-held-carts', { tenantId, outletId, userId }) : '';
+    if (storageKey) saveHeldCarts(storageKey, remaining);
+    showToast(
+      removedEntry ? `Antrean "${removedEntry.label}" dihapus.` : 'Antrean parkir dihapus.',
+      'info',
+      removedEntry
+        ? {
+            durationMs: 5000,
+            action: {
+              label: 'Urungkan',
+              onClick: () => {
+                setHeldCarts(prev => {
+                  if (prev.some(item => item.id === removedEntry.id)) return prev;
+                  const restored = [removedEntry, ...prev].slice(0, 5);
+                  if (storageKey) saveHeldCarts(storageKey, restored);
+                  return restored;
+                });
+              },
+            },
+          }
+        : undefined
+    );
   }, [heldCarts, userId, tenantId, outletId, showToast]);
+
+  // ── Soft data refresh for Kasir header button (preserves active UI state) ───
+  const handleSoftRefreshKasir = useCallback(async () => {
+    if (refreshingKasir) return;
+    setRefreshingKasir(true);
+    try {
+      await Promise.all([
+        syncCartStockFromCatalog(true),
+        fetchActiveDiscounts(),
+        activeSession ? fetchCashStatus() : Promise.resolve(),
+      ]);
+      showToast('Data katalog, stok, dan diskon kasir diperbarui.', 'success');
+    } catch {
+      showToast('Gagal menyinkronkan data kasir. Periksa koneksi.', 'error');
+    } finally {
+      setRefreshingKasir(false);
+    }
+  }, [refreshingKasir, syncCartStockFromCatalog, fetchActiveDiscounts, activeSession, fetchCashStatus, showToast]);
+
+  // ── Scoped right-click decrement on QuickPick tiles (fine-pointer mouse) ───
+  const handleDecrementProductById = useCallback((productId: string) => {
+    const existing = cartRef.current.find(item => item.id === productId);
+    if (!existing) return;
+    const result = updateCartQuantity(cartRef.current, productId, existing.qty - 1);
+    if (result.status === 'removed' || result.status === 'updated') {
+      applyCart(result.cart);
+    }
+  }, [applyCart]);
 
   // ── Mode switch ──────────────────────────────────────────────────────────────
   const handleF1 = useCallback(() => { handleModeChange('warung'); }, [handleModeChange]);
@@ -1025,6 +1080,8 @@ export default function PosDashboard() {
       onToggleCalculator={() => setIsCalculatorOpen(prev => !prev)}
       onOpenShiftHistory={() => setIsShiftHistoryOpen(true)}
       onCancel={() => applyCart([])}
+      onRefreshData={mode === 'warung' ? () => void handleSoftRefreshKasir() : undefined}
+      refreshingData={refreshingKasir}
       outlets={outlets}
       activeOutletId={outletId}
       switchingOutlet={switchingOutlet}
@@ -1105,7 +1162,11 @@ export default function PosDashboard() {
         </ModalDialog>
 
         <div className="pos-workspace-split flex-1 flex flex-col md:flex-row gap-3.5 overflow-hidden relative min-w-0">
-          {mode === 'warung' ? (
+          {userRole === 'warehouse' || mode === 'warehouse' ? (
+            <WarehouseStockView
+              outletName={outlets.find(o => o.id === outletId)?.name || storeSettings.store_name}
+            />
+          ) : mode === 'warung' ? (
         <>
           <CartTable
             items={cart}
@@ -1114,6 +1175,7 @@ export default function PosDashboard() {
             onRestoreHeldCart={handleRestoreHeldCart}
             onDeleteHeldCart={handleDeleteHeldCart}
             onScan={handleScan}
+            onDecrementProduct={handleDecrementProductById}
             onAddCatalogItemWithQty={handleAddCatalogItemWithQty}
             onRemove={handleRemove}
             onBulkRemove={handleBulkRemove}
@@ -1242,14 +1304,22 @@ export default function PosDashboard() {
         />
       )}
 
-      {/* Session Opening Modal */}
-      {userRole && !checkingSession && !activeSession && (
+      {/* Session Opening Modal — strictly scoped to Kasir mode (never blocks Admin data viewing or Warehouse) */}
+      {mode === 'warung' &&
+        (userRole === 'owner' || userRole === 'cashier') &&
+        !checkingSession &&
+        !activeSession && (
         <CashSessionModal
           mode="open"
           onSuccess={(session) => {
             setActiveSession(session);
             fetchCashStatus();
           }}
+          onSwitchToAdmin={
+            userRole === 'owner'
+              ? () => handleModeChange('admin')
+              : undefined
+          }
         />
       )}
 

@@ -59,6 +59,9 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
   const announceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { refreshSettings } = useStoreSettings();
 
+  const rememberMeAllowed = initialBranding.remember_me_enabled !== false;
+  const configuredSessionHours = initialBranding.session_duration_hours ?? 24;
+
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
@@ -171,7 +174,7 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
           body: JSON.stringify({
             username: username.trim(),
             pin: password,
-            rememberMe,
+            rememberMe: rememberMeAllowed ? rememberMe : false,
           }),
         });
 
@@ -216,7 +219,7 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
         setLoading(false);
       }
     },
-    [username, password, rememberMe, loading, lockoutSeconds, router, triggerShake, refreshSettings]
+    [username, password, rememberMe, rememberMeAllowed, loading, lockoutSeconds, router, triggerShake, refreshSettings]
   );
 
   const lockoutProgressPct =
@@ -351,23 +354,29 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
                 )}
               </div>
 
-              {/* Remember 30 days + Forgot PIN Row */}
+              {/* Remember 30 days (when enabled by outlet policy) + Forgot PIN Row */}
               <div className="flex items-center justify-between gap-3 -my-1">
-                <label
-                  htmlFor="remember-me"
-                  className="inline-flex items-center gap-2.5 min-h-[44px] cursor-pointer select-none text-sm font-medium text-on-surface-variant hover:text-on-surface transition-colors"
-                >
-                  <input
-                    id="remember-me"
-                    name="rememberMe"
-                    type="checkbox"
-                    checked={rememberMe}
-                    onChange={e => setRememberMe(e.target.checked)}
-                    disabled={loading || lockoutSeconds > 0}
-                    className="login-checkbox"
-                  />
-                  <span>Ingat selama 30 hari</span>
-                </label>
+                {rememberMeAllowed ? (
+                  <label
+                    htmlFor="remember-me"
+                    className="inline-flex items-center gap-2.5 min-h-[44px] cursor-pointer select-none text-sm font-medium text-on-surface-variant hover:text-on-surface transition-colors"
+                  >
+                    <input
+                      id="remember-me"
+                      name="rememberMe"
+                      type="checkbox"
+                      checked={rememberMe}
+                      onChange={e => setRememberMe(e.target.checked)}
+                      disabled={loading || lockoutSeconds > 0}
+                      className="login-checkbox"
+                    />
+                    <span>Ingat selama 30 hari</span>
+                  </label>
+                ) : (
+                  <span className="text-xs text-on-surface-variant min-h-[44px] inline-flex items-center">
+                    Durasi sesi aktif: {configuredSessionHours} jam
+                  </span>
+                )}
 
                 <button
                   id="btn-login-help"

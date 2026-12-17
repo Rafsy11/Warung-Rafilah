@@ -1,5 +1,5 @@
 import { beginTransaction, tenantQuery } from '@/lib/transaction';
-import { productFields, logStockChange } from '@/lib/product-write';
+import { productFields, logStockChange, validateConsignmentPricing } from '@/lib/product-write';
 import { NextResponse } from 'next/server';
 import { db as pool } from '@/lib/db';
 import { requireRole, resolveTenantContext } from '@/lib/rbac';
@@ -84,11 +84,38 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     try {
       await beginTransaction(client, tenantCtx);
       inTx = true;
-      const before = await client.query('SELECT stock_qty FROM warung.products WHERE id=$1 FOR UPDATE', [id]);
+      const before = await client.query(
+        'SELECT stock_qty, sell_price, is_consignment, consignment_cost_share FROM warung.products WHERE id=$1 FOR UPDATE',
+        [id]
+      );
       if (before.rows.length === 0) {
         await client.query('ROLLBACK');
         inTx = false;
         return apiError('not_found', 'Produk tidak ditemukan.', 404);
+      }
+
+      const effectiveConsignment =
+        validated.data.is_consignment !== undefined
+          ? Boolean(validated.data.is_consignment)
+          : Boolean(before.rows[0].is_consignment);
+      const effectiveSellPrice =
+        validated.data.sell_price !== undefined
+          ? Number(validated.data.sell_price)
+          : Number(before.rows[0].sell_price);
+      const effectiveCostShare =
+        validated.data.consignment_cost_share !== undefined
+          ? Number(validated.data.consignment_cost_share ?? 0)
+          : Number(before.rows[0].consignment_cost_share ?? 0);
+
+      const consignmentError = validateConsignmentPricing({
+        is_consignment: effectiveConsignment,
+        consignment_cost_share: effectiveCostShare,
+        sell_price: effectiveSellPrice,
+      });
+      if (consignmentError) {
+        await client.query('ROLLBACK');
+        inTx = false;
+        return apiError('validation_error', consignmentError, 400);
       }
 
       if (validated.data.barcode) {

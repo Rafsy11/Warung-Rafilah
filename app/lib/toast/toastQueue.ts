@@ -1,11 +1,17 @@
 export type ToastType = 'success' | 'error' | 'info' | 'warning';
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 export interface ToastItem {
   id: string;
   msg: string;
   type: ToastType;
   createdAt: number;
   durationMs: number | null;
+  action?: ToastAction;
 }
 
 export interface ToastQueueState {
@@ -18,6 +24,7 @@ export interface EnqueueToastInput {
   msg: string;
   type?: ToastType;
   durationMs?: number | null;
+  action?: ToastAction;
   now?: number;
 }
 
@@ -84,7 +91,14 @@ function normalizeToastItem(input: EnqueueToastInput): ToastItem | null {
     input.durationMs !== undefined ? input.durationMs : getDefaultToastDuration(type);
   const id = input.id ?? `toast-${createdAt}-${++fallbackToastCounter}`;
 
-  return { id, msg, type, createdAt, durationMs };
+  return {
+    id,
+    msg,
+    type,
+    createdAt,
+    durationMs,
+    ...(input.action ? { action: input.action } : {}),
+  };
 }
 
 function appendWithDedupeAndCap(
@@ -103,6 +117,7 @@ function appendWithDedupeAndCap(
       ...last,
       createdAt: item.createdAt,
       durationMs: item.durationMs,
+      ...(item.action ? { action: item.action } : {}),
     };
     return {
       nextList: [...list.slice(0, -1), updatedLast],

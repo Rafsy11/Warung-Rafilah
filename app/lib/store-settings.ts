@@ -27,6 +27,8 @@ const SELECT_OUTLET_SETTINGS_SQL = `
     auto_print_receipt,
     split_payment_enabled,
     transfer_payment_enabled,
+    session_duration_hours,
+    remember_me_enabled,
     onboarding_dismissed,
     updated_at::text AS updated_at
   FROM core.outlets
@@ -48,6 +50,8 @@ const SELECT_DEFAULT_OUTLET_SQL = `
     auto_print_receipt,
     split_payment_enabled,
     transfer_payment_enabled,
+    session_duration_hours,
+    remember_me_enabled,
     onboarding_dismissed,
     updated_at::text AS updated_at
   FROM core.outlets
@@ -70,6 +74,8 @@ const SELECT_LEGACY_STORE_SETTINGS_SQL = `
     auto_print_receipt,
     split_payment_enabled,
     transfer_payment_enabled,
+    session_duration_hours,
+    remember_me_enabled,
     onboarding_dismissed,
     updated_at::text AS updated_at
   FROM core.store_settings
@@ -90,6 +96,8 @@ const OUTLET_COLUMN_MAP: Record<keyof StoreSettingsPatch, string> = {
   auto_print_receipt: 'auto_print_receipt',
   split_payment_enabled: 'split_payment_enabled',
   transfer_payment_enabled: 'transfer_payment_enabled',
+  session_duration_hours: 'session_duration_hours',
+  remember_me_enabled: 'remember_me_enabled',
   onboarding_dismissed: 'onboarding_dismissed',
 };
 
@@ -147,7 +155,7 @@ export async function getPublicStoreBranding(tenantSlug?: string | null): Promis
     const cleanSlug = tenantSlug?.trim().toLowerCase();
     if (cleanSlug) {
       const res = await db.query(
-        `SELECT o.name AS store_name, o.subtitle AS store_subtitle
+        `SELECT o.name AS store_name, o.subtitle AS store_subtitle, o.session_duration_hours, o.remember_me_enabled
          FROM core.outlets o
          JOIN core.tenants t ON t.id = o.tenant_id
          WHERE t.slug = $1 AND t.status IN ('active', 'trial') AND o.is_default = true
@@ -159,6 +167,8 @@ export async function getPublicStoreBranding(tenantSlug?: string | null): Promis
         return {
           store_name: normalized.store_name,
           store_subtitle: normalized.store_subtitle,
+          session_duration_hours: normalized.session_duration_hours,
+          remember_me_enabled: normalized.remember_me_enabled,
         };
       }
     }
@@ -169,6 +179,8 @@ export async function getPublicStoreBranding(tenantSlug?: string | null): Promis
       return {
         store_name: normalized.store_name,
         store_subtitle: normalized.store_subtitle,
+        session_duration_hours: normalized.session_duration_hours,
+        remember_me_enabled: normalized.remember_me_enabled,
       };
     }
   } catch {
@@ -178,6 +190,8 @@ export async function getPublicStoreBranding(tenantSlug?: string | null): Promis
   return {
     store_name: DEFAULT_STORE_SETTINGS.store_name,
     store_subtitle: DEFAULT_STORE_SETTINGS.store_subtitle,
+    session_duration_hours: DEFAULT_STORE_SETTINGS.session_duration_hours,
+    remember_me_enabled: DEFAULT_STORE_SETTINGS.remember_me_enabled,
   };
 }
 
@@ -227,6 +241,8 @@ export async function updateStoreSettings(
          auto_print_receipt,
          split_payment_enabled,
          transfer_payment_enabled,
+         session_duration_hours,
+         remember_me_enabled,
          onboarding_dismissed,
          updated_at::text AS updated_at`,
       outletValues

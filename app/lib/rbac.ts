@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { resolveTenantContext, type TenantContext } from '@/lib/tenant';
 
-export type UserRole = 'owner' | 'cashier';
+export type UserRole = 'owner' | 'cashier' | 'warehouse';
 
 export function requireRole(req: Request, allowedRoles: readonly UserRole[]) {
   const userRole = req.headers.get('x-user-role');

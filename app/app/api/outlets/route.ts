@@ -17,6 +17,8 @@ const OUTLET_SELECT_FIELDS = `
   auto_print_receipt,
   split_payment_enabled,
   transfer_payment_enabled,
+  session_duration_hours,
+  remember_me_enabled,
   is_default,
   is_active,
   created_at,

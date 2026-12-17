@@ -114,9 +114,9 @@ export function buildPrintableReceiptHtml(
 
     bodyRows = `
       <div class="meta">
-        <div class="row"><span>Tgl</span><span>${escapeHtml(dateStr)} ${escapeHtml(timeStr)}</span></div>
-        <div class="row"><span>Kasir</span><span>${escapeHtml(data.cashier)}</span></div>
-        <div class="row"><span>Struk</span><span>${escapeHtml(data.transaction_code)}</span></div>
+        <div class="row"><span>Tgl</span><span class="nowrap">${escapeHtml(dateStr)} ${escapeHtml(timeStr)}</span></div>
+        <div class="row"><span>Kasir</span><span class="meta-val">${escapeHtml(data.cashier)}</span></div>
+        <div class="row"><span>No</span><span class="meta-code">${escapeHtml(data.transaction_code)}</span></div>
       </div>
       <hr />
       <div class="items">${itemsHtml}</div>
@@ -151,7 +151,10 @@ export function buildPrintableReceiptHtml(
     .store-name { font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.02em; }
     .sub { font-size: 10px; }
     hr { border: 0; border-top: 1px dashed #000; margin: 6px 0; }
-    .row { display: flex; justify-content: space-between; gap: 6px; }
+    .row { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+    .nowrap { white-space: nowrap; }
+    .meta-val { text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .meta-code { white-space: nowrap; font-size: ${data.transaction_code.length > 20 ? 9 : baseFontSizePx}px; letter-spacing: -0.02em; }
     .item { margin-bottom: 4px; }
     .item-name { font-weight: 600; word-break: break-word; }
     .total { font-size: 12px; font-weight: 800; margin: 2px 0; }

@@ -209,6 +209,14 @@ export default function ProductManagementTab({
   // Expiry date state
   const [nearestExpiryDate, setNearestExpiryDate] = useState('');
 
+  // Quick Restock modal state (explicit +Stok flow with preview, description & Enter confirmation)
+  const [restockTarget, setRestockTarget] = useState<Product | null>(null);
+  const [restockQtyStr, setRestockQtyStr] = useState('');
+  const [restockQtyWarning, setRestockQtyWarning] = useState<string | null>(null);
+  const [restockNote, setRestockNote] = useState('');
+  const [restockError, setRestockError] = useState('');
+  const [restockSubmitting, setRestockSubmitting] = useState(false);
+
   const categoryOptions = useMemo(
     () => mergeCategoryOptions(catalogPool, [category]),
     [catalogPool, category]
@@ -229,6 +237,21 @@ export default function ProductManagementTab({
     const sellNum = sellPrice ? Number(sellPrice) : 0;
     return costNum > 0 && sellNum > 0 && sellNum < costNum;
   }, [costPrice, sellPrice]);
+
+  const consignmentPricingCheck = useMemo(() => {
+    if (!isConsignment) {
+      return { exceedsSell: false, storeMargin: null as number | null };
+    }
+    const sellNum = sellPrice ? Number(sellPrice) : 0;
+    const shareNum = consignmentCostShare ? Number(consignmentCostShare) : 0;
+    if (sellNum <= 0 || !consignmentCostShare) {
+      return { exceedsSell: false, storeMargin: null as number | null };
+    }
+    return {
+      exceedsSell: shareNum > sellNum,
+      storeMargin: sellNum - shareNum,
+    };
+  }, [isConsignment, sellPrice, consignmentCostShare]);
 
   const handleNumericFieldChange = (
     field: 'cost' | 'sell' | 'stock' | 'reorder' | 'consignmentCost',
@@ -537,31 +560,52 @@ export default function ProductManagementTab({
     });
   };
 
-  const handleInlineRestock = async (prod: Product, qty: number) => {
-    setSaving(true);
+  const handleOpenQuickRestock = (prod: Product) => {
+    setRestockTarget(prod);
+    setRestockQtyStr('');
+    setRestockQtyWarning(null);
+    setRestockNote('');
+    setRestockError('');
+  };
+
+  const handleConfirmQuickRestock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!restockTarget || restockSubmitting) return;
+    const qtyNum = Number(restockQtyStr);
+    if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
+      setRestockError('Masukkan jumlah tambahan stok lebih dari 0.');
+      return;
+    }
+
+    setRestockSubmitting(true);
+    setRestockError('');
     try {
+      const noteValue = restockNote.trim() || 'Restok cepat dari Produk & Stok';
       const res = await fetch('/api/products/adjust-stock', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          productId: prod.id,
-          qtyChange: qty,
+          productId: restockTarget.id,
+          qtyChange: qtyNum,
           movementType: 'restock',
-          note: 'Restock cepat dari tabel Produk',
+          note: noteValue,
         }),
       });
 
       if (res.ok) {
-        onToast(`Berhasil menambahkan +${qty} stok untuk ${prod.name}.`, 'success');
+        onToast(`Berhasil menambahkan +${qtyNum} ${restockTarget.unit} untuk ${restockTarget.name}.`, 'success');
+        setRestockTarget(null);
+        setRestockQtyStr('');
+        setRestockNote('');
         fetchProducts(searchQuery);
       } else {
-        const err = await res.json();
-        onToast(err.error?.message || 'Gagal menambahkan stok.', 'error');
+        const err = await res.json().catch(() => ({}));
+        setRestockError(err.error?.message || 'Gagal menambahkan stok.');
       }
     } catch {
-      onToast('Koneksi database bermasalah.', 'error');
+      setRestockError('Koneksi database bermasalah. Coba lagi.');
     } finally {
-      setSaving(false);
+      setRestockSubmitting(false);
     }
   };
 
@@ -610,6 +654,11 @@ export default function ProductManagementTab({
     }
 
     const supplierCostShareNum = consignmentCostShare ? Number(consignmentCostShare) : null;
+
+    if (isConsignment && supplierCostShareNum !== null && supplierCostShareNum > sellPriceNum) {
+      setFormError('Setoran ke supplier tidak boleh melebihi harga jual produk.');
+      return;
+    }
 
     setSaving(true);
     setFormError('');
@@ -940,6 +989,15 @@ export default function ProductManagementTab({
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
+                          onClick={() => handleOpenQuickRestock(prod)}
+                          aria-label={`Tambah stok cepat ${prod.name}`}
+                          className="min-h-[var(--target-size)] inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-primary-container/70 text-on-primary-container border border-signal-teal/30 hover:bg-primary hover:text-on-primary text-xs font-semibold transition-colors cursor-pointer"
+                        >
+                          <Plus size={13} aria-hidden="true" />
+                          <span>Stok</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => handleOpenEditForm(prod)}
                           aria-label={`Edit ${prod.name}`}
                           className="min-w-[var(--target-size)] min-h-[var(--target-size)] inline-flex items-center justify-center p-2 rounded-lg bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer"
@@ -1101,26 +1159,16 @@ export default function ProductManagementTab({
                           )}
                           {Number(prod.stock_qty)} {prod.unit}
                         </span>
-                        <input
-                          type="number"
-                          min="1"
-                          placeholder="+Qty"
-                          aria-label={`Restok cepat ${prod.name}`}
-                          onKeyDown={async (e) => {
-                            if (e.key === 'Enter') {
-                              if (e.nativeEvent.isComposing) return;
-                              e.preventDefault();
-                              const inputVal = (e.target as HTMLInputElement).value;
-                              const qtyNum = Number(inputVal);
-                              if (qtyNum > 0) {
-                                await handleInlineRestock(prod, qtyNum);
-                                (e.target as HTMLInputElement).value = '';
-                              }
-                            }
-                          }}
-                          className="w-16 bg-surface-container-low border border-outline-variant rounded-md px-1.5 py-1 text-center font-medium font-mono text-xs text-on-surface focus:border-primary outline-none"
-                          title="Masukkan jumlah & tekan Enter untuk restok cepat"
-                        />
+                        <button
+                          type="button"
+                          onClick={() => handleOpenQuickRestock(prod)}
+                          aria-label={`Tambah stok cepat ${prod.name}`}
+                          className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md bg-surface-container-low hover:bg-primary-container/70 hover:text-on-primary-container border border-outline-variant hover:border-signal-teal/35 text-xs font-semibold text-on-surface transition-colors cursor-pointer"
+                          title="Tambah stok masuk cepat dengan keterangan & konfirmasi"
+                        >
+                          <Plus size={12} aria-hidden="true" />
+                          <span>Stok</span>
+                        </button>
                       </div>
                     </td>
                     <td className="p-3 text-center">
@@ -1504,11 +1552,27 @@ export default function ProductManagementTab({
                     onChange={e => handleNumericFieldChange('consignmentCost', e.target.value, setConsignmentCostShare, 'currency')}
                     placeholder="0"
                     required={isConsignment}
+                    aria-invalid={consignmentPricingCheck.exceedsSell ? 'true' : 'false'}
                     className={`w-full bg-surface-dim border rounded-lg px-3 py-2.5 text-on-surface text-sm font-mono focus:border-signal-teal outline-none transition-colors ${
-                      fieldWarnings.consignmentCost ? 'border-warning' : 'border-outline-variant'
+                      consignmentPricingCheck.exceedsSell
+                        ? 'border-error'
+                        : fieldWarnings.consignmentCost
+                        ? 'border-warning'
+                        : 'border-outline-variant'
                     }`}
                     disabled={saving}
                   />
+                  {consignmentPricingCheck.exceedsSell && (
+                    <p role="alert" className="text-[11px] text-error font-medium flex items-start gap-1 leading-snug">
+                      <AlertCircle size={12} className="shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>Setoran ke supplier melebihi harga jual (rugi Rp {Math.abs(consignmentPricingCheck.storeMargin ?? 0).toLocaleString('id-ID')}/unit).</span>
+                    </p>
+                  )}
+                  {!consignmentPricingCheck.exceedsSell && consignmentPricingCheck.storeMargin !== null && (
+                    <p className="text-[11px] text-success font-medium leading-snug">
+                      Komisi toko: Rp {consignmentPricingCheck.storeMargin.toLocaleString('id-ID')} / {unit || 'pcs'}
+                    </p>
+                  )}
                   {fieldWarnings.consignmentCost && (
                     <p role="status" className="text-[11px] text-warning flex items-start gap-1 leading-snug">
                       <AlertTriangle size={12} className="shrink-0 mt-0.5" aria-hidden="true" />
@@ -1664,6 +1728,114 @@ export default function ProductManagementTab({
             </div>
           )}
         </div>
+      </ModalDialog>
+
+      {/* Quick Restock Confirmation Modal */}
+      <ModalDialog
+        id="product-quick-restock-dialog"
+        open={Boolean(restockTarget)}
+        onClose={() => {
+          if (!restockSubmitting) setRestockTarget(null);
+        }}
+        dismissible={!restockSubmitting}
+        title={restockTarget ? `Tambah Stok: ${restockTarget.name}` : 'Tambah Stok Cepat'}
+        subtitle={
+          restockTarget
+            ? `Barcode ${restockTarget.barcode} · Stok saat ini: ${Number(restockTarget.stock_qty)} ${restockTarget.unit}`
+            : undefined
+        }
+        icon={<Plus size={18} aria-hidden="true" />}
+        maxWidth="26rem"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={restockSubmitting}
+              onClick={() => setRestockTarget(null)}
+              className="px-4 py-2 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface text-xs font-semibold cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              id="btn-confirm-quick-restock"
+              type="submit"
+              form="quick-restock-form"
+              disabled={restockSubmitting || !restockQtyStr || Number(restockQtyStr) <= 0}
+              className="px-5 py-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              {restockSubmitting ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+              <span>Konfirmasi Tambah Stok</span>
+            </button>
+          </>
+        }
+      >
+        {restockTarget && (
+          <form id="quick-restock-form" onSubmit={handleConfirmQuickRestock} className="flex flex-col gap-3.5">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="quick-restock-qty" className="text-xs font-semibold text-on-surface">
+                Jumlah Tambahan ({restockTarget.unit}) <span className="text-error">*</span>
+              </label>
+              <input
+                id="quick-restock-qty"
+                type="text"
+                inputMode="numeric"
+                autoFocus
+                required
+                value={restockQtyStr}
+                onChange={e => {
+                  const res = sanitizeNumericFieldInput(e.target.value, { kind: 'quantity' });
+                  setRestockQtyStr(res.digits);
+                  setRestockQtyWarning(res.warning);
+                  setRestockError('');
+                }}
+                placeholder="Contoh: 12"
+                className={`w-full min-h-[44px] bg-surface-dim border rounded-lg px-3 py-2 text-sm font-mono font-bold text-on-surface focus:border-primary outline-none ${
+                  restockQtyWarning ? 'border-warning' : 'border-outline-variant'
+                }`}
+                disabled={restockSubmitting}
+              />
+              {restockQtyWarning && (
+                <p role="status" className="text-[11px] text-warning flex items-start gap-1 leading-snug">
+                  <AlertTriangle size={12} className="shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{restockQtyWarning}</span>
+                </p>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="quick-restock-note" className="text-xs font-semibold text-on-surface">
+                Keterangan / Deskripsi Stok Masuk
+              </label>
+              <input
+                id="quick-restock-note"
+                type="text"
+                maxLength={140}
+                value={restockNote}
+                onChange={e => setRestockNote(e.target.value)}
+                placeholder="Contoh: Belanja agen pasar / Kiriman supplier pagi"
+                className="w-full min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm text-on-surface focus:border-primary outline-none placeholder:text-on-surface-variant/70"
+                disabled={restockSubmitting}
+              />
+            </div>
+
+            <div className="rounded-xl bg-surface-container-low border border-outline-variant px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+              <span className="text-on-surface-variant font-medium">Perkiraan stok baru:</span>
+              <span className="font-mono font-bold text-on-surface tabular-nums">
+                {Number(restockTarget.stock_qty)} + {Number(restockQtyStr) || 0} ={' '}
+                <span className="text-success">
+                  {Number(restockTarget.stock_qty) + (Number(restockQtyStr) || 0)} {restockTarget.unit}
+                </span>
+              </span>
+            </div>
+
+            {restockError && (
+              <div role="alert" className="flex items-center gap-2 bg-error-container text-on-error-container border border-error/25 rounded-lg p-2.5 text-xs">
+                <AlertCircle size={14} className="shrink-0" aria-hidden="true" />
+                <span>{restockError}</span>
+              </div>
+            )}
+          </form>
+        )}
       </ModalDialog>
 
       {/* Confirmation Dialog for Product Archiving */}

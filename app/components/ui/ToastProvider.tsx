@@ -18,15 +18,17 @@ import {
   deferOrEnqueueToast,
   dismissToast as reduceDismissToast,
   flushDeferredToasts,
+  type ToastAction,
   type ToastItem,
   type ToastQueueState,
   type ToastType,
 } from '@/lib/toast/toastQueue';
 
-export type { ToastType };
+export type { ToastAction, ToastType };
 
 export interface ShowToastOptions {
   durationMs?: number | null;
+  action?: ToastAction;
 }
 
 export interface ToastContextValue {
@@ -118,9 +120,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     queueRef.current = queueState;
   }, [queueState]);
 
-  const announce = useCallback((msg: string, type: ToastType) => {
+  const announce = useCallback((msg: string, type: ToastType, hasAction = false) => {
     if (typeof document === 'undefined') return;
-    const text = buildAriaAnnouncement(msg);
+    const text = buildAriaAnnouncement(msg, hasAction);
     if (!text) return;
 
     const doc = document as AriaNotifyDocument;
@@ -308,7 +310,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         queueRef.current = nextState;
         setQueueState(nextState);
         for (const item of flushed) {
-          announce(item.msg, item.type);
+          announce(item.msg, item.type, Boolean(item.action));
         }
       }
     };
@@ -337,6 +339,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         msg,
         type,
         durationMs: options?.durationMs,
+        action: options?.action,
         now,
       };
 
@@ -347,7 +350,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       });
 
       if (!modalOpen && msg.trim()) {
-        announce(msg, type);
+        announce(msg, type, Boolean(options?.action));
       }
     },
     [announce]
@@ -458,6 +461,19 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               <ToastIcon type={toast.type} />
             </span>
             <p className="toast-message">{toast.msg}</p>
+            {toast.action && (
+              <button
+                type="button"
+                onClick={() => {
+                  const fn = toast.action?.onClick;
+                  handleDismiss(toast.id);
+                  fn?.();
+                }}
+                className="px-2.5 py-1 rounded-md bg-surface-container-highest hover:bg-primary hover:text-on-primary text-on-surface border border-outline-variant text-xs font-semibold shrink-0 transition-colors cursor-pointer"
+              >
+                {toast.action.label}
+              </button>
+            )}
             <button
               ref={(node) => {
                 if (node) {

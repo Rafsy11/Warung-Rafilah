@@ -1,5 +1,5 @@
 import { beginTransaction, withTenantRead } from '@/lib/transaction';
-import { logStockChange, productFields } from '@/lib/product-write';
+import { logStockChange, productFields, validateConsignmentPricing } from '@/lib/product-write';
 import { NextResponse } from 'next/server';
 import { db as pool } from '@/lib/db';
 import { requireRole, resolveTenantContext } from '@/lib/rbac';
@@ -12,7 +12,7 @@ const DEFAULT_PRODUCTS_LIMIT = 500;
 const DEFAULT_REORDER_THRESHOLD = 5;
 
 export async function GET(req: Request) {
-  const forbidden = requireRole(req, ['owner', 'cashier']);
+  const forbidden = requireRole(req, ['owner', 'cashier', 'warehouse']);
   if (forbidden) return forbidden;
 
   const tenantRes = resolveTenantContext(req);
@@ -158,6 +158,15 @@ export async function POST(req: Request) {
       consignment_cost_share,
       nearest_expiry_date,
     } = parsed.data;
+
+    const consignmentError = validateConsignmentPricing({
+      is_consignment,
+      consignment_cost_share,
+      sell_price,
+    });
+    if (consignmentError) {
+      return apiError('validation_error', consignmentError, 400);
+    }
 
     const normalizedCategory = category?.trim() || 'Umum';
     const normalizedUnit = unit?.trim() || 'pcs';

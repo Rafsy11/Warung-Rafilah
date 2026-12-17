@@ -22,6 +22,10 @@ def get_settings(client: FahinexClient) -> dict[str, Any]:
     return client.get("/api/store-settings")
 
 
+MIN_SESSION_HOURS = 1
+MAX_SESSION_HOURS = 72
+
+
 def update_settings(
     client: FahinexClient,
     patch: dict[str, Any],
@@ -29,6 +33,12 @@ def update_settings(
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Update store profile settings via PATCH /api/store-settings (owner-only)."""
+    if "session_duration_hours" in patch:
+        hours = patch["session_duration_hours"]
+        if not isinstance(hours, int) or isinstance(hours, bool) or hours < MIN_SESSION_HOURS or hours > MAX_SESSION_HOURS:
+            raise ValueError(
+                f"session_duration_hours harus bilangan bulat antara {MIN_SESSION_HOURS} hingga {MAX_SESSION_HOURS} jam."
+            )
     if dry_run:
         return {"dry_run": True, "method": "PATCH", "path": "/api/store-settings", "payload": patch}
     data = client.patch("/api/store-settings", json_body=patch)

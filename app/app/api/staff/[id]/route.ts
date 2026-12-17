@@ -54,13 +54,10 @@ export async function PATCH(
   }
 
   try {
-    const shouldRevokeSessions =
-      patch.pin !== undefined || patch.role !== undefined || patch.is_active === false;
-
-    const updatedStaff = await withTenantTransaction(tenantContext, async client => {
+    const txResult = await withTenantTransaction(tenantContext, async client => {
       // Strictly verify the target staff member belongs to this tenant (RLS + explicit join)
       const existing = await client.query(
-        `SELECT u.id, u.username, m.role, m.is_active
+        `SELECT u.id, u.username, m.role, m.is_active, m.outlet_id
          FROM core.tenant_memberships m
          JOIN core.users u ON u.id = m.user_id
          WHERE m.tenant_id = $1 AND m.user_id = $2
@@ -68,8 +65,51 @@ export async function PATCH(
         [tenantContext.tenantId, id]
       );
       if (existing.rows.length === 0) {
-        return null;
+        return { kind: 'not_found' as const };
       }
+
+      const currentRow = existing.rows[0] as {
+        id: string;
+        username: string;
+        role: string;
+        is_active: boolean;
+        outlet_id: string | null;
+      };
+      const effectiveRole = patch.role ?? currentRow.role;
+      const effectiveOutletId =
+        patch.outlet_id !== undefined ? patch.outlet_id : currentRow.outlet_id;
+
+      if (effectiveRole !== 'owner' && !effectiveOutletId) {
+        return {
+          kind: 'validation_error' as const,
+          error: 'Kasir dan Staf Gudang wajib ditempatkan pada cabang tertentu.',
+        };
+      }
+
+      if (patch.outlet_id !== undefined && patch.outlet_id !== null) {
+        const outletCheck = await client.query(
+          `SELECT id
+           FROM core.outlets
+           WHERE id = $1 AND tenant_id = $2 AND is_active = true
+           LIMIT 1`,
+          [patch.outlet_id, tenantContext.tenantId]
+        );
+        if (outletCheck.rows.length === 0) {
+          return {
+            kind: 'validation_error' as const,
+            error: 'Cabang yang dipilih tidak ditemukan atau tidak aktif.',
+          };
+        }
+      }
+
+      const outletChanged =
+        patch.outlet_id !== undefined && patch.outlet_id !== currentRow.outlet_id;
+      const roleChanged = patch.role !== undefined && patch.role !== currentRow.role;
+      const shouldRevokeSessions =
+        patch.pin !== undefined ||
+        roleChanged ||
+        outletChanged ||
+        patch.is_active === false;
 
       const userSetClauses: string[] = [];
       const userValues: unknown[] = [];
@@ -91,17 +131,14 @@ export async function PATCH(
         userSetClauses.push(`pin_hash = crypt($${userValues.length}, gen_salt('bf', 10))`);
       }
 
-      let updatedUserRow = existing.rows[0];
       if (userSetClauses.length > 0) {
         userValues.push(id);
-        const { rows } = await client.query(
+        await client.query(
           `UPDATE core.users
            SET ${userSetClauses.join(', ')}, updated_at = NOW()
-           WHERE id = $${userValues.length}
-           RETURNING id, username, full_name, role, is_active, created_at, updated_at`,
+           WHERE id = $${userValues.length}`,
           userValues
         );
-        updatedUserRow = rows[0];
       }
 
       const membershipSetClauses: string[] = [];
@@ -114,6 +151,10 @@ export async function PATCH(
         membershipValues.push(patch.is_active);
         membershipSetClauses.push(`is_active = $${membershipValues.length}`);
       }
+      if (patch.outlet_id !== undefined) {
+        membershipValues.push(patch.outlet_id);
+        membershipSetClauses.push(`outlet_id = $${membershipValues.length}`);
+      }
       if (membershipSetClauses.length > 0) {
         membershipValues.push(tenantContext.tenantId, id);
         await client.query(
@@ -124,18 +165,49 @@ export async function PATCH(
         );
       }
 
-      if (shouldRevokeSessions) {
+      if (shouldRevokeSessions && id !== userId) {
+        await client.query(
+          'DELETE FROM core.sessions WHERE user_id = $1 AND tenant_id = $2',
+          [id, tenantContext.tenantId]
+        );
+      } else if (patch.pin !== undefined && id === userId) {
         await client.query(
           'DELETE FROM core.sessions WHERE user_id = $1 AND tenant_id = $2',
           [id, tenantContext.tenantId]
         );
       }
 
-      return updatedUserRow;
+      const hydrated = await client.query(
+        `SELECT
+           u.id,
+           u.username,
+           u.full_name,
+           m.role,
+           (u.is_active AND m.is_active) AS is_active,
+           m.outlet_id,
+           o.name AS outlet_name,
+           u.created_at,
+           u.updated_at
+         FROM core.tenant_memberships m
+         JOIN core.users u ON u.id = m.user_id
+         LEFT JOIN core.outlets o ON o.id = m.outlet_id AND o.tenant_id = m.tenant_id
+         WHERE m.tenant_id = $1 AND m.user_id = $2
+         LIMIT 1`,
+        [tenantContext.tenantId, id]
+      );
+
+      return {
+        kind: 'ok' as const,
+        staff: hydrated.rows[0],
+        sessionsRevoked: shouldRevokeSessions && (id !== userId || patch.pin !== undefined),
+      };
     });
 
-    if (!updatedStaff) {
+    if (txResult.kind === 'not_found') {
       return NextResponse.json({ error: 'Akun karyawan tidak ditemukan.' }, { status: 404 });
+    }
+    if (txResult.kind === 'validation_error') {
+      return NextResponse.json({ error: txResult.error }, { status: 400 });
     }
 
     await logAudit({
@@ -148,12 +220,12 @@ export async function PATCH(
       user_agent: getUserAgent(req),
       metadata: {
         updated_fields: Object.keys(patch).map(k => (k === 'pin' ? 'pin_reset' : k)),
-        sessions_revoked: shouldRevokeSessions,
+        sessions_revoked: txResult.sessionsRevoked,
       },
       status: 'success',
     });
 
-    return NextResponse.json({ staff: updatedStaff });
+    return NextResponse.json({ staff: txResult.staff });
   } catch (err) {
     console.error('staff PATCH error:', err);
     return NextResponse.json({ error: 'Gagal memperbarui akun karyawan.' }, { status: 500 });

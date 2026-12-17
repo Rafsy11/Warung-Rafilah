@@ -5,8 +5,7 @@ import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
 import { validateRequest, loginSchema } from '@/lib/validation';
 import { DEFAULT_OUTLET_ID, DEFAULT_TENANT_ID } from '@/lib/tenant';
 import {
-  SESSION_DURATION_DEFAULT_SEC,
-  SESSION_DURATION_REMEMBER_SEC,
+  resolveLoginSessionDurationSec,
   scrubIdentifierForLog,
   setSessionCookie,
   signSessionJwt,
@@ -36,9 +35,6 @@ export async function POST(req: Request) {
 
     const { username, pin, rememberMe } = validation.data;
     const normalizedUsername = username.trim().toLowerCase();
-    const sessionDurationSec = rememberMe
-      ? SESSION_DURATION_REMEMBER_SEC
-      : SESSION_DURATION_DEFAULT_SEC;
 
     // 1. Client/IP rate limit (15 attempts per 5 mins) without collapsing LAN terminals into ip:unknown
     const actorBucket = ip !== 'unknown' ? `ip:${ip}` : getRateLimitActor(req);
@@ -134,15 +130,17 @@ export async function POST(req: Request) {
 
     const user = rows[0];
 
-    // Resolve active tenant & outlet membership for the authenticated user
+    // Resolve active tenant, outlet membership, and outlet session policy in a single query
     const membershipRes = await pool.query(
       `SELECT
          m.tenant_id,
-         COALESCE(m.outlet_id, o.id) AS outlet_id,
+         COALESCE(mo.id, o.id) AS outlet_id,
          m.role AS membership_role,
          t.name AS tenant_name,
          t.slug AS tenant_slug,
-         COALESCE(mo.name, o.name) AS outlet_name
+         COALESCE(mo.name, o.name) AS outlet_name,
+         COALESCE(mo.session_duration_hours, o.session_duration_hours, 24) AS session_duration_hours,
+         COALESCE(mo.remember_me_enabled, o.remember_me_enabled, true) AS remember_me_enabled
        FROM core.tenant_memberships m
        JOIN core.tenants t ON t.id = m.tenant_id
        LEFT JOIN core.outlets mo ON mo.id = m.outlet_id AND mo.tenant_id = m.tenant_id AND mo.is_active = true
@@ -165,7 +163,12 @@ export async function POST(req: Request) {
         [user.id]
       );
       if (anyMembership.rows.length === 0) {
-        const defaultRole = user.role === 'owner' ? 'owner' : 'cashier';
+        const defaultRole =
+          user.role === 'owner'
+            ? 'owner'
+            : user.role === 'warehouse'
+            ? 'warehouse'
+            : 'cashier';
         await pool.query(
           `INSERT INTO core.tenant_memberships (tenant_id, user_id, outlet_id, role, is_active)
            VALUES ($1, $2, $3, $4, true)
@@ -179,7 +182,9 @@ export async function POST(req: Request) {
              m.role AS membership_role,
              t.name AS tenant_name,
              t.slug AS tenant_slug,
-             o.name AS outlet_name
+             o.name AS outlet_name,
+             COALESCE(o.session_duration_hours, 24) AS session_duration_hours,
+             COALESCE(o.remember_me_enabled, true) AS remember_me_enabled
            FROM core.tenant_memberships m
            JOIN core.tenants t ON t.id = m.tenant_id
            JOIN core.outlets o ON o.id = COALESCE(m.outlet_id, $2) AND o.tenant_id = m.tenant_id
@@ -210,6 +215,11 @@ export async function POST(req: Request) {
     const effectiveRole = String(membership.membership_role);
     const tenantId = String(membership.tenant_id);
     const outletId = String(membership.outlet_id);
+    const sessionDurationSec = resolveLoginSessionDurationSec({
+      sessionDurationHours: Number(membership.session_duration_hours),
+      rememberMeEnabled: membership.remember_me_enabled !== false,
+      rememberMe,
+    });
 
     const signed = signSessionJwt(
       {

@@ -1,5 +1,6 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { beginTransaction, tenantQuery } from '@/lib/transaction';
+import { generateTransactionCode } from '@/lib/pos/transaction-code';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { z } from 'zod';
@@ -491,7 +492,7 @@ export async function POST(request: NextRequest) {
       }
       const session_id = sessionRes.rows[0].id;
 
-      const transaction_code = `WRG-${randomUUID().replaceAll('-', '').slice(0, 24)}`;
+      const transaction_code = generateTransactionCode();
       const finalAmount = payable;
       const saleStatus = normalizedMethod === 'QRIS' || normalizedMethod === 'SPLIT' ? 'pending' : 'completed';
 

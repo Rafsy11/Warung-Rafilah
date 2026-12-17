@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import type { PoolClient, QueryResultRow } from 'pg';
 import { NextResponse } from 'next/server';
+import {
+  formatSessionInquiryReply,
+  type ActiveShiftRecord,
+  type ClosedShiftRecord,
+} from '@/lib/ai/session-inquiry';
 import { logStockChange, productFields } from '@/lib/product-write';
 import { tenantQuery, withTenantRead, withTenantTransaction } from '@/lib/transaction';
 import { getStoreSettings } from '@/lib/store-settings';
@@ -638,7 +643,7 @@ Tentukan action yang paling tepat berdasarkan pesan owner. Pilih SATU action:
 15. INQUIRY_SALES_BREAKDOWN — rincian per metode bayar (cash/qris/split/transfer)
 16. INQUIRY_PROFIT — profit/margin hari ini
 17. INQUIRY_TOP_PRODUCTS — produk terlaris hari ini
-18. INQUIRY_SESSION — info sesi kasir aktif sekarang
+18. INQUIRY_SESSION — info sesi kasir aktif sekarang maupun jam tutup/riwayat shift terakhir
 
 === DISKON & PROMO ===
 19. INQUIRY_DISCOUNTS — lihat semua diskon/promo yang ada
@@ -812,19 +817,32 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
     }
 
     if (action === 'INQUIRY_SESSION') {
-      const r = await pool.query(
-        `SELECT cs.opened_at, cs.starting_cash, cs.total_cash_sales, cs.total_qris_sales, u.full_name
-         FROM warung.cashier_sessions cs
-         JOIN core.users u ON u.id = cs.cashier_id
-         WHERE cs.status='open' ORDER BY cs.opened_at DESC LIMIT 1`
-      );
-      if (!r.rows.length) return NextResponse.json({ success: true, message: 'Tidak ada sesi kasir yang sedang buka.' });
-      const s = r.rows[0];
-      const dur = Math.floor((Date.now() - new Date(s.opened_at).getTime()) / 60000);
-      return NextResponse.json({
-        success: true,
-        message: `*Sesi Kasir Aktif*\n\n• Kasir: *${s.full_name}*\n• Buka: *${new Date(s.opened_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}*\n• Durasi: *${Math.floor(dur / 60)}j ${dur % 60}m*\n• Modal Awal: *${idr(Number(s.starting_cash))}*\n• Omset Cash: *${idr(Number(s.total_cash_sales))}*\n• Omset QRIS: *${idr(Number(s.total_qris_sales))}*`,
+      const [activeRes, closedRes] = await Promise.all([
+        pool.query<ActiveShiftRecord>(
+          `SELECT cs.opened_at, cs.starting_cash, cs.total_cash_sales, cs.total_qris_sales, u.full_name
+           FROM warung.cashier_sessions cs
+           JOIN core.users u ON u.id = cs.cashier_id
+           WHERE cs.status = 'open'
+           ORDER BY cs.opened_at DESC
+           LIMIT 1`
+        ),
+        pool.query<ClosedShiftRecord>(
+          `SELECT cs.opened_at, cs.closed_at, cs.starting_cash, cs.expected_cash, cs.actual_cash,
+                  cs.cash_difference, cs.total_cash_sales, cs.total_qris_sales, cs.notes, u.full_name
+           FROM warung.cashier_sessions cs
+           JOIN core.users u ON u.id = cs.cashier_id
+           WHERE cs.status = 'closed' AND cs.closed_at IS NOT NULL
+           ORDER BY cs.closed_at DESC
+           LIMIT 1`
+        ),
+      ]);
+
+      const message = formatSessionInquiryReply({
+        activeSession: activeRes.rows[0] ?? null,
+        lastClosedSession: closedRes.rows[0] ?? null,
+        prompt: String(prompt ?? ''),
       });
+      return NextResponse.json({ success: true, message });
     }
 
     if (action === 'INQUIRY_CONSIGNMENT') {

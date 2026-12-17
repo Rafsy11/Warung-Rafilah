@@ -18,6 +18,7 @@ import {
   Plus,
   Download,
   ShieldAlert,
+  Clock,
 } from 'lucide-react';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
@@ -26,6 +27,9 @@ import ModalDialog from '@/components/ui/ModalDialog';
 import { clearProductCache } from '@/lib/cache/product-cache';
 import {
   MAX_QRIS_IMAGE_DATA_LENGTH,
+  MAX_STORE_SESSION_HOURS,
+  MIN_STORE_SESSION_HOURS,
+  SESSION_DURATION_PRESET_HOURS,
   STORE_SETTINGS_LIMITS,
   type PrintMode,
   type ReceiptPaperWidth,
@@ -168,6 +172,8 @@ export default function StoreSettingsTab({
   const [autoPrintReceipt, setAutoPrintReceipt] = useState(settings.auto_print_receipt);
   const [splitPaymentEnabled, setSplitPaymentEnabled] = useState(settings.split_payment_enabled);
   const [transferPaymentEnabled, setTransferPaymentEnabled] = useState(settings.transfer_payment_enabled);
+  const [sessionDurationHours, setSessionDurationHours] = useState<number>(settings.session_duration_hours);
+  const [rememberMeEnabled, setRememberMeEnabled] = useState<boolean>(settings.remember_me_enabled);
 
   const [devicePrefs, setDevicePrefs] = useState<DevicePrintPreferences>(DEFAULT_DEVICE_PREFERENCES);
   const [bluetoothSupported, setBluetoothSupported] = useState(true);
@@ -355,6 +361,8 @@ export default function StoreSettingsTab({
     setAutoPrintReceipt(settings.auto_print_receipt);
     setSplitPaymentEnabled(settings.split_payment_enabled);
     setTransferPaymentEnabled(settings.transfer_payment_enabled);
+    setSessionDurationHours(settings.session_duration_hours);
+    setRememberMeEnabled(settings.remember_me_enabled);
   }, [settings]);
 
   useDeferredEffect(() => {
@@ -429,6 +437,18 @@ export default function StoreSettingsTab({
       return;
     }
 
+    if (
+      !Number.isInteger(sessionDurationHours) ||
+      sessionDurationHours < MIN_STORE_SESSION_HOURS ||
+      sessionDurationHours > MAX_STORE_SESSION_HOURS
+    ) {
+      setFormError(
+        `Durasi sesi login harus bilangan bulat antara ${MIN_STORE_SESSION_HOURS} hingga ${MAX_STORE_SESSION_HOURS} jam.`
+      );
+      document.getElementById('settings-session-hours')?.focus();
+      return;
+    }
+
     setSaving(true);
     try {
       const result = await updateSettings({
@@ -444,6 +464,8 @@ export default function StoreSettingsTab({
         auto_print_receipt: autoPrintReceipt,
         split_payment_enabled: splitPaymentEnabled,
         transfer_payment_enabled: transferPaymentEnabled,
+        session_duration_hours: sessionDurationHours,
+        remember_me_enabled: rememberMeEnabled,
       });
 
       if (!result.ok) {
@@ -854,6 +876,97 @@ export default function StoreSettingsTab({
                 Aktif di perangkat ini: {PRINT_MODE_SHORT_LABEL[effectivePreviewSettings.print_mode]} · {effectivePreviewSettings.receipt_paper_width}mm
               </span>
             </div>
+          </fieldset>
+
+          {/* Login Session Duration & Security Fieldset */}
+          <fieldset className="bg-surface-container-lowest border border-outline-variant rounded-xl p-4 sm:p-5 flex flex-col gap-4">
+            <legend className="px-2 text-xs font-semibold text-on-surface flex items-center gap-1.5">
+              <Clock size={14} className="text-on-surface-variant" aria-hidden="true" />
+              Keamanan &amp; durasi sesi login
+            </legend>
+
+            <p className="text-[0.6875rem] text-on-surface-variant leading-relaxed">
+              Sesuaikan masa aktif login akun karyawan di cabang ini dengan jam kerja operasional ({MIN_STORE_SESSION_HOURS}–{MAX_STORE_SESSION_HOURS} jam). Perubahan berlaku mulai login berikutnya.
+            </p>
+
+            <div className="flex flex-col gap-2">
+              <span className="text-xs font-semibold text-on-surface">Preset Cepat Jam Kerja</span>
+              <div className="flex flex-wrap gap-1.5">
+                {SESSION_DURATION_PRESET_HOURS.map(hours => (
+                  <button
+                    key={hours}
+                    type="button"
+                    disabled={saving}
+                    onClick={() => {
+                      setSessionDurationHours(hours);
+                      setSavedNotice(false);
+                    }}
+                    className={`px-3 py-1.5 rounded-lg border text-xs font-mono font-semibold transition-colors cursor-pointer ${
+                      sessionDurationHours === hours
+                        ? 'bg-surface-container-highest border-outline text-on-surface'
+                        : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:text-on-surface'
+                    }`}
+                  >
+                    {hours} jam
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5 max-w-xs">
+              <label htmlFor="settings-session-hours" className="text-xs font-semibold text-on-surface">
+                Durasi Sesi Login Kustom (Jam)
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="settings-session-hours"
+                  name="session_duration_hours"
+                  type="number"
+                  min={MIN_STORE_SESSION_HOURS}
+                  max={MAX_STORE_SESSION_HOURS}
+                  step={1}
+                  value={sessionDurationHours}
+                  onChange={e => {
+                    const parsed = parseInt(e.target.value, 10);
+                    setSessionDurationHours(Number.isFinite(parsed) ? parsed : MIN_STORE_SESSION_HOURS);
+                    setSavedNotice(false);
+                  }}
+                  disabled={saving}
+                  className="w-28 min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm font-mono font-semibold text-on-surface focus:border-primary outline-none tabular-nums"
+                />
+                <span className="text-xs text-on-surface-variant">
+                  jam (batas aman {MIN_STORE_SESSION_HOURS}–{MAX_STORE_SESSION_HOURS} jam)
+                </span>
+              </div>
+            </div>
+
+            <label
+              htmlFor="settings-remember-me-enabled"
+              className="flex items-center justify-between gap-4 p-3 rounded-lg bg-surface-dim border border-outline-variant cursor-pointer min-h-[44px]"
+            >
+              <span className="flex flex-col min-w-0">
+                <span className="text-xs font-semibold text-on-surface">
+                  Izinkan opsi &quot;Ingat selama 30 hari&quot; saat login
+                </span>
+                <span className="text-[0.6875rem] text-on-surface-variant mt-0.5">
+                  Nonaktifkan pada PC kasir bersama agar seluruh staf wajib login ulang sesuai batas jam sesi di atas.
+                </span>
+              </span>
+              <input
+                id="settings-remember-me-enabled"
+                name="remember_me_enabled"
+                type="checkbox"
+                role="switch"
+                aria-checked={rememberMeEnabled}
+                checked={rememberMeEnabled}
+                onChange={e => {
+                  setRememberMeEnabled(e.target.checked);
+                  setSavedNotice(false);
+                }}
+                disabled={saving}
+                className="fahinex-switch shrink-0"
+              />
+            </label>
           </fieldset>
 
           {/* Per-Device Local Hardware Preferences Fieldset */}

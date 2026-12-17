@@ -1,12 +1,14 @@
 "use client";
 
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import {
   UserCog,
   Plus,
   Edit2,
   KeyRound,
   ShieldCheck,
+  Boxes,
+  Building2,
   UserCheck,
   UserX,
   Loader2,
@@ -16,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import type { ManageableStaffRole, StaffMember } from '@/lib/staff-validation';
+import type { OutletSummary } from '@/types/api';
 import ModalDialog from '@/components/ui/ModalDialog';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 
@@ -23,12 +26,21 @@ interface StaffManagementTabProps {
   onToast: (msg: string, type: 'success' | 'error' | 'info') => void;
 }
 
+const ROLE_LABELS: Record<string, string> = {
+  owner: 'Pemilik',
+  cashier: 'Kasir',
+  warehouse: 'Staf Gudang',
+};
+
 /**
- * Owner-only Staff & Access Management tab: create cashier/owner accounts,
- * edit roles, reset PINs, and activate/deactivate accounts safely.
+ * Owner-only Staff & Access Management tab: create owner/cashier/warehouse accounts,
+ * assign staff explicitly to specific branches, edit roles, reset PINs, and toggle access safely.
  */
 export default function StaffManagementTab({ onToast }: StaffManagementTabProps) {
   const [staff, setStaff] = useState<StaffMember[]>([]);
+  const [outlets, setOutlets] = useState<OutletSummary[]>([]);
+  const [activeOutletId, setActiveOutletId] = useState<string>('');
+  const [branchFilter, setBranchFilter] = useState<string>('all');
   const [currentUserId, setCurrentUserId] = useState<string>('');
   const [loading, setLoading] = useState(true);
 
@@ -37,6 +49,7 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
   const [username, setUsername] = useState('');
   const [fullName, setFullName] = useState('');
   const [role, setRole] = useState<ManageableStaffRole>('cashier');
+  const [selectedOutletId, setSelectedOutletId] = useState<string>('');
   const [pin, setPin] = useState('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
@@ -47,9 +60,10 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
   const fetchStaff = useCallback(async () => {
     setLoading(true);
     try {
-      const [staffRes, meRes] = await Promise.all([
+      const [staffRes, meRes, outletsRes] = await Promise.all([
         fetch('/api/staff', { cache: 'no-store' }),
         fetch('/api/auth/me', { cache: 'no-store' }),
+        fetch('/api/outlets', { cache: 'no-store' }),
       ]);
       if (staffRes.ok) {
         const data = await staffRes.json();
@@ -58,6 +72,14 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
       if (meRes.ok) {
         const me = await meRes.json();
         if (me.id) setCurrentUserId(me.id);
+        if (me.outlet_id) setActiveOutletId(me.outlet_id);
+      }
+      if (outletsRes.ok) {
+        const outData = await outletsRes.json();
+        setOutlets(Array.isArray(outData.items) ? outData.items : []);
+        if (outData.active_outlet_id) {
+          setActiveOutletId(outData.active_outlet_id);
+        }
       }
     } catch {
       onToast('Gagal memuat daftar karyawan.', 'error');
@@ -70,11 +92,22 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
     void fetchStaff();
   }, [fetchStaff]);
 
+  const defaultBranchId = activeOutletId || outlets[0]?.id || '';
+
+  const filteredStaff = useMemo(() => {
+    if (branchFilter === 'all') return staff;
+    if (branchFilter === 'unassigned') {
+      return staff.filter(m => !m.outlet_id);
+    }
+    return staff.filter(m => m.outlet_id === branchFilter);
+  }, [staff, branchFilter]);
+
   const openCreateModal = () => {
     setEditing(null);
     setUsername('');
     setFullName('');
     setRole('cashier');
+    setSelectedOutletId(defaultBranchId);
     setPin('');
     setFormError('');
     setFormOpen(true);
@@ -84,30 +117,53 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
     setEditing(member);
     setUsername(member.username);
     setFullName(member.full_name);
-    setRole(member.role === 'owner' ? 'owner' : 'cashier');
+    const normalizedRole: ManageableStaffRole =
+      member.role === 'owner'
+        ? 'owner'
+        : member.role === 'warehouse'
+        ? 'warehouse'
+        : 'cashier';
+    setRole(normalizedRole);
+    setSelectedOutletId(member.outlet_id || (normalizedRole === 'owner' ? '' : defaultBranchId));
     setPin('');
     setFormError('');
     setFormOpen(true);
   };
 
+  const handleRoleChange = (nextRole: ManageableStaffRole) => {
+    setRole(nextRole);
+    if (nextRole !== 'owner' && !selectedOutletId) {
+      setSelectedOutletId(defaultBranchId);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
+
+    if (role !== 'owner' && !selectedOutletId) {
+      setFormError('Pilih cabang penempatan untuk akun Kasir atau Staf Gudang.');
+      return;
+    }
+
     setSaving(true);
 
     try {
       const url = editing ? `/api/staff/${editing.id}` : '/api/staff';
       const method = editing ? 'PATCH' : 'POST';
+      const resolvedOutletPayload = role === 'owner' ? (selectedOutletId || null) : selectedOutletId;
       const payload = editing
         ? {
             full_name: fullName.trim(),
             role,
+            outlet_id: resolvedOutletPayload,
             ...(pin.trim() ? { pin } : {}),
           }
         : {
             username: username.trim().toLowerCase(),
             full_name: fullName.trim(),
             role,
+            outlet_id: resolvedOutletPayload,
             pin,
           };
 
@@ -125,7 +181,7 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
       onToast(
         editing
           ? `Akun "${editing.username}" berhasil diperbarui.`
-          : `Akun kasir "${username.trim().toLowerCase()}" berhasil dibuat.`,
+          : `Akun ${ROLE_LABELS[role] || role} "${username.trim().toLowerCase()}" berhasil dibuat.`,
         'success'
       );
       setFormOpen(false);
@@ -183,7 +239,23 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {outlets.length > 1 && (
+            <select
+              aria-label="Filter cabang karyawan"
+              value={branchFilter}
+              onChange={e => setBranchFilter(e.target.value)}
+              className="min-h-[36px] bg-surface-dim border border-outline-variant rounded-lg px-2.5 py-1.5 text-xs font-medium text-on-surface focus:border-primary outline-none"
+            >
+              <option value="all">Semua Cabang</option>
+              {outlets.map(outlet => (
+                <option key={outlet.id} value={outlet.id}>
+                  {outlet.name}
+                </option>
+              ))}
+              <option value="unassigned">Akses Semua (Pemilik)</option>
+            </select>
+          )}
           <button
             type="button"
             disabled={loading}
@@ -230,12 +302,13 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
                 <th className="p-3 pl-4">Nama lengkap</th>
                 <th className="p-3">Username</th>
                 <th className="p-3">Peran</th>
+                <th className="p-3">Penempatan Cabang</th>
                 <th className="p-3 text-center">Status</th>
                 <th className="p-3 text-right pr-4">Aksi</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-outline-variant/40">
-              {staff.map(member => {
+              {filteredStaff.map(member => {
                 const isSelf = member.id === currentUserId;
                 return (
                   <tr key={member.id} className="hover:bg-surface-container-high/50 transition-colors">
@@ -257,7 +330,16 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[0.6875rem] font-medium border bg-surface-container-high text-on-surface border-outline-variant"
                       >
                         {member.role === 'owner' && <ShieldCheck size={12} className="text-on-surface-variant" aria-hidden="true" />}
-                        <span>{member.role === 'owner' ? 'Pemilik' : 'Kasir'}</span>
+                        {member.role === 'warehouse' && <Boxes size={12} className="text-on-surface-variant" aria-hidden="true" />}
+                        <span>{ROLE_LABELS[member.role] || member.role}</span>
+                      </span>
+                    </td>
+                    <td className="p-3">
+                      <span className="inline-flex items-center gap-1.5 text-xs text-on-surface">
+                        <Building2 size={12} className="text-on-surface-variant shrink-0" aria-hidden="true" />
+                        <span className="truncate max-w-[12rem]">
+                          {member.outlet_name || (member.role === 'owner' ? 'Semua Cabang' : 'Cabang Utama')}
+                        </span>
                       </span>
                     </td>
                     <td className="p-3 text-center">
@@ -395,35 +477,78 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
 
           <fieldset className="flex flex-col gap-2">
             <legend className="text-xs font-semibold text-on-surface mb-1">Peran / Hak Akses</legend>
-            <div className="grid grid-cols-2 gap-2">
-              {(['cashier', 'owner'] as const).map(opt => {
-                const disabledSelfDemote = Boolean(editing && editing.id === currentUserId && opt !== 'owner');
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {(
+                [
+                  { value: 'cashier', label: 'Kasir', desc: 'Transaksi counter' },
+                  { value: 'warehouse', label: 'Staf Gudang', desc: 'Lihat stok saja' },
+                  { value: 'owner', label: 'Pemilik', desc: 'Akses penuh' },
+                ] as const
+              ).map(opt => {
+                const disabledSelfDemote = Boolean(editing && editing.id === currentUserId && opt.value !== 'owner');
                 return (
                   <label
-                    key={opt}
-                    htmlFor={`staff-role-${opt}`}
-                    className={`flex items-center gap-2 p-3 rounded-lg border text-xs font-semibold transition-colors ${
-                      role === opt
+                    key={opt.value}
+                    htmlFor={`staff-role-${opt.value}`}
+                    className={`flex items-start gap-2 p-2.5 rounded-lg border text-xs transition-colors ${
+                      role === opt.value
                         ? 'bg-surface-container-highest border-outline text-on-surface'
                         : 'bg-surface-dim border-outline-variant text-on-surface-variant'
                     } ${disabledSelfDemote ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'}`}
                   >
                     <input
-                      id={`staff-role-${opt}`}
+                      id={`staff-role-${opt.value}`}
                       type="radio"
                       name="staff_role"
-                      value={opt}
-                      checked={role === opt}
+                      value={opt.value}
+                      checked={role === opt.value}
                       disabled={saving || disabledSelfDemote}
-                      onChange={() => setRole(opt)}
-                      className="accent-primary"
+                      onChange={() => handleRoleChange(opt.value)}
+                      className="accent-primary mt-0.5 shrink-0"
                     />
-                    <span>{opt === 'owner' ? 'Owner (Penuh)' : 'Kasir (Counter)'}</span>
+                    <span className="flex flex-col min-w-0">
+                      <span className="font-semibold text-on-surface">{opt.label}</span>
+                      <span className="text-[0.6875rem] text-on-surface-variant">{opt.desc}</span>
+                    </span>
                   </label>
                 );
               })}
             </div>
           </fieldset>
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="staff-outlet" className="text-xs font-semibold text-on-surface">
+              Penempatan Cabang {role !== 'owner' && <span className="text-error">*</span>}
+            </label>
+            <select
+              id="staff-outlet"
+              name="outlet_id"
+              required={role !== 'owner'}
+              value={selectedOutletId}
+              onChange={e => setSelectedOutletId(e.target.value)}
+              disabled={saving}
+              className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm text-on-surface focus:border-primary outline-none"
+            >
+              {role === 'owner' ? (
+                <option value="">Semua Cabang (Akses Penuh)</option>
+              ) : (
+                <option value="" disabled>
+                  Pilih cabang penempatan...
+                </option>
+              )}
+              {outlets.map(outlet => (
+                <option key={outlet.id} value={outlet.id}>
+                  {outlet.name}
+                  {outlet.is_default ? ' (Utama)' : ''}
+                </option>
+              ))}
+            </select>
+            <p className="text-[0.6875rem] text-on-surface-variant leading-snug">
+              {editing
+                ? 'Memindahkan cabang karyawan akan otomatis mencabut sesi aktifnya agar data stok cabang tetap sinkron.'
+                : 'Akun Kasir dan Staf Gudang hanya dapat mengakses katalog, stok, dan shift milik cabang ini.'}
+            </p>
+          </div>
 
           <div className="flex flex-col gap-1.5">
             <label htmlFor="staff-pin" className="text-xs font-semibold text-on-surface">

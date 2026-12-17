@@ -1,6 +1,6 @@
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import React, { useState, useCallback, useEffect, useMemo, useRef, useId } from 'react';
-import { X, ScanBarcode, Plus, Minus, Trash2, AlertCircle, AlertTriangle, Camera, LayoutGrid, PauseCircle, PlayCircle, Clock, Tag, ChevronDown, PackageCheck } from 'lucide-react';
+import { X, ScanBarcode, Plus, Minus, Trash2, AlertCircle, AlertTriangle, Camera, LayoutGrid, PauseCircle, Clock, Tag, ChevronDown, PackageCheck } from 'lucide-react';
 import type { CartItem } from '@/types/pos';
 import type { HeldCart } from '@/lib/pos/held-carts';
 import { resolveProductStock } from '@/lib/pos/cart-stock';
@@ -99,6 +99,7 @@ export default function CartTable({
   onRestoreHeldCart,
   onDeleteHeldCart,
   onScan,
+  onDecrementProduct,
   onAddCatalogItemWithQty,
   onRemove,
   onBulkRemove,
@@ -111,6 +112,7 @@ export default function CartTable({
   onRestoreHeldCart?: (id: string) => void;
   onDeleteHeldCart?: (id: string) => void;
   onScan: (barcode: string) => void;
+  onDecrementProduct?: (productId: string) => void;
   onAddCatalogItemWithQty?: (barcode: string, qty: number) => Promise<void> | void;
   onRemove: (id: string) => void;
   onBulkRemove?: (ids: string[]) => void;
@@ -130,7 +132,6 @@ export default function CartTable({
   const [selectedCartIds, setSelectedCartIds] = useState<string[]>([]);
   const [showCameraScanner, setShowCameraScanner] = useState(false);
   const [showQuickPick, setShowQuickPick] = useState(false);
-  const [showHeldModal, setShowHeldModal] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -667,25 +668,69 @@ export default function CartTable({
                   <span>Hapus ({selectedCartIds.length})</span>
                 </button>
               )}
-              {heldCarts.length > 0 && (
-                <button
-                  id="btn-open-held-carts"
-                  type="button"
-                  onClick={() => setShowHeldModal(true)}
-                  className="bg-warning-container hover:bg-warning/20 text-on-warning-container border border-warning/35 rounded-lg px-2.5 py-2 flex items-center justify-center gap-1.5 font-semibold text-xs cursor-pointer transition-colors"
-                  title="Lihat & pulihkan antrean transaksi yang ditahan"
-                >
-                  <Clock size={13} className="shrink-0" aria-hidden="true" />
-                  <span>Antrean ({heldCarts.length})</span>
-                </button>
-              )}
             </div>
           )}
         </div>
+
+        {/* 1-Click Inline Held-Carts Quick Strip (1 click chip = Pulihkan, 1 click × = Tutup dengan Undo) */}
+        {heldCarts.length > 0 && (
+          <div
+            id="held-carts-quick-strip"
+            role="region"
+            aria-label="Antrean transaksi ditahan"
+            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5"
+          >
+            <span className="inline-flex items-center gap-1 text-[0.6875rem] font-semibold text-on-warning-container shrink-0 pr-1">
+              <Clock size={12} aria-hidden="true" />
+              <span>Antrean ({heldCarts.length}):</span>
+            </span>
+            {heldCarts.map(entry => {
+              const itemCount = entry.items.reduce((sum, i) => sum + i.qty, 0);
+              return (
+                <div
+                  key={entry.id}
+                  className="inline-flex items-stretch rounded-lg bg-warning-container/80 border border-warning/35 text-on-warning-container shrink-0 overflow-hidden"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onRestoreHeldCart?.(entry.id)}
+                    title={`Klik untuk pulihkan "${entry.label}" (${itemCount} item · Rp ${entry.total.toLocaleString('id-ID')})`}
+                    className="px-2.5 py-1.5 text-left text-xs font-medium hover:bg-warning/20 transition-colors cursor-pointer inline-flex items-center gap-1.5 min-h-[34px]"
+                  >
+                    <span className="font-semibold truncate max-w-[9rem]">{entry.label}</span>
+                    <span className="text-[0.6875rem] opacity-80 whitespace-nowrap">
+                      · {itemCount} item ·{' '}
+                      <span className="font-mono font-semibold tabular-nums">
+                        Rp {entry.total.toLocaleString('id-ID')}
+                      </span>
+                    </span>
+                  </button>
+                  {onDeleteHeldCart && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteHeldCart(entry.id)}
+                      aria-label={`Tutup dan hapus ${entry.label}`}
+                      title={`Tutup antrean "${entry.label}"`}
+                      className="px-2 border-l border-warning/30 hover:bg-error/20 hover:text-error transition-colors cursor-pointer inline-flex items-center justify-center min-h-[34px]"
+                    >
+                      <X size={13} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Optional 1-Click Quick-Pick Product Grid */}
-      {showQuickPick && <QuickPickPanel onSelectProduct={onScan} cartItems={items} />}
+      {showQuickPick && (
+        <QuickPickPanel
+          onSelectProduct={onScan}
+          onDecrementProduct={onDecrementProduct}
+          cartItems={items}
+        />
+      )}
 
       {/* Cart Header (Container Query >= 34rem) */}
       <header id="cart-table-header" className="cart-table-view border-b border-outline-variant bg-surface-container-low text-xs text-on-surface-variant">
@@ -1360,76 +1405,6 @@ export default function CartTable({
             </div>
           )}
         </form>
-      </ModalDialog>
-
-      {/* Held / Parked Carts Modal */}
-      <ModalDialog
-        id="held-carts-dialog"
-        open={showHeldModal}
-        onClose={() => setShowHeldModal(false)}
-        title={`Antrean Ditahan (${heldCarts.length})`}
-        subtitle="Pulihkan keranjang pembeli yang sebelumnya diparkir"
-        icon={<Clock size={18} aria-hidden="true" />}
-        maxWidth="30rem"
-        footer={
-          <button
-            type="button"
-            onClick={() => setShowHeldModal(false)}
-            className="px-5 py-2 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface text-xs font-semibold cursor-pointer"
-          >
-            Tutup
-          </button>
-        }
-      >
-        {heldCarts.length === 0 ? (
-          <p className="text-sm text-on-surface-variant text-center py-6">
-            Tidak ada transaksi yang ditahan.
-          </p>
-        ) : (
-          <div className="flex flex-col gap-2.5">
-            {heldCarts.map(entry => (
-              <div
-                key={entry.id}
-                className="p-3 rounded-xl bg-surface-dim border border-outline-variant flex items-center justify-between gap-3"
-              >
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-on-surface truncate">{entry.label}</div>
-                  <div className="text-[0.6875rem] text-on-surface-variant mt-0.5 truncate">
-                    {entry.items.reduce((sum, i) => sum + i.qty, 0)} item ·{' '}
-                    <span className="font-mono font-semibold text-on-surface tabular-nums">
-                      Rp {entry.total.toLocaleString('id-ID')}
-                    </span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {onRestoreHeldCart && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onRestoreHeldCart(entry.id);
-                        setShowHeldModal(false);
-                      }}
-                      className="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold flex items-center gap-1 cursor-pointer"
-                    >
-                      <PlayCircle size={13} aria-hidden="true" />
-                      <span>Pulihkan</span>
-                    </button>
-                  )}
-                  {onDeleteHeldCart && (
-                    <button
-                      type="button"
-                      onClick={() => onDeleteHeldCart(entry.id)}
-                      aria-label={`Hapus ${entry.label}`}
-                      className="p-1.5 rounded-lg text-on-surface-variant hover:text-error hover:bg-error-container/40 transition-colors cursor-pointer"
-                    >
-                      <Trash2 size={14} aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
       </ModalDialog>
 
       {/* Camera Barcode Scanner Modal */}

@@ -12,6 +12,7 @@ import {
 
 interface QuickPickPanelProps {
   onSelectProduct: (barcode: string) => void;
+  onDecrementProduct?: (productId: string) => void;
   cartItems?: CartItem[];
 }
 
@@ -20,8 +21,13 @@ const MAX_VISIBLE_CARDS = 24;
 /**
  * Fast 1-click product grid for non-barcode / touch UMKM selling,
  * backed by the shared in-memory product cache (zero N+1 API calls).
+ * On fine-pointer mouse devices, right-clicking an in-cart product tile decrements quantity by 1.
  */
-export default function QuickPickPanel({ onSelectProduct, cartItems = [] }: QuickPickPanelProps) {
+export default function QuickPickPanel({
+  onSelectProduct,
+  onDecrementProduct,
+  cartItems = [],
+}: QuickPickPanelProps) {
   const [products, setProducts] = useState<CachedProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [category, setCategory] = useState<string>('Semua');
@@ -98,16 +104,23 @@ export default function QuickPickPanel({ onSelectProduct, cartItems = [] }: Quic
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          onClick={() => void loadProducts(true)}
-          disabled={loading}
-          title="Muat ulang katalog cepat"
-          aria-label="Muat ulang katalog cepat"
-          className="inline-flex items-center justify-center min-w-[var(--target-size)] min-h-[var(--target-size)] p-1.5 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer shrink-0 disabled:opacity-40"
-        >
-          <RefreshCw size={13} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onDecrementProduct && (
+            <span className="pos-mouse-only text-[0.6875rem] text-on-surface-variant pr-1 hidden sm:inline">
+              Klik kanan: −1
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => void loadProducts(true)}
+            disabled={loading}
+            title="Muat ulang katalog cepat"
+            aria-label="Muat ulang katalog cepat"
+            className="inline-flex items-center justify-center min-w-[var(--target-size)] min-h-[var(--target-size)] p-1.5 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer shrink-0 disabled:opacity-40"
+          >
+            <RefreshCw size={13} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
+          </button>
+        </div>
       </div>
 
       {loading && products.length === 0 ? (
@@ -120,7 +133,7 @@ export default function QuickPickPanel({ onSelectProduct, cartItems = [] }: Quic
           Belum ada produk di kategori ini.
         </div>
       ) : (
-        <div className="quick-pick-grid max-h-40 overflow-y-auto pr-0.5">
+        <div className="quick-pick-grid max-h-56 overflow-y-auto pr-0.5">
           {filtered.map(product => {
             const stockInfo = resolveProductStock(product);
             const inCartQty = inCartById.get(product.id) ?? 0;
@@ -128,6 +141,7 @@ export default function QuickPickPanel({ onSelectProduct, cartItems = [] }: Quic
             const outOfStock = stockInfo.maxStock <= 0;
             const atMax = !outOfStock && remaining <= 0;
             const unavailable = outOfStock || atMax;
+            const canRightClickDecrement = Boolean(onDecrementProduct && inCartQty > 0);
             return (
               <button
                 key={product.id}
@@ -137,32 +151,37 @@ export default function QuickPickPanel({ onSelectProduct, cartItems = [] }: Quic
                   outOfStock
                     ? `Stok ${product.name} habis`
                     : atMax
-                    ? `Stok maksimal ${product.name} sudah di keranjang (${stockInfo.maxStock})`
-                    : `Tambah ${product.name}`
+                    ? `Stok maksimal ${product.name} sudah di keranjang (${stockInfo.maxStock})${canRightClickDecrement ? ' · Klik kanan untuk kurangi 1' : ''}`
+                    : `Tambah ${product.name}${canRightClickDecrement ? ' · Klik kanan untuk kurangi 1' : ''}`
                 }
                 onClick={() => onSelectProduct(product.barcode)}
-                className={`group text-left p-2.5 rounded-lg bg-surface-container-low border border-outline-variant transition-colors flex flex-col justify-between gap-1.5 ${
+                onContextMenu={e => {
+                  if (!canRightClickDecrement || !onDecrementProduct) return;
+                  e.preventDefault();
+                  onDecrementProduct(product.id);
+                }}
+                className={`quick-pick-card group w-full min-w-0 h-auto overflow-hidden text-left p-2.5 rounded-lg bg-surface-container-low border border-outline-variant transition-colors flex flex-col items-stretch justify-between gap-2 ${
                   unavailable
                     ? 'opacity-65 cursor-not-allowed'
                     : 'hover:bg-surface-container-high hover:border-outline cursor-pointer'
                 }`}
               >
-                <div className="flex items-start justify-between gap-1.5">
-                  <span className="text-xs font-medium text-on-surface leading-tight line-clamp-2">
+                <div className="w-full min-w-0 flex items-start justify-between gap-1.5">
+                  <span className="flex-1 min-w-0 text-xs font-medium text-on-surface leading-snug break-words line-clamp-2">
                     {product.name}
                   </span>
                   {inCartQty > 0 && (
-                    <span className="px-1.5 py-0.5 rounded bg-surface-container-highest text-on-surface font-mono text-[0.6875rem] font-semibold shrink-0">
+                    <span className="px-1.5 py-0.5 rounded bg-surface-container-highest text-on-surface font-mono text-[0.6875rem] font-semibold shrink-0 tabular-nums">
                       {inCartQty}x
                     </span>
                   )}
                 </div>
-                <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                  <span className={`font-mono text-xs font-semibold whitespace-nowrap ${unavailable ? 'text-on-surface-variant' : 'text-on-surface'}`}>
+                <div className="w-full min-w-0 flex items-baseline justify-between gap-x-2 gap-y-0.5 flex-wrap">
+                  <span className={`font-mono text-xs font-semibold tabular-nums shrink-0 ${unavailable ? 'text-on-surface-variant' : 'text-on-surface'}`}>
                     Rp {Number(product.sell_price).toLocaleString('id-ID')}
                   </span>
                   <span
-                    className={`font-mono text-[0.6875rem] whitespace-nowrap ${
+                    className={`font-mono text-[0.6875rem] tabular-nums shrink-0 ${
                       outOfStock
                         ? 'text-error font-semibold'
                         : atMax

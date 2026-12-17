@@ -93,8 +93,8 @@ export async function POST(req: NextRequest) {
           [currentTokenHash, userId]
         );
         const remaining = Number(existingSession.rows[0]?.remaining_sec ?? 0);
-        if (remaining > SESSION_DURATION_DEFAULT_SEC) {
-          durationSec = remaining;
+        if (remaining > 0) {
+          durationSec = Math.max(remaining, 300);
         }
         await client.query('DELETE FROM core.sessions WHERE token_hash = $1 AND user_id = $2', [
           currentTokenHash,

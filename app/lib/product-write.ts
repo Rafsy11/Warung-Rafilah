@@ -1,6 +1,32 @@
 import { z } from 'zod';
 import type { PoolClient } from 'pg';
 
+export const CONSIGNMENT_COST_EXCEEDS_SELL_ERROR =
+  'Setoran ke supplier tidak boleh melebihi harga jual produk.';
+
+/**
+ * Validates cross-field consignment pricing invariant: when a product is marked as
+ * consignment (`is_consignment = true`), `consignment_cost_share` must not exceed `sell_price`.
+ *
+ * @param params - Consignment toggle, supplier cost share, and retail sell price.
+ * @returns Error message string when invalid, or `null` when valid.
+ * @example
+ * validateConsignmentPricing({ is_consignment: true, consignment_cost_share: 12000, sell_price: 10000 });
+ */
+export function validateConsignmentPricing(params: {
+  is_consignment?: boolean | null;
+  consignment_cost_share?: number | null;
+  sell_price: number;
+}): string | null {
+  if (!params.is_consignment) return null;
+  const share = Number(params.consignment_cost_share ?? 0);
+  const sell = Number(params.sell_price);
+  if (Number.isFinite(share) && Number.isFinite(sell) && share > sell) {
+    return CONSIGNMENT_COST_EXCEEDS_SELL_ERROR;
+  }
+  return null;
+}
+
 export const productFields = z.object({
   barcode: z.string().trim().min(1).max(64), name: z.string().trim().min(1).max(200),
   category: z.string().trim().max(50).nullable().optional(), unit: z.string().max(20).nullable().optional(),

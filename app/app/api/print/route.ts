@@ -116,9 +116,10 @@ function buildRawReceiptText(d: ValidatedReceiptPayload, store: StoreSettings): 
   const dateStr = safeTs.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
   const timeStr = safeTs.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
 
-  addLine(alignLeftRight(`Tgl   : ${dateStr} ${timeStr}`, '', width));
-  addLine(alignLeftRight(`Kasir : ${sanitizeEscPosText(d.cashier, 64)}`, '', width));
-  addLine(alignLeftRight(`Struk : ${sanitizeEscPosText(d.transaction_code, 64)}`, '', width));
+  const codeMax = Math.max(12, width - 4);
+  addLine(alignLeftRight(`Tgl  : ${dateStr} ${timeStr}`, '', width));
+  addLine(alignLeftRight(`Kasir: ${sanitizeEscPosText(d.cashier, Math.max(10, width - 7))}`, '', width));
+  addLine(alignLeftRight(`No   : ${sanitizeEscPosText(d.transaction_code, codeMax)}`, '', width));
   addLine('-'.repeat(width));
 
   for (const item of d.items) {

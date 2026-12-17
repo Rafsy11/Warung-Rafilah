@@ -3,7 +3,7 @@
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import React, { useState, useCallback } from 'react';
 import {
-  FileSpreadsheet, Loader2, Calendar, RefreshCw, AlertTriangle,
+  FileSpreadsheet, Loader2, RefreshCw, AlertTriangle,
 } from 'lucide-react';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import { slugifyStoreName } from '@/lib/store-settings-types';
@@ -183,7 +183,7 @@ export default function FinancialAccountingTab() {
           </div>
 
           <div className="fahinex-input-group flex items-center gap-1.5 bg-surface-container-low px-2.5 py-1.5 rounded-lg border border-outline-variant text-xs">
-            <Calendar size={14} className="text-on-surface-variant" aria-hidden="true" />
+            <span className="text-[0.6875rem] font-medium text-on-surface-variant hidden sm:inline">Dari</span>
             <input
               type="date"
               aria-label="Tanggal mulai"

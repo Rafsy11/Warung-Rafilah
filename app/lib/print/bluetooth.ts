@@ -66,7 +66,8 @@ export function generateEscPosCommands(
   const dateStr = `${ts.toLocaleDateString('id-ID')} ${ts.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}`;
 
   text += `${ESC}a\x00`;
-  text += `No   : ${stripControlBytes(data.transaction_code, 64)}\n`;
+  const codeMax = Math.max(12, width - 4);
+  text += `No: ${stripControlBytes(data.transaction_code, codeMax)}\n`;
   text += `Waktu: ${dateStr}\n`;
   text += `Kasir: ${stripControlBytes(data.cashier, 64)}\n`;
   text += '-'.repeat(width) + '\n';
