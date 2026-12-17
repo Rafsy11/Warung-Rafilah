@@ -37,7 +37,6 @@ import { POST as openShiftRoute } from '../app/api/cashier-sessions/open/route';
 import { GET as salesGet, POST as salesPost } from '../app/api/sales/route';
 import { GET as dailySummaryGet } from '../app/api/sales/daily-summary/route';
 import { GET as netProfitGet } from '../app/api/reports/net-profit/route';
-import { GET as customersGet, POST as customersPost } from '../app/api/customers/route';
 import { GET as storeSettingsGet, PATCH as storeSettingsPatch } from '../app/api/store-settings/route';
 import { GET as staffGet, POST as staffPost } from '../app/api/staff/route';
 import { PATCH as staffPatch } from '../app/api/staff/[id]/route';
@@ -324,7 +323,7 @@ test('Multi-tenant migrations 026-028 preserve existing data and enforce Postgre
       assert.equal(histA.history.length, 0);
     });
 
-    await t.test('sales, v_daily_summary (security_invoker), net-profit, customers, store-settings, and staff are isolated', async () => {
+    await t.test('sales, v_daily_summary (security_invoker), net-profit, payment feature flags, store-settings, and staff are isolated', async () => {
       // Open shifts for both owners
       assert.equal((await openShiftRoute(new NextRequest('http://localhost/api/cashier-sessions/open', { method: 'POST', headers: headersA, body: JSON.stringify({ startingCash: 100000 }) }))).status, 201);
       assert.equal((await openShiftRoute(new NextRequest('http://localhost/api/cashier-sessions/open', { method: 'POST', headers: headersB, body: JSON.stringify({ startingCash: 250000 }) }))).status, 201);
@@ -362,21 +361,72 @@ test('Multi-tenant migrations 026-028 preserve existing data and enforce Postgre
       assert.equal(profitA.gross_revenue, 0);
       assert.equal(profitB.gross_revenue, 38000);
       assert.equal(profitB.gross_margin, 10000); // 2 * (19000 - 14000)
+      assert.equal('total_receivable' in profitB.balance_sheet, false);
+      assert.equal(profitB.balance_sheet.total_store_wealth, profitB.balance_sheet.total_inventory_valuation);
 
-      // Customers isolated
-      assert.equal((await customersPost(new NextRequest('http://localhost/api/customers', { method: 'POST', headers: headersB, body: JSON.stringify({ name: 'Pelanggan Khusus B', credit_limit: 200000 }) }))).status, 201);
-      const custA = await (await customersGet(new NextRequest('http://localhost/api/customers', { headers: headersA }))).json();
-      const custB = await (await customersGet(new NextRequest('http://localhost/api/customers', { headers: headersB }))).json();
-      assert.equal(custA.items.length, 0);
-      assert.equal(custB.items.length, 1);
-
-      // Store settings isolated per outlet
-      assert.equal((await storeSettingsPatch(new NextRequest('http://localhost/api/store-settings', { method: 'PATCH', headers: headersB, body: JSON.stringify({ store_name: 'Toko B Baru', receipt_footer: 'Footer Khusus B' }) }))).status, 200);
+      // Store settings & payment feature flags isolated per outlet
+      assert.equal(
+        (
+          await storeSettingsPatch(
+            new NextRequest('http://localhost/api/store-settings', {
+              method: 'PATCH',
+              headers: headersB,
+              body: JSON.stringify({
+                store_name: 'Toko B Baru',
+                receipt_footer: 'Footer Khusus B',
+                split_payment_enabled: true,
+                transfer_payment_enabled: true,
+                receipt_paper_width: 80,
+              }),
+            })
+          )
+        ).status,
+        200
+      );
       const setA = await (await storeSettingsGet(new NextRequest('http://localhost/api/store-settings', { headers: headersA }))).json();
       const setB = await (await storeSettingsGet(new NextRequest('http://localhost/api/store-settings', { headers: headersB }))).json();
       assert.notEqual(setA.store_name, 'Toko B Baru');
+      assert.equal(setA.split_payment_enabled, false);
+      assert.equal(setA.transfer_payment_enabled, false);
+      assert.equal(setA.receipt_paper_width, 58);
       assert.equal(setB.store_name, 'Toko B Baru');
       assert.equal(setB.receipt_footer, 'Footer Khusus B');
+      assert.equal(setB.split_payment_enabled, true);
+      assert.equal(setB.transfer_payment_enabled, true);
+      assert.equal(setB.receipt_paper_width, 80);
+
+      // Tenant B TRANSFER sale succeeds while Tenant A TRANSFER sale remains blocked (403)
+      const transferB = await salesPost(
+        new NextRequest('http://localhost/api/sales', {
+          method: 'POST',
+          headers: headersB,
+          body: JSON.stringify({
+            checkout_key: randomUUID(),
+            total_amount: 15000,
+            payment_method: 'TRANSFER',
+            payment_received: 15000,
+            change_given: 0,
+            items: [{ is_manual: true, custom_name: 'Paket B', quantity: 1, unit_price: 15000, subtotal: 15000 }],
+          }),
+        })
+      );
+      assert.equal(transferB.status, 201, await transferB.clone().text());
+
+      const transferA = await salesPost(
+        new NextRequest('http://localhost/api/sales', {
+          method: 'POST',
+          headers: headersA,
+          body: JSON.stringify({
+            checkout_key: randomUUID(),
+            total_amount: 15000,
+            payment_method: 'TRANSFER',
+            payment_received: 15000,
+            change_given: 0,
+            items: [{ is_manual: true, custom_name: 'Paket A', quantity: 1, unit_price: 15000, subtotal: 15000 }],
+          }),
+        })
+      );
+      assert.equal(transferA.status, 403);
 
       // Staff isolated: Tenant B creates staff, invisible to Tenant A, and Tenant A cannot modify Tenant B's staff
       const newStaffBRes = await staffPost(

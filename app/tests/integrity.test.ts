@@ -25,6 +25,7 @@ import { POST as logout } from '../app/api/auth/logout/route';
 import { proxy } from '../proxy';
 import NativePg from 'pg';
 import { POST as openShift } from '../app/api/cashier-sessions/open/route';
+import { PATCH as patchSettings } from '../app/api/store-settings/route';
 import { signAiConfirmationToken } from '../lib/ai/confirmation';
 
 test('upgrade preserves existing rows; financial routes keep ledger invariants', async (t) => {
@@ -96,23 +97,51 @@ test('upgrade preserves existing rows; financial routes keep ledger invariants',
       assert.equal(Number((await client.query('SELECT stock_qty FROM warung.products WHERE id=$1',[product])).rows[0].stock_qty),99);
       assert.equal((await client.query("SELECT count(*)::int AS n FROM warung.stock_movements WHERE movement_type='sale'")).rows[0].n,1);
     });
-    await t.test('debt deposit is preserved in the server receipt',async()=>{
-      const response=await checkout(req(sale({payment_method:'DEBT',customer_id:customer,payment_received:3000})));
-      assert.equal(response.status,201,await response.clone().text());
-      assert.equal((await response.json()).receipt.payment_received,3000);
-      assert.equal(Number((await client.query('SELECT current_debt FROM warung.customers WHERE id=$1',[customer])).rows[0].current_debt),57000);
+    await t.test('DEBT is rejected, SPLIT and TRANSFER require store toggle enabled, and succeed once enabled',async()=>{
+      // DEBT is permanently retired -> 400
+      const debtRes=await checkout(req(sale({payment_method:'DEBT',payment_received:3000})));
+      assert.equal(debtRes.status,400);
+      // SPLIT & TRANSFER are disabled by default -> 403 feature_disabled
+      const disabledSplit=await checkout(req(sale({payment_method:'SPLIT',split_cash_amount:4000,split_qris_amount:6000})));
+      assert.equal(disabledSplit.status,403);
+      assert.equal((await disabledSplit.json()).error.code,'feature_disabled');
+      const disabledTransfer=await checkout(req(sale({payment_method:'TRANSFER',payment_received:10000})));
+      assert.equal(disabledTransfer.status,403);
+      assert.equal((await disabledTransfer.json()).error.code,'feature_disabled');
+
+      // Enable both toggles in outlet settings
+      const enableRes=await patchSettings(new NextRequest('http://localhost/api/store-settings',{method:'PATCH',headers:{'content-type':'application/json','x-user-id':owner,'x-user-role':'owner'},body:JSON.stringify({split_payment_enabled:true,transfer_payment_enabled:true})}));
+      assert.equal(enableRes.status,200);
+
+      // TRANSFER succeeds immediately
+      const transferSale=await checkout(req({checkout_key:randomUUID(),total_amount:10000,payment_method:'TRANSFER',payment_received:10000,change_given:0,items:[{is_manual:true,custom_name:'Jasa Bungkus',quantity:1,unit_price:10000,subtotal:10000}]}));
+      assert.equal(transferSale.status,201,await transferSale.clone().text());
+      assert.equal((await transferSale.json()).receipt.payment_method,'TRANSFER');
+
+      // SPLIT creates pending QRIS sale & preserves split amounts, then cleanly cancels
+      const splitSale=await checkout(req({checkout_key:randomUUID(),total_amount:10000,payment_method:'SPLIT',payment_received:4000,split_cash_amount:4000,split_qris_amount:6000,change_given:0,items:[{is_manual:true,custom_name:'Paket Mix',quantity:1,unit_price:10000,subtotal:10000}]}));
+      assert.equal(splitSale.status,201,await splitSale.clone().text());
+      const splitBody=await splitSale.json();
+      assert.equal(splitBody.status,'pending');
+      assert.equal(splitBody.receipt.split_cash_amount,4000);
+      assert.equal(splitBody.receipt.split_qris_amount,6000);
+      assert.equal((await cancel(req({saleId:splitBody.saleId}))).status,200);
     });
-    await t.test('AI debt payment requires signed token, writes cash ledger, and rejects negative payments',async()=>{
+    await t.test('AI mutations require signed HMAC token, reject retired SETTLE_DEBT_EXEC, and reject non-positive stock quantities',async()=>{
       // Unverified confirmed=true without server-issued HMAC token must be rejected
-      const forged=await ai(req({prompt:'bayar hutang',productId:customer,action:'SETTLE_DEBT_EXEC',quantity:7000,confirmed:true}));
+      const forged=await ai(req({prompt:'tambah stok',productId:product,action:'RESTOCK',quantity:5,confirmed:true}));
       assert.equal(forged.status,403);
-      const validToken=signAiConfirmationToken({userId:owner,action:'SETTLE_DEBT_EXEC',targetId:customer,quantity:7000});
-      const response=await ai(req({prompt:'bayar hutang',productId:customer,action:'SETTLE_DEBT_EXEC',quantity:7000,confirmed:true,confirmationToken:validToken}));
-      assert.equal(response.status,200,await response.clone().text());
-      const ledger=(await client.query("SELECT amount,session_id,payment_method FROM warung.debt_ledger WHERE entry_type='debt_paid'")).rows[0];
-      assert.equal(Number(ledger.amount),7000);assert.equal(ledger.session_id,shift);assert.equal(ledger.payment_method,'cash');
-      const negToken=signAiConfirmationToken({userId:owner,action:'SETTLE_DEBT_EXEC',targetId:customer,quantity:-1});
-      assert.ok((await ai(req({prompt:'bayar',productId:customer,action:'SETTLE_DEBT_EXEC',quantity:-1,confirmed:true,confirmationToken:negToken}))).status>=400);
+      // Retired SETTLE_DEBT_EXEC action is rejected even with signed token
+      const retiredToken=signAiConfirmationToken({userId:owner,action:'SETTLE_DEBT_EXEC',targetId:customer,quantity:7000});
+      assert.equal((await ai(req({prompt:'bayar hutang',productId:customer,action:'SETTLE_DEBT_EXEC',quantity:7000,confirmed:true,confirmationToken:retiredToken}))).status,400);
+      // Signed RESTOCK with positive qty succeeds and writes stock_movements
+      const validToken=signAiConfirmationToken({userId:owner,action:'RESTOCK',targetId:product,quantity:2,movementType:'restock'});
+      const okRes=await ai(req({prompt:'tambah stok test 2',productId:product,action:'RESTOCK',quantity:2,confirmed:true,confirmationToken:validToken}));
+      assert.equal(okRes.status,200,await okRes.clone().text());
+      assert.equal(Number((await client.query('SELECT stock_qty FROM warung.products WHERE id=$1',[product])).rows[0].stock_qty),101);
+      // Signed RESTOCK with negative qty must be rejected
+      const negToken=signAiConfirmationToken({userId:owner,action:'RESTOCK',targetId:product,quantity:-1});
+      assert.ok((await ai(req({prompt:'tambah',productId:product,action:'RESTOCK',quantity:-1,confirmed:true,confirmationToken:negToken}))).status>=400);
     });
     await t.test('pending consignment excluded; cashier cancellation restores stock and cleans consignment ledger',async()=>{
       await client.query('UPDATE warung.products SET is_consignment=true,consignment_supplier_name=$1,consignment_cost_share=6000 WHERE id=$2',['Supplier',product]);

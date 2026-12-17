@@ -4,6 +4,22 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Camera, X, RefreshCw, Zap, Image as ImageIcon } from 'lucide-react';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 import { cameraErrorMessage } from '@/lib/camera-errors';
+import { detectCameraPlatform, type CameraPlatform } from '@/lib/device/device-preferences';
+
+const CAMERA_PERMISSION_GUIDANCE: Record<CameraPlatform, { waiting: string; denied: string }> = {
+  ios: {
+    waiting: 'Menunggu izin kamera… Jika belum muncul, buka Pengaturan iOS → Safari → Kamera dan pilih Izinkan.',
+    denied: 'Buka ikon "aA" / Pengaturan Situs di bilah alamat Safari → Pengaturan Situs Web → Kamera → Izinkan, lalu coba lagi.',
+  },
+  android: {
+    waiting: 'Menunggu izin kamera… Jika belum muncul, periksa izin situs browser dan izin Kamera di Pengaturan Android.',
+    denied: 'Ketuk ikon kontrol situs di samping alamat URL → Izin → Kamera → Izinkan, lalu coba lagi.',
+  },
+  desktop: {
+    waiting: 'Menunggu izin kamera… Periksa popup izin kamera di bilah alamat browser Anda.',
+    denied: 'Klik ikon gembok atau kamera di bilah alamat browser → Izin Situs → Kamera → Izinkan, lalu muat ulang.',
+  },
+};
 
 type Props = { onScanSuccess: (barcode: string) => Promise<void> | void; onClose: () => void };
 type CameraResource = { scanner: Html5Qrcode; host: HTMLDivElement; pending: Promise<unknown> | null; disposed: boolean };
@@ -33,6 +49,8 @@ export default function CameraScannerModal({ onScanSuccess, onClose }: Props) {
   const [facing, setFacing] = useState<'environment' | 'user'>('environment');
   const [torch, setTorch] = useState(false);
   const [torchAvailable, setTorchAvailable] = useState(false);
+  const platform = detectCameraPlatform();
+  const permissionCopy = CAMERA_PERMISSION_GUIDANCE[platform];
 
   useEffect(() => { callback.current = onScanSuccess; }, [onScanSuccess]);
   useEffect(() => {
@@ -90,7 +108,7 @@ export default function CameraScannerModal({ onScanSuccess, onClose }: Props) {
     if (busy.current || !alive.current) return;
     setError(''); setFeedback(''); detected.current = false;
     if (!window.isSecureContext) { setError('Kamera membutuhkan HTTPS. Buka POS melalui domain HTTPS yang biasa digunakan.'); return; }
-    if (!navigator.mediaDevices?.getUserMedia) { setError('Akses kamera tidak tersedia. Buka di Chrome atau gunakan foto barcode.'); return; }
+    if (!navigator.mediaDevices?.getUserMedia) { setError('Akses kamera tidak tersedia pada browser ini. Gunakan foto barcode sebagai alternatif.'); return; }
     busy.current = true; setState('starting'); setTorch(false); setTorchAvailable(false);
     const active = getResource();
     // A tap starts one stream; no automatic permission request on mount.
@@ -139,8 +157,8 @@ export default function CameraScannerModal({ onScanSuccess, onClose }: Props) {
     <p>Arahkan kamera ke barcode barang. Setelah terbaca, tekan “Scan lagi” untuk barang berikutnya.</p>
     <div ref={mount} className="camera-view" />
     <div aria-live="polite" className="camera-status">
-      {pending && <p>{state === 'starting' ? 'Menunggu izin kamera… Jika belum muncul, periksa izin situs dan izin Kamera untuk Chrome di pengaturan Android.' : 'Membaca foto…'}</p>}
-      {error && <div role="alert"><p>{error}</p>{/izin/i.test(error) && <p>Buka kontrol situs di samping alamat → Izin → Kamera. Izinkan juga kamera untuk Chrome di pengaturan Android, lalu coba lagi.</p>}</div>}
+      {pending && <p>{state === 'starting' ? permissionCopy.waiting : 'Membaca foto…'}</p>}
+      {error && <div role="alert"><p>{error}</p>{/izin/i.test(error) && <p>{permissionCopy.denied}</p>}</div>}
       {feedback && <p>Barcode terbaca: <strong>{feedback}</strong></p>}
     </div>
     <div className="camera-actions">

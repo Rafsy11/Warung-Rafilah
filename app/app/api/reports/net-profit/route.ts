@@ -31,8 +31,8 @@ export async function GET(req: NextRequest) {
   const [startIso, endIso] = wibDateRangeBounds(startDate, endDate);
 
   try {
-    // Run all 7 reporting queries inside one read-only tenant RLS transaction (1 connection, PgBouncer-safe)
-    const { marginRes, discountRes, paymentMethodRes, shrinkRes, consignRes, debtRes, inventoryRes } =
+    // Run all 6 reporting queries inside one read-only tenant RLS transaction (1 connection, PgBouncer-safe)
+    const { marginRes, discountRes, paymentMethodRes, shrinkRes, consignRes, inventoryRes } =
       await withTenantRead(tenantCtx, async client => {
         const marginRes = await client.query(
           `SELECT COALESCE(SUM(si.subtotal - (COALESCE(si.consignment_cost_snapshot, (SELECT cl.cost_share FROM warung.consignment_ledger cl WHERE cl.sale_item_id=si.id LIMIT 1), si.cost_price_snapshot) * si.qty)), 0)::float as gross_margin,
@@ -90,9 +90,6 @@ export async function GET(req: NextRequest) {
              AND paid_at < $2::timestamptz`,
           [startIso, endIso]
         );
-        const debtRes = await client.query(
-          'SELECT COALESCE(SUM(current_debt), 0)::float as total_receivable FROM warung.customers WHERE is_active = true'
-        );
         const inventoryRes = await client.query(
           `SELECT COALESCE(SUM(stock_qty * cost_price), 0)::float as total_inventory_valuation,
                   COALESCE(COUNT(id), 0)::int as total_active_items,
@@ -100,7 +97,7 @@ export async function GET(req: NextRequest) {
            FROM warung.products
            WHERE is_active = true`
         );
-        return { marginRes, discountRes, paymentMethodRes, shrinkRes, consignRes, debtRes, inventoryRes };
+        return { marginRes, discountRes, paymentMethodRes, shrinkRes, consignRes, inventoryRes };
       });
 
     const totalDiscounts = Number(discountRes.rows[0].total_discounts);
@@ -113,7 +110,6 @@ export async function GET(req: NextRequest) {
     const consignmentCost = Number(consignRes.rows[0].consignment_cost);
     const netProfit = grossMargin - shrinkageLoss;
 
-    const totalReceivable = Number(debtRes.rows[0].total_receivable);
     const totalInventoryValuation = Number(inventoryRes.rows[0].total_inventory_valuation);
     const totalActiveItems = Number(inventoryRes.rows[0].total_active_items);
     const lowStockCount = Number(inventoryRes.rows[0].low_stock_count);
@@ -137,11 +133,10 @@ export async function GET(req: NextRequest) {
       unknown_shrinkage_cost_count: shrinkRes.rows[0].unknown_cost_count,
       payment_methods: paymentMethodRes.rows,
       balance_sheet: {
-        total_receivable: totalReceivable,
         total_inventory_valuation: totalInventoryValuation,
         total_active_items: totalActiveItems,
         low_stock_count: lowStockCount,
-        total_store_wealth: totalReceivable + totalInventoryValuation,
+        total_store_wealth: totalInventoryValuation,
       },
     });
   } catch (err) {

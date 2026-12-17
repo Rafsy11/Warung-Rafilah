@@ -16,7 +16,6 @@ import { GET as priceHistoryGet } from '../app/api/products/[id]/price-history/r
 import { GET as procurementGet } from '../app/api/products/procurement-list/route';
 import { GET as productsGet } from '../app/api/products/route';
 import { GET as expiringGet } from '../app/api/products/expiring-soon/route';
-import { POST as customersPost } from '../app/api/customers/route';
 import { POST as discountsPost } from '../app/api/discounts/route';
 import { POST as salesPost } from '../app/api/sales/route';
 import { GET as saleDetailGet } from '../app/api/sales/[id]/route';
@@ -177,17 +176,41 @@ test('Phase A backend routes enforce RBAC, validation, manual items, discount po
       assert.equal('gross_margin' in sumJson, false);
     });
 
-    await t.test('input validation preserves credit_limit=0, caps % discount at 100, and rejects malformed query params', async () => {
-      const custRes = await customersPost(
-        new NextRequest('http://localhost/api/customers', {
+    await t.test('input validation rejects retired DEBT, enforces payment toggles, caps % discount at 100, and rejects malformed query params', async () => {
+      const debtRes = await salesPost(
+        new NextRequest('http://localhost/api/sales', {
           method: 'POST',
-          headers: { 'content-type': 'application/json', 'x-user-id': ownerId, 'x-user-role': 'owner' },
-          body: JSON.stringify({ name: 'Pelanggan Nol Limit', credit_limit: 0 }),
+          headers: { 'content-type': 'application/json', 'x-user-id': cashierId, 'x-user-role': 'cashier' },
+          body: JSON.stringify({
+            checkout_key: randomUUID(),
+            total_amount: 3500,
+            payment_method: 'DEBT',
+            payment_received: 0,
+            change_given: 0,
+            items: [{ product_id: prodId, quantity: 1, unit_price: 3500, subtotal: 3500 }],
+          }),
         })
       );
-      assert.equal(custRes.status, 201);
-      const custJson = await custRes.json();
-      assert.equal(Number(custJson.customer.credit_limit), 0);
+      assert.equal(debtRes.status, 400);
+
+      const splitBlockedRes = await salesPost(
+        new NextRequest('http://localhost/api/sales', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-user-id': cashierId, 'x-user-role': 'cashier' },
+          body: JSON.stringify({
+            checkout_key: randomUUID(),
+            total_amount: 3500,
+            payment_method: 'SPLIT',
+            payment_received: 1500,
+            split_cash_amount: 1500,
+            split_qris_amount: 2000,
+            change_given: 0,
+            items: [{ product_id: prodId, quantity: 1, unit_price: 3500, subtotal: 3500 }],
+          }),
+        })
+      );
+      assert.equal(splitBlockedRes.status, 403);
+      assert.equal((await splitBlockedRes.json()).error.code, 'feature_disabled');
 
       const badDiscRes = await discountsPost(
         new NextRequest('http://localhost/api/discounts', {

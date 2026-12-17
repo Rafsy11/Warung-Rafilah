@@ -117,9 +117,8 @@ class _FahinexTestServerHandler(http.server.BaseHTTPRequestHandler):
                     "consignment_cost": 100_000,
                     "net_profit": 630_000,
                     "balance_sheet": {
-                        "total_receivable": 150_000,
                         "total_inventory_valuation": 8_000_000,
-                        "total_store_wealth": 8_150_000,
+                        "total_store_wealth": 8_000_000,
                     },
                 },
             )
@@ -233,8 +232,32 @@ class TestCLISubprocessE2E:
             assert pnl_meta["net_profit"] == 630_000
             raw_pnl = open(pnl_csv, "rb").read()
             assert raw_pnl.startswith(b"\xef\xbb\xbf")
-            assert "630000" in raw_pnl.decode("utf-8-sig")
+            pnl_decoded = raw_pnl.decode("utf-8-sig")
+            assert "630000" in pnl_decoded
+            assert "Piutang" not in pnl_decoded
             print(f"  Net-Profit CSV artifact: {pnl_csv} ({len(raw_pnl)} bytes)")
+
+            # 6b. Dry-run settings update with payment toggles & paper width
+            settings_dry = self._run(
+                [
+                    *base_args,
+                    "settings",
+                    "update",
+                    "--split-payment",
+                    "--transfer-payment",
+                    "--paper-width",
+                    "80",
+                    "--dry-run",
+                ]
+            )
+            assert settings_dry.returncode == 0, settings_dry.stderr
+            settings_payload = json.loads(settings_dry.stdout)
+            assert settings_payload["dry_run"] is True
+            assert settings_payload["payload"] == {
+                "receipt_paper_width": 80,
+                "split_payment_enabled": True,
+                "transfer_payment_enabled": True,
+            }
 
             # 7. Logout revokes session
             logout = self._run([*base_args, "auth", "logout"])

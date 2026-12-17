@@ -13,7 +13,6 @@ import click
 from cli_anything.fahinex import __version__
 from cli_anything.fahinex.core import (
     auth as auth_ops,
-    customers as customer_ops,
     products as product_ops,
     reports as report_ops,
     sales as sales_ops,
@@ -85,7 +84,7 @@ def _handle_error(ctx: CliContext, err: Exception) -> None:
 
 
 REPL_COMMANDS = {
-    "ops health": "Check backend DB & migration 025 readiness",
+    "ops health": "Check backend DB & migration readiness",
     "ops status": "Inspect local CLI session & public store info",
     "auth login": "Sign in with username and PIN",
     "auth whoami": "Show currently authenticated user",
@@ -102,8 +101,8 @@ REPL_COMMANDS = {
     "shift active": "Inspect active cashier shift",
     "shift cash-status": "Inspect real-time cash drawer balance",
     "report net-profit": "Operational P&L & balance sheet (owner)",
-    "customer list": "List active customers and credit balances",
     "settings get": "Inspect store settings",
+    "settings update": "Update store profile, payment toggles, and paper width",
     "help": "Show command reference",
     "quit / exit": "Leave interactive REPL",
 }
@@ -674,95 +673,11 @@ def report_export_net_profit_csv(
         _handle_error(ctx, err)
 
 
-# ── CUSTOMER GROUP ────────────────────────────────────────────────────────────
-
-@cli.group()
-def customer() -> None:
-    """Customer registry and credit/bon payment operations."""
-
-
-@customer.command("list")
-@click.option("--search", "-s", default=None)
-@click.pass_obj
-def customer_list(ctx: CliContext, search: str | None) -> None:
-    """List active customers."""
-    try:
-        data = customer_ops.list_customers(ctx.client, search=search)
-        items = data.get("items") or []
-        rows = [
-            [str(c.get("name", "")), str(c.get("phone") or "-"), str(c.get("current_debt", 0)), str(c.get("credit_limit", 0))]
-            for c in items
-        ]
-        _emit_table(ctx, data, ["Nama", "Telepon", "Hutang", "Limit Kredit"], rows, title="Daftar Pelanggan")
-    except Exception as err:  # noqa: BLE001
-        _handle_error(ctx, err)
-
-
-@customer.command("create")
-@click.option("--name", required=True)
-@click.option("--phone", default="")
-@click.option("--address", default="")
-@click.option("--credit-limit", type=float, default=500_000)
-@click.option("--dry-run", is_flag=True, default=False)
-@click.pass_obj
-def customer_create(
-    ctx: CliContext,
-    name: str,
-    phone: str,
-    address: str,
-    credit_limit: float,
-    dry_run: bool,
-) -> None:
-    """Create a customer profile (owner-only)."""
-    try:
-        data = customer_ops.create_customer(
-            ctx.client,
-            name=name,
-            phone=phone,
-            address=address,
-            credit_limit=credit_limit,
-            dry_run=dry_run,
-        )
-        _emit(ctx, data, title="Tambah Pelanggan")
-    except Exception as err:  # noqa: BLE001
-        _handle_error(ctx, err)
-
-
-@customer.command("pay-debt")
-@click.argument("customer_id")
-@click.option("--amount", type=float, required=True)
-@click.option("--method", "payment_method", type=click.Choice(["cash", "qris", "transfer"]), default="cash")
-@click.option("--note", default="Pembayaran hutang via CLI")
-@click.option("--dry-run", is_flag=True, default=False)
-@click.pass_obj
-def customer_pay_debt(
-    ctx: CliContext,
-    customer_id: str,
-    amount: float,
-    payment_method: str,
-    note: str,
-    dry_run: bool,
-) -> None:
-    """Record a customer debt payment."""
-    try:
-        data = customer_ops.pay_debt(
-            ctx.client,
-            customer_id=customer_id,
-            amount=amount,
-            payment_method=payment_method,
-            note=note,
-            dry_run=dry_run,
-        )
-        _emit(ctx, data, title="Pembayaran Hutang")
-    except Exception as err:  # noqa: BLE001
-        _handle_error(ctx, err)
-
-
 # ── SETTINGS GROUP ────────────────────────────────────────────────────────────
 
 @cli.group()
 def settings() -> None:
-    """Store profile and printer/QRIS configuration."""
+    """Store profile, payment policy, and printer/QRIS configuration."""
 
 
 @settings.command("public")
@@ -793,6 +708,9 @@ def settings_get(ctx: CliContext) -> None:
 @click.option("--store-phone", default=None)
 @click.option("--receipt-footer", default=None)
 @click.option("--print-mode", type=click.Choice(["browser", "cups", "bluetooth"]), default=None)
+@click.option("--paper-width", type=click.Choice(["58", "80"]), default=None, help="Thermal receipt paper width in mm (58 or 80).")
+@click.option("--split-payment/--no-split-payment", "split_payment", default=None, help="Enable or disable split payment (Cash + QRIS).")
+@click.option("--transfer-payment/--no-transfer-payment", "transfer_payment", default=None, help="Enable or disable Bank Transfer / EDC payment.")
 @click.option("--dry-run", is_flag=True, default=False)
 @click.pass_obj
 def settings_update(
@@ -802,9 +720,12 @@ def settings_update(
     store_phone: str | None,
     receipt_footer: str | None,
     print_mode: str | None,
+    paper_width: str | None,
+    split_payment: bool | None,
+    transfer_payment: bool | None,
     dry_run: bool,
 ) -> None:
-    """Update store profile settings (owner-only)."""
+    """Update store profile, payment toggles, and printer defaults (owner-only)."""
     patch: dict[str, Any] = {}
     if store_name is not None:
         patch["store_name"] = store_name
@@ -816,6 +737,12 @@ def settings_update(
         patch["receipt_footer"] = receipt_footer
     if print_mode is not None:
         patch["print_mode"] = print_mode
+    if paper_width is not None:
+        patch["receipt_paper_width"] = int(paper_width)
+    if split_payment is not None:
+        patch["split_payment_enabled"] = split_payment
+    if transfer_payment is not None:
+        patch["transfer_payment_enabled"] = transfer_payment
     if not patch:
         _handle_error(ctx, ValueError("Sertakan minimal satu opsi untuk diperbarui."))
     try:

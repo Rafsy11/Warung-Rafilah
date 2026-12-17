@@ -19,7 +19,6 @@ type HotkeysConfig = {
   onAltC?:   () => void;
   onAltN?:   () => void;
   onAltP?:   () => void;
-  onAltS?:   () => void;
   onAsterisk?: () => void;
 };
 
@@ -181,11 +180,6 @@ export function useGlobalHotkeys(config: HotkeysConfig) {
         if ((e.key === 'p' || e.key === 'P') && config.onAltP) {
           e.preventDefault();
           config.onAltP();
-          return;
-        }
-        if ((e.key === 's' || e.key === 'S') && config.onAltS) {
-          e.preventDefault();
-          config.onAltS();
           return;
         }
       }

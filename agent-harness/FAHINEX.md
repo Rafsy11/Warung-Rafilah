@@ -20,8 +20,7 @@ Fahinex POS is a full-stack retail Point-of-Sale and UMKM inventory/accounting s
 | `sales` | `list`, `get`, `summary`, `performance`, `checkout`, `cancel`, `confirm-manual` | `/api/sales`, `/api/sales/[id]`, `/api/sales/daily-summary`, `/api/sales/product-performance`, `/api/sales/cancel`, `/api/sales/confirm-manual` |
 | `shift` | `active`, `open`, `close`, `cash-status`, `history` | `/api/cashier-sessions/active`, `/api/cashier-sessions/open`, `/api/cashier-sessions/close`, `/api/cashier-sessions/cash-status`, `/api/cashier-sessions` |
 | `report` | `net-profit`, `consignment`, `export-net-profit-csv` | `/api/reports/net-profit`, `/api/consignment/ledger` |
-| `customer` | `list`, `create`, `update`, `history`, `pay-debt` | `/api/customers`, `/api/customers/[id]`, `/api/customers/[id]/history`, `/api/customers/[id]/pay-debt` |
-| `settings` | `get`, `public`, `update` | `/api/store-settings`, `/api/store-settings/public` |
+| `settings` | `get`, `public`, `update` (`--split-payment`, `--transfer-payment`, `--paper-width`) | `/api/store-settings`, `/api/store-settings/public` |
 
 ## 3. Agent-Native Design Guarantees
 

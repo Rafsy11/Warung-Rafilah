@@ -23,7 +23,10 @@ const SELECT_OUTLET_SETTINGS_SQL = `
     qris_image_data,
     receipt_footer,
     print_mode,
+    receipt_paper_width,
     auto_print_receipt,
+    split_payment_enabled,
+    transfer_payment_enabled,
     onboarding_dismissed,
     updated_at::text AS updated_at
   FROM core.outlets
@@ -41,7 +44,10 @@ const SELECT_DEFAULT_OUTLET_SQL = `
     qris_image_data,
     receipt_footer,
     print_mode,
+    receipt_paper_width,
     auto_print_receipt,
+    split_payment_enabled,
+    transfer_payment_enabled,
     onboarding_dismissed,
     updated_at::text AS updated_at
   FROM core.outlets
@@ -60,7 +66,10 @@ const SELECT_LEGACY_STORE_SETTINGS_SQL = `
     qris_image_data,
     receipt_footer,
     print_mode,
+    receipt_paper_width,
     auto_print_receipt,
+    split_payment_enabled,
+    transfer_payment_enabled,
     onboarding_dismissed,
     updated_at::text AS updated_at
   FROM core.store_settings
@@ -77,7 +86,10 @@ const OUTLET_COLUMN_MAP: Record<keyof StoreSettingsPatch, string> = {
   qris_image_data: 'qris_image_data',
   receipt_footer: 'receipt_footer',
   print_mode: 'print_mode',
+  receipt_paper_width: 'receipt_paper_width',
   auto_print_receipt: 'auto_print_receipt',
+  split_payment_enabled: 'split_payment_enabled',
+  transfer_payment_enabled: 'transfer_payment_enabled',
   onboarding_dismissed: 'onboarding_dismissed',
 };
 
@@ -177,7 +189,7 @@ export async function getPublicStoreBranding(tenantSlug?: string | null): Promis
  * @param ctx - Optional verified TenantContext.
  * @returns Updated StoreSettings record.
  * @example
- * const updated = await updateStoreSettings({ store_name: 'Toko Makmur' }, tenantContext);
+ * const updated = await updateStoreSettings({ split_payment_enabled: true }, tenantContext);
  */
 export async function updateStoreSettings(
   patch: StoreSettingsPatch,
@@ -211,7 +223,10 @@ export async function updateStoreSettings(
          qris_image_data,
          receipt_footer,
          print_mode,
+         receipt_paper_width,
          auto_print_receipt,
+         split_payment_enabled,
+         transfer_payment_enabled,
          onboarding_dismissed,
          updated_at::text AS updated_at`,
       outletValues

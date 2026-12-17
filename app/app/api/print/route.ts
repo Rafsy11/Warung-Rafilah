@@ -33,12 +33,13 @@ const receiptPayloadSchema = z.object({
     .max(200),
   total: z.number().finite().min(0).max(10_000_000_000),
   discount: z.number().finite().min(0).max(10_000_000_000).optional(),
-  payment_method: z.enum(['CASH', 'QRIS', 'SPLIT', 'DEBT']),
+  payment_method: z.enum(['CASH', 'QRIS', 'TRANSFER', 'SPLIT']),
   payment_received: z.number().finite().min(0).max(10_000_000_000),
   split_cash_amount: z.number().finite().min(0).max(10_000_000_000).optional(),
   split_qris_amount: z.number().finite().min(0).max(10_000_000_000).optional(),
   change: z.number().finite().min(0).max(10_000_000_000),
   timestamp: z.union([z.string(), z.date()]),
+  paper_width: z.union([z.literal(58), z.literal(80)]).optional(),
 });
 
 type ValidatedReceiptPayload = z.infer<typeof receiptPayloadSchema>;
@@ -70,7 +71,8 @@ function wrapText(text: string, width = 32): string[] {
 }
 
 function buildRawReceiptText(d: ValidatedReceiptPayload, store: StoreSettings): Buffer {
-  const width = 32;
+  const effectivePaperWidth = d.paper_width ?? store.receipt_paper_width ?? 58;
+  const width = effectivePaperWidth === 80 ? 48 : 32;
   const parts: Buffer[] = [];
 
   const storeName = sanitizeEscPosText(store.store_name, 64);
@@ -144,14 +146,8 @@ function buildRawReceiptText(d: ValidatedReceiptPayload, store: StoreSettings): 
     addLine(alignLeftRight('  - Tunai', (d.split_cash_amount || 0).toLocaleString('id-ID'), width));
     addLine(alignLeftRight('  - QRIS', (d.split_qris_amount || 0).toLocaleString('id-ID'), width));
     addLine(alignLeftRight('Kembali', d.change.toLocaleString('id-ID'), width));
-  } else if (method === 'DEBT') {
-    addLine(alignLeftRight('Bayar (BON)', '', width));
-    if (d.payment_received > 0) {
-      addLine(alignLeftRight('  - DP Tunai', d.payment_received.toLocaleString('id-ID'), width));
-      addLine(alignLeftRight('  - Sisa Bon', Math.max(0, d.total - d.payment_received).toLocaleString('id-ID'), width));
-    } else {
-      addLine(alignLeftRight('  - Sisa Bon', d.total.toLocaleString('id-ID'), width));
-    }
+  } else if (method === 'TRANSFER') {
+    addLine(alignLeftRight('Bayar (TRANSFER/EDC)', d.total.toLocaleString('id-ID'), width));
   } else {
     const isQrisOverpaid = method === 'QRIS' && (d.change > 0 || d.payment_received > d.total);
     const label = method === 'QRIS' ? 'Bayar (QRIS)' : 'Bayar (TUNAI)';

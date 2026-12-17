@@ -11,7 +11,6 @@ import { jakartaDate } from '@/lib/date';
 import { apiError, parseIntQueryParam, parseIsoDateParam, wibDateRangeBounds } from '@/lib/api/response';
 
 const DEFAULT_MAX_CASHIER_DISCOUNT_PCT = 25;
-const WEBHOOK_TIMEOUT_MS = 5_000;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const saleItemSchema = z
@@ -60,13 +59,12 @@ const saleRequestSchema = z.object({
   checkout_key: z.string().uuid(),
   total_amount: z.number().finite().nonnegative(),
   discount: z.number().finite().nonnegative().optional().default(0),
-  payment_method: z.enum(['CASH', 'QRIS', 'transfer', 'SPLIT', 'DEBT', 'debt']),
+  payment_method: z.enum(['CASH', 'QRIS', 'TRANSFER', 'transfer', 'SPLIT']),
   payment_received: z.number().finite().nonnegative().default(0),
   change_given: z.number().finite().nonnegative().default(0),
   items: z.array(saleItemSchema).min(1).max(200),
   split_cash_amount: z.number().finite().nonnegative().optional(),
   split_qris_amount: z.number().finite().nonnegative().optional(),
-  customer_id: z.string().uuid().optional(),
 });
 
 interface StockConflict {
@@ -187,11 +185,31 @@ export async function POST(request: NextRequest) {
       items,
       split_cash_amount,
       split_qris_amount,
-      customer_id,
     } = parsed.data;
+
+    const normalizedMethod = payment_method.toUpperCase() as 'CASH' | 'QRIS' | 'TRANSFER' | 'SPLIT';
 
     if (discount > submittedTotal) {
       return apiError('validation_error', 'Diskon tidak boleh lebih besar dari subtotal.', 400);
+    }
+
+    // Enforce optional payment methods against outlet settings on the server
+    if (normalizedMethod === 'SPLIT' || normalizedMethod === 'TRANSFER') {
+      const outletSettings = await getStoreSettings(tenantContext);
+      if (normalizedMethod === 'SPLIT' && !outletSettings.split_payment_enabled) {
+        return apiError(
+          'feature_disabled',
+          'Pembayaran gabungan sedang dinonaktifkan di pengaturan toko.',
+          403
+        );
+      }
+      if (normalizedMethod === 'TRANSFER' && !outletSettings.transfer_payment_enabled) {
+        return apiError(
+          'feature_disabled',
+          'Pembayaran transfer / EDC sedang dinonaktifkan di pengaturan toko.',
+          403
+        );
+      }
     }
 
     const client = await db.connect();
@@ -436,24 +454,27 @@ export async function POST(request: NextRequest) {
 
       const payable = Math.round((total_amount - discount) * 100) / 100;
       if (payable < 0) throw new Error('Diskon melebihi total.');
-      if (['CASH', 'QRIS', 'transfer'].includes(payment_method) && payment_received < payable) {
+      if ((normalizedMethod === 'CASH' || normalizedMethod === 'QRIS') && payment_received < payable) {
         throw new Error('Pembayaran kurang dari tagihan.');
       }
-      if (['DEBT', 'debt'].includes(payment_method) && payment_received > payable) {
-        throw new Error('DP melebihi tagihan.');
+      if (normalizedMethod === 'TRANSFER' && Math.abs((payment_received > 0 ? payment_received : payable) - payable) > 0.005) {
+        throw new Error('Nominal transfer / EDC harus sesuai total tagihan.');
       }
       if (
-        payment_method === 'SPLIT' &&
+        normalizedMethod === 'SPLIT' &&
         (split_cash_amount === undefined ||
           split_qris_amount === undefined ||
+          split_cash_amount <= 0 ||
+          split_qris_amount <= 0 ||
           split_cash_amount > payable ||
           Math.abs(split_cash_amount + split_qris_amount - payable) > 0.005)
       ) {
         throw new Error('Pembagian pembayaran tidak sesuai total.');
       }
-      const expectedChange = ['CASH', 'QRIS', 'transfer'].includes(payment_method)
-        ? Math.round((payment_received - payable) * 100) / 100
-        : 0;
+      const expectedChange =
+        normalizedMethod === 'CASH' || normalizedMethod === 'QRIS'
+          ? Math.round((payment_received - payable) * 100) / 100
+          : 0;
       if (Math.abs(change_given - expectedChange) > 0.005) {
         throw new Error('Kembalian tidak sesuai pembayaran.');
       }
@@ -472,89 +493,41 @@ export async function POST(request: NextRequest) {
 
       const transaction_code = `WRG-${randomUUID().replaceAll('-', '').slice(0, 24)}`;
       const finalAmount = payable;
-      const saleStatus = payment_method === 'QRIS' || payment_method === 'SPLIT' ? 'pending' : 'completed';
+      const saleStatus = normalizedMethod === 'QRIS' || normalizedMethod === 'SPLIT' ? 'pending' : 'completed';
 
-      let newCustomerDebt = 0;
-      const debtAdded = payment_method.toLowerCase() === 'debt' ? finalAmount - (payment_received || 0) : 0;
-
-      if (payment_method.toLowerCase() === 'debt') {
-        if (!customer_id) {
-          throw new Error('Pelanggan harus dipilih untuk transaksi hutang (bon).');
-        }
-        const custRes = await client.query(
-          'SELECT current_debt, credit_limit, name FROM warung.customers WHERE id = $1 AND is_active = true FOR UPDATE',
-          [customer_id]
-        );
-        if (custRes.rowCount === 0) {
-          throw new Error('Pelanggan tidak ditemukan atau tidak aktif.');
-        }
-
-        const customer = custRes.rows[0];
-        const currentDebt = Number(customer.current_debt);
-        const creditLimit = Number(customer.credit_limit);
-
-        if (currentDebt + debtAdded > creditLimit) {
-          throw new Error(
-            `Batas limit kredit terlampaui. Saldo hutang saat ini: Rp ${currentDebt.toLocaleString('id-ID')}, Limit: Rp ${creditLimit.toLocaleString('id-ID')}. Transaksi ini membutuhkan tambahan hutang Rp ${debtAdded.toLocaleString('id-ID')} (Total akumulasi: Rp ${(currentDebt + debtAdded).toLocaleString('id-ID')})`
-          );
-        }
-
-        const updDebtRes = await client.query(
-          'UPDATE warung.customers SET current_debt = current_debt + $1 WHERE id = $2 RETURNING current_debt',
-          [debtAdded, customer_id]
-        );
-        newCustomerDebt = Number(updDebtRes.rows[0].current_debt);
-      }
-
-      const dbSplitCash = payment_method === 'SPLIT' ? split_cash_amount || 0 : 0;
-      const dbSplitQris = payment_method === 'SPLIT' ? finalAmount - dbSplitCash : 0;
+      const dbSplitCash = normalizedMethod === 'SPLIT' ? split_cash_amount || 0 : 0;
+      const dbSplitQris = normalizedMethod === 'SPLIT' ? finalAmount - dbSplitCash : 0;
+      const recordedReceived =
+        normalizedMethod === 'SPLIT'
+          ? dbSplitCash
+          : normalizedMethod === 'QRIS' || normalizedMethod === 'TRANSFER'
+            ? payment_received > 0
+              ? payment_received
+              : finalAmount
+            : payment_received;
 
       const saleResult = await client.query(
         `INSERT INTO warung.sales
-         (transaction_code, cashier_id, subtotal, discount, total_amount, payment_method, payment_received, change_given, status, split_cash_amount, split_qris_amount, customer_id, session_id, checkout_key, request_hash)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
+         (transaction_code, cashier_id, subtotal, discount, total_amount, payment_method, payment_received, change_given, status, split_cash_amount, split_qris_amount, session_id, checkout_key, request_hash)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
         [
           transaction_code,
           cashier_id,
           total_amount,
           discount,
           finalAmount,
-          payment_method.toLowerCase(),
-          payment_method === 'SPLIT'
-            ? dbSplitCash
-            : payment_method === 'QRIS'
-              ? payment_received > 0
-                ? payment_received
-                : finalAmount
-              : payment_received,
+          normalizedMethod.toLowerCase(),
+          recordedReceived,
           change_given,
           saleStatus,
           dbSplitCash,
           dbSplitQris,
-          customer_id || null,
           session_id,
           checkout_key,
           requestHash,
         ]
       );
       const saleId = saleResult.rows[0].id as string;
-
-      if (payment_method.toLowerCase() === 'debt' && customer_id) {
-        await client.query(
-          `INSERT INTO warung.debt_ledger (customer_id, sale_id, entry_type, amount, balance_after, note, created_by)
-           VALUES ($1, $2, 'debt_added', $3, $4, $5, $6)`,
-          [
-            customer_id,
-            saleId,
-            debtAdded,
-            newCustomerDebt,
-            payment_received > 0
-              ? `Penambahan sisa hutang setelah DP Rp ${payment_received.toLocaleString('id-ID')} dari transaksi ritel ${transaction_code}`
-              : `Penambahan hutang dari transaksi ritel ${transaction_code}`,
-            cashier_id,
-          ]
-        );
-      }
 
       // Check stock & perform auto-conversion only for catalog items with deficit
       const conflicts: StockConflict[] = [];
@@ -742,8 +715,8 @@ export async function POST(request: NextRequest) {
           items: receiptItems,
           total: finalAmount,
           discount,
-          payment_method: payment_method.toUpperCase(),
-          payment_received: payment_method === 'SPLIT' ? dbSplitCash : payment_received,
+          payment_method: normalizedMethod,
+          payment_received: recordedReceived,
           split_cash_amount: dbSplitCash,
           split_qris_amount: dbSplitQris,
           change: expectedChange,
@@ -768,47 +741,10 @@ export async function POST(request: NextRequest) {
           transaction_code,
           total_amount: finalAmount,
           discount,
-          payment_method: payment_method.toLowerCase(),
+          payment_method: normalizedMethod.toLowerCase(),
           item_count: preparedLineItems.length,
         },
       });
-
-      // Auto-trigger WhatsApp Debt Alert asynchronously ONLY when configured via ENV
-      const debtWebhookUrl = process.env.N8N_DEBT_ALERT_WEBHOOK_URL;
-      if (debtWebhookUrl && payment_method.toLowerCase() === 'debt' && customer_id) {
-        Promise.all([
-          tenantQuery(
-            tenantContext,
-            'SELECT name, phone, current_debt, credit_limit FROM warung.customers WHERE id = $1',
-            [customer_id],
-            { readOnly: true }
-          ),
-          getStoreSettings(tenantContext),
-        ])
-          .then(async ([cRes, storeSettings]) => {
-            if (cRes.rows.length > 0) {
-              const customer = cRes.rows[0];
-              if (customer.phone && customer.phone.trim() !== '') {
-                await fetch(debtWebhookUrl, {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    store_name: storeSettings.store_name,
-                    store_phone: storeSettings.store_phone,
-                    name: customer.name,
-                    phone: customer.phone,
-                    current_debt: customer.current_debt,
-                    credit_limit: customer.credit_limit,
-                    amount: finalAmount,
-                    type: 'new_debt',
-                  }),
-                  signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
-                }).catch(err => console.error('Failed to trigger auto debt alert:', err));
-              }
-            }
-          })
-          .catch(err => console.error('Error fetching customer for auto alert:', err));
-      }
 
       return NextResponse.json(response, { status: 201 });
     } catch (dbError) {

@@ -1,6 +1,6 @@
 ---
 name: cli-anything-fahinex
-description: "Agent-native CLI harness for Fahinex POS. Manage products, stock adjustments, retail sales, cashier shifts, customer credit/bon, P&L reports, CSV exports, and store settings via deterministic --json commands or an interactive REPL."
+description: "Agent-native CLI harness for Fahinex POS. Manage products, stock adjustments, retail sales, cashier shifts, P&L reports, CSV exports, payment method toggles, and store/printer settings via deterministic --json commands or an interactive REPL."
 ---
 
 # cli-anything-fahinex
@@ -9,7 +9,7 @@ Programmatic CLI harness wrapping the live **Fahinex POS** HTTP API (`FAHINEX_AP
 
 ## Prerequisites
 
-- Running Fahinex POS backend with PostgreSQL migrated to `025_backend_integrity_and_indexes.sql`.
+- Running Fahinex POS backend with PostgreSQL migrated to `029_payment_and_device_settings.sql`.
 - Installed CLI entry point: `cli-anything-fahinex` (`cd agent-harness && uv tool install -e .` or `pip install -e .`).
 
 ## Global Flags
@@ -29,8 +29,7 @@ Programmatic CLI harness wrapping the live **Fahinex POS** HTTP API (`FAHINEX_AP
 | `sales` | List/inspect sales, daily summary, performance, cancel/confirm | `cli-anything-fahinex --json sales summary --date 2026-05-15` |
 | `shift` | Active shift, open/close shift, real-time drawer cash status | `cli-anything-fahinex --json shift cash-status` |
 | `report` | Operational P&L, balance sheet, consignment ledger, CSV export | `cli-anything-fahinex --json report net-profit` |
-| `customer` | Customer list, create, record bon/debt payments | `cli-anything-fahinex --json customer list` |
-| `settings` | Inspect/update store branding and printer mode | `cli-anything-fahinex --json settings get` |
+| `settings` | Inspect/update store profile, payment toggles (`--split-payment`, `--transfer-payment`), printer mode, and paper width (`58`/`80`) | `cli-anything-fahinex --json settings update --split-payment --paper-width 80 --dry-run` |
 
 ## Agent Guidance
 

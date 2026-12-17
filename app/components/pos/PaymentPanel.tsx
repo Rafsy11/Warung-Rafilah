@@ -3,27 +3,18 @@
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import type { Discount } from '@/types/api';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { Banknote, QrCode, MonitorSmartphone, Coins, User, Search, X, Tag } from 'lucide-react';
-import QuickAddCustomerModal from '@/components/pos/QuickAddCustomerModal';
+import { Banknote, QrCode, MonitorSmartphone, Coins, Landmark, X, Tag } from 'lucide-react';
 import ModalDialog from '@/components/ui/ModalDialog';
+import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 
-export type PaymentMethod = 'CASH' | 'QRIS' | 'SPLIT' | 'DEBT';
-
-export interface Customer {
-  id: string;
-  name: string;
-  phone: string | null;
-  address: string | null;
-  credit_limit: string;
-  current_debt: string;
-}
+export type PaymentMethod = 'CASH' | 'QRIS' | 'TRANSFER' | 'SPLIT';
 
 type PaymentPanelProps = {
   warungTotal: number;
   discount:    number;
   onDiscountChange: (discount: number) => void;
   grandTotal:  number;
-  onPay:       (method: PaymentMethod, received: number, splitCash?: number, splitQris?: number, customerId?: string) => void;
+  onPay:       (method: PaymentMethod, received: number, splitCash?: number, splitQris?: number) => void;
   paying:      boolean;
   activeDiscounts?: Discount[];
   isMobileDrawer?: boolean;
@@ -58,20 +49,24 @@ export default function PaymentPanel({
   onCloseMobileDrawer,
 }: PaymentPanelProps) {
 
+  const { settings: storeSettings } = useStoreSettings();
+  const splitEnabled = storeSettings.split_payment_enabled;
+  const transferEnabled = storeSettings.transfer_payment_enabled;
+
   const [method, setMethod]     = useState<PaymentMethod>('CASH');
   const [received, setReceived]   = useState(0);
   const [qrisReceived, setQrisReceived] = useState(0);
   const [splitCashAmount, setSplitCashAmount] = useState(0);
   const [splitQrisAmount, setSplitQrisAmount] = useState(0);
 
-  // Customer search states
-  const [customerSearch, setCustomerSearch] = useState('');
-  const [customerSuggestions, setCustomerSuggestions] = useState<Customer[]>([]);
-  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
-  const [customerSearchDone, setCustomerSearchDone] = useState(false);
-  const [quickAddName, setQuickAddName] = useState<string | null>(null);
-
   const [discountInputVal, setDiscountInputVal] = useState('');
+
+  // Auto-reset active payment method if store owner disables it in Settings
+  useDeferredEffect(() => {
+    if ((method === 'SPLIT' && !splitEnabled) || (method === 'TRANSFER' && !transferEnabled)) {
+      setMethod('CASH');
+    }
+  }, [method, splitEnabled, transferEnabled]);
 
   // Sync discountInputVal with discount prop
   useDeferredEffect(() => {
@@ -102,49 +97,34 @@ export default function PaymentPanel({
     onDiscountChange(0);
   };
 
-  // Real-time customer lookup for debt payment with 300ms debounce
-  useDeferredEffect(() => {
-    setCustomerSearchDone(false);
-    if (customerSearch.trim().length < 2) {
-      setCustomerSuggestions([]);
-      return;
-    }
-    const timer = setTimeout(async () => {
-      try {
-        const res = await fetch(`/api/customers?search=${encodeURIComponent(customerSearch)}`);
-        if (res.ok) {
-          const data = await res.json();
-          setCustomerSuggestions(data.items || []);
-        }
-      } catch (err) {
-        console.error(err);
-      } finally {
-        setCustomerSearchDone(true);
-      }
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [customerSearch]);
-
   const change   = received - grandTotal;
 
-  const remainingLimit = selectedCustomer ? (Number(selectedCustomer.credit_limit) - Number(selectedCustomer.current_debt)) : 0;
-  const netDebtAdded = selectedCustomer ? Math.max(0, grandTotal - (method === 'DEBT' ? received : 0)) : 0;
-  const isLimitOk = selectedCustomer ? (remainingLimit >= netDebtAdded) : false;
-
   const canPay   = grandTotal > 0 && !paying && (
-    method === 'QRIS' || 
+    method === 'QRIS' ||
+    (method === 'TRANSFER' && transferEnabled) ||
     (method === 'CASH' && received >= grandTotal) ||
-    (method === 'SPLIT' && splitCashAmount > 0 && splitQrisAmount > 0 && (splitCashAmount + splitQrisAmount) === grandTotal) ||
-    (method === 'DEBT' && selectedCustomer !== null && isLimitOk)
+    (method === 'SPLIT' && splitEnabled && splitCashAmount > 0 && splitQrisAmount > 0 && (splitCashAmount + splitQrisAmount) === grandTotal)
   );
   const presets  = useMemo(() => quickCashOptions(grandTotal), [grandTotal]);
+
+  const availableMethods = useMemo(() => {
+    const list: Array<{ id: PaymentMethod; label: string; icon: React.ReactNode }> = [
+      { id: 'CASH', label: 'Tunai', icon: <Banknote size={14} aria-hidden="true" /> },
+      { id: 'QRIS', label: 'QRIS', icon: <QrCode size={14} aria-hidden="true" /> },
+    ];
+    if (transferEnabled) {
+      list.push({ id: 'TRANSFER', label: 'Transfer / EDC', icon: <Landmark size={14} aria-hidden="true" /> });
+    }
+    if (splitEnabled) {
+      list.push({ id: 'SPLIT', label: 'Gabungan', icon: <Coins size={14} aria-hidden="true" /> });
+    }
+    return list;
+  }, [splitEnabled, transferEnabled]);
 
   useDeferredEffect(() => {
     if (method === 'SPLIT') {
       setSplitCashAmount(0);
       setSplitQrisAmount(grandTotal);
-    } else if (method === 'DEBT') {
-      setReceived(0);
     }
   }, [method, grandTotal]);
 
@@ -163,8 +143,8 @@ export default function PaymentPanel({
     if (!canPay) return;
     if (method === 'SPLIT') {
       onPay(method, splitCashAmount, splitCashAmount, splitQrisAmount);
-    } else if (method === 'DEBT') {
-      onPay(method, received, undefined, undefined, selectedCustomer?.id);
+    } else if (method === 'TRANSFER') {
+      onPay(method, grandTotal);
     } else if (method === 'QRIS') {
       const finalQrisVal = qrisReceived > 0 ? qrisReceived : grandTotal;
       onPay(method, finalQrisVal);
@@ -175,15 +155,7 @@ export default function PaymentPanel({
     setQrisReceived(0);
     setSplitCashAmount(0);
     setSplitQrisAmount(0);
-    setSelectedCustomer(null);
-  }, [canPay, method, received, qrisReceived, grandTotal, splitCashAmount, splitQrisAmount, onPay, selectedCustomer]);
-
-  const handleQuickAddCustomerSaved = useCallback((customer: Customer) => {
-    setSelectedCustomer(customer);
-    setCustomerSearch('');
-    setCustomerSuggestions([]);
-    setQuickAddName(null);
-  }, []);
+  }, [canPay, method, received, qrisReceived, grandTotal, splitCashAmount, splitQrisAmount, onPay]);
 
   // Listen to Enter key for quick payment submission
   useEffect(() => {
@@ -224,6 +196,7 @@ export default function PaymentPanel({
     };
     const onSelectQris = () => setMethod('QRIS');
     const onSelectSplit = () => {
+      if (!splitEnabled) return;
       setMethod('SPLIT');
       setTimeout(() => {
         const inp = document.querySelector('[data-received-input="true"]') as HTMLInputElement;
@@ -231,22 +204,15 @@ export default function PaymentPanel({
         inp?.select();
       }, 50);
     };
-    const onSelectDebt = () => {
-      setMethod('DEBT');
-      setTimeout(() => {
-        const inp = document.getElementById('customer-search-input') as HTMLInputElement;
-        inp?.focus();
-        inp?.select();
-      }, 50);
+    const onSelectTransfer = () => {
+      if (!transferEnabled) return;
+      setMethod('TRANSFER');
     };
     const onFocusPayment = () => {
       const inp = document.querySelector('[data-received-input="true"]') as HTMLInputElement;
       if (inp && (method === 'CASH' || method === 'SPLIT')) {
         inp.focus();
         inp.select();
-      } else if (method === 'DEBT') {
-        const custInp = document.getElementById('customer-search-input') as HTMLInputElement;
-        custInp?.focus();
       }
     };
     const onTriggerPay = () => {
@@ -260,35 +226,25 @@ export default function PaymentPanel({
       setReceived(grandTotal);
       onPay('CASH', grandTotal);
     };
-    const onSelectCustomer = () => {
-      setMethod('DEBT');
-      setTimeout(() => {
-        const inp = document.getElementById('customer-search-input') as HTMLInputElement;
-        inp?.focus();
-        inp?.select();
-      }, 50);
-    };
 
     window.addEventListener('hotkey-pay-cash', onSelectCash);
     window.addEventListener('hotkey-pay-qris', onSelectQris);
     window.addEventListener('hotkey-pay-split', onSelectSplit);
-    window.addEventListener('hotkey-pay-debt', onSelectDebt);
+    window.addEventListener('hotkey-pay-transfer', onSelectTransfer);
     window.addEventListener('hotkey-focus-payment', onFocusPayment);
     window.addEventListener('hotkey-trigger-pay', onTriggerPay);
     window.addEventListener('hotkey-pay-exact-cash', onExactCash);
-    window.addEventListener('hotkey-select-customer', onSelectCustomer);
 
     return () => {
       window.removeEventListener('hotkey-pay-cash', onSelectCash);
       window.removeEventListener('hotkey-pay-qris', onSelectQris);
       window.removeEventListener('hotkey-pay-split', onSelectSplit);
-      window.removeEventListener('hotkey-pay-debt', onSelectDebt);
+      window.removeEventListener('hotkey-pay-transfer', onSelectTransfer);
       window.removeEventListener('hotkey-focus-payment', onFocusPayment);
       window.removeEventListener('hotkey-trigger-pay', onTriggerPay);
       window.removeEventListener('hotkey-pay-exact-cash', onExactCash);
-      window.removeEventListener('hotkey-select-customer', onSelectCustomer);
     };
-  }, [method, canPay, handlePay, grandTotal, paying, onPay]);
+  }, [method, canPay, handlePay, grandTotal, paying, onPay, splitEnabled, transferEnabled]);
 
   const panelContent = (
     <aside id="payment-panel-sidebar" aria-label="Panel Pembayaran dan Kasir" className={`w-full shrink-0 flex flex-col ${isMobileDrawer ? '' : 'h-full overflow-hidden border border-outline-variant p-3 sm:p-4 rounded-xl'} bg-surface-container-lowest transition-colors duration-150`}>
@@ -422,59 +378,23 @@ export default function PaymentPanel({
         {/* ── Payment Method ───────────────────────────────────────────────── */}
         <div className="pos-payment-group flex flex-col gap-1.5 shrink-0">
           <div className="text-xs font-medium text-on-surface-variant">Metode pembayaran</div>
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              aria-pressed={method === 'CASH'}
-              onClick={() => setMethod('CASH')}
-              className={`border rounded-lg py-1.5 px-2 flex items-center justify-center gap-1.5 text-xs transition-colors cursor-pointer ${
-                method === 'CASH'
-                  ? 'bg-surface-container-high text-on-surface border-outline font-semibold'
-                  : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-medium'
-              }`}
-            >
-              <Banknote size={14} aria-hidden="true" />
-              Tunai
-            </button>
-            <button
-              type="button"
-              aria-pressed={method === 'QRIS'}
-              onClick={() => setMethod('QRIS')}
-              className={`border rounded-lg py-1.5 px-2 flex items-center justify-center gap-1.5 text-xs transition-colors cursor-pointer ${
-                method === 'QRIS'
-                  ? 'bg-surface-container-high text-on-surface border-outline font-semibold'
-                  : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-medium'
-              }`}
-            >
-              <QrCode size={14} aria-hidden="true" />
-              QRIS
-            </button>
-            <button
-              type="button"
-              aria-pressed={method === 'SPLIT'}
-              onClick={() => setMethod('SPLIT')}
-              className={`border rounded-lg py-1.5 px-2 flex items-center justify-center gap-1.5 text-xs transition-colors cursor-pointer ${
-                method === 'SPLIT'
-                  ? 'bg-surface-container-high text-on-surface border-outline font-semibold'
-                  : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-medium'
-              }`}
-            >
-              <Coins size={14} aria-hidden="true" />
-              Gabungan
-            </button>
-            <button
-              type="button"
-              aria-pressed={method === 'DEBT'}
-              onClick={() => setMethod('DEBT')}
-              className={`border rounded-lg py-1.5 px-2 flex items-center justify-center gap-1.5 text-xs transition-colors cursor-pointer ${
-                method === 'DEBT'
-                  ? 'bg-surface-container-high text-on-surface border-outline font-semibold'
-                  : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-medium'
-              }`}
-            >
-              <User size={14} aria-hidden="true" />
-              Bon
-            </button>
+          <div className={`grid gap-1.5 ${availableMethods.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+            {availableMethods.map(item => (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={method === item.id}
+                onClick={() => setMethod(item.id)}
+                className={`border rounded-lg py-1.5 px-2 flex items-center justify-center gap-1.5 text-xs transition-colors cursor-pointer ${
+                  method === item.id
+                    ? 'bg-surface-container-high text-on-surface border-outline font-semibold'
+                    : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-medium'
+                }`}
+              >
+                {item.icon}
+                <span className="truncate">{item.label}</span>
+              </button>
+            ))}
           </div>
         </div>
 
@@ -626,8 +546,19 @@ export default function PaymentPanel({
           </div>
         )}
 
+        {/* Transfer / EDC Note */}
+        {method === 'TRANSFER' && transferEnabled && (
+          <div className="pos-payment-group flex flex-col gap-1.5 shrink-0">
+            <span className="text-xs font-medium text-on-surface-variant">Transfer Bank / Mesin EDC</span>
+            <p className="text-xs text-on-surface-variant bg-surface-dim border border-outline-variant rounded-lg p-2.5 leading-relaxed">
+              Pastikan bukti transfer bank atau struk mesin EDC sudah disetujui sebesar{' '}
+              <strong className="font-mono text-on-surface">Rp {grandTotal.toLocaleString('id-ID')}</strong> sebelum menyelesaikan pembayaran.
+            </p>
+          </div>
+        )}
+
         {/* Split Input */}
-        {method === 'SPLIT' && (
+        {method === 'SPLIT' && splitEnabled && (
           <div className="pos-payment-group flex flex-col gap-1.5 shrink-0">
             <span className="text-xs font-medium text-on-surface-variant">Gabungan (Tunai + QRIS)</span>
             
@@ -637,6 +568,7 @@ export default function PaymentPanel({
                 <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant text-xs font-medium">Rp</span>
                 <input
                   type="text"
+                  data-received-input="true"
                   inputMode="numeric"
                   enterKeyHint="done"
                   aria-label="Nominal tunai gabungan"
@@ -658,77 +590,6 @@ export default function PaymentPanel({
               <span className="text-on-surface-variant">Sisa QRIS</span>
               <span className="font-mono font-semibold text-on-surface tabular-nums">Rp {splitQrisAmount.toLocaleString('id-ID')}</span>
             </div>
-          </div>
-        )}
-
-        {/* Debt Input */}
-        {method === 'DEBT' && (
-          <div className="pos-payment-group flex flex-col gap-1.5 shrink-0">
-            <span className="text-xs font-medium text-on-surface-variant">Pilih pelanggan (Bon)</span>
-
-            {selectedCustomer ? (
-              <div className="flex justify-between items-center bg-surface-dim border border-outline-variant rounded-lg p-2">
-                <div className="flex flex-col">
-                  <span className="font-semibold text-on-surface text-xs">{selectedCustomer.name}</span>
-                  <span className="text-[0.6875rem] text-on-surface-variant font-mono">
-                    Sisa limit: Rp {remainingLimit.toLocaleString('id-ID')}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedCustomer(null)}
-                  aria-label="Hapus pilihan pelanggan"
-                  className="p-1 hover:bg-surface-container-high rounded text-on-surface-variant transition-colors cursor-pointer"
-                >
-                  <X size={14} />
-                </button>
-              </div>
-            ) : (
-              <div className="relative">
-                <input
-                  id="customer-search-input"
-                  type="text"
-                  placeholder="Cari pelanggan..."
-                  value={customerSearch}
-                  onChange={e => setCustomerSearch(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter' && customerSearchDone && customerSuggestions.length === 0 && customerSearch.trim().length >= 2) {
-                      if (e.nativeEvent.isComposing) return;
-                      e.preventDefault();
-                      setQuickAddName(customerSearch.trim());
-                      setCustomerSuggestions([]);
-                    }
-                  }}
-                  className="w-full bg-surface-dim border border-outline-variant rounded-lg py-1 pl-8 pr-3 text-on-surface text-xs focus:border-primary focus:outline-none transition-colors"
-                />
-                <Search size={13} className="absolute left-2.5 top-2 text-on-surface-variant" />
-
-                {customerSuggestions.length > 0 && (
-                  <div className="absolute top-full left-0 right-0 z-50 bg-surface-container-lowest border border-outline-variant rounded-lg mt-1 py-1 max-h-36 overflow-y-auto">
-                    {customerSuggestions.map(c => {
-                      const remaining = Number(c.credit_limit) - Number(c.current_debt);
-                      return (
-                        <div
-                          key={c.id}
-                          onClick={() => {
-                            setSelectedCustomer(c);
-                            setCustomerSearch('');
-                            setCustomerSuggestions([]);
-                          }}
-                          className="flex justify-between items-center px-2.5 py-1.5 cursor-pointer hover:bg-surface-container-high text-xs transition-colors"
-                        >
-                          <div className="flex flex-col">
-                            <span className="font-semibold text-on-surface">{c.name}</span>
-                            <span className="text-[0.6875rem] text-on-surface-variant font-mono">{c.phone || '-'}</span>
-                          </div>
-                          <span className="font-mono text-[0.6875rem] text-accent-text">Limit: Rp {remaining.toLocaleString('id-ID')}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
           </div>
         )}
 
@@ -756,33 +617,25 @@ export default function PaymentPanel({
               ? grandTotal > 0
                 ? `Bayar QRIS · Rp ${grandTotal.toLocaleString('id-ID')}`
                 : 'Bayar QRIS'
+              : method === 'TRANSFER'
+              ? grandTotal > 0
+                ? `Bayar Transfer · Rp ${grandTotal.toLocaleString('id-ID')}`
+                : 'Bayar Transfer / EDC'
               : method === 'SPLIT'
               ? grandTotal > 0
                 ? `Bayar Gabungan · Rp ${grandTotal.toLocaleString('id-ID')}`
                 : 'Bayar Gabungan'
-              : method === 'DEBT'
-              ? grandTotal > 0
-                ? `Catat Bon · Rp ${grandTotal.toLocaleString('id-ID')}`
-                : 'Catat Bon'
               : grandTotal > 0
               ? `Bayar Rp ${grandTotal.toLocaleString('id-ID')}`
               : 'Proses Bayar'}
           </span>
           {!paying && (
-            <kbd aria-hidden="true" className="hidden sm:inline-block px-1.5 py-0.5 text-[0.6875rem] font-mono rounded bg-black/15 text-current">
+            <kbd aria-hidden="true" className="pos-kbd-hint hidden sm:inline-block px-1.5 py-0.5 text-[0.6875rem] font-mono rounded bg-black/15 text-current">
               ↵
             </kbd>
           )}
         </button>
       </div>
-
-      {quickAddName && (
-        <QuickAddCustomerModal
-          initialName={quickAddName}
-          onSaved={handleQuickAddCustomerSaved}
-          onClose={() => setQuickAddName(null)}
-        />
-      )}
     </aside>
   );
 

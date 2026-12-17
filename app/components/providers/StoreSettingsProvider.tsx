@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_STORE_SETTINGS,
   normalizeStoreSettings,
@@ -9,6 +9,7 @@ import {
 } from '@/lib/store-settings-types';
 
 const STORAGE_SYNC_KEY = 'fahinex-store-settings-updated';
+const VISIBILITY_REFRESH_COOLDOWN_MS = 30_000;
 
 interface StoreSettingsContextValue {
   settings: StoreSettings;
@@ -41,8 +42,10 @@ export function useStoreSettings(): StoreSettingsContextValue {
 export function StoreSettingsProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_STORE_SETTINGS);
   const [loading, setLoading] = useState(true);
+  const lastRefreshAtRef = useRef<number>(0);
 
   const refreshSettings = useCallback(async (forceAuthenticated = false) => {
+    lastRefreshAtRef.current = Date.now();
     try {
       const isPublicLoginRoute =
         !forceAuthenticated &&
@@ -88,11 +91,20 @@ export function StoreSettingsProvider({ children }: { children: React.ReactNode 
         void refreshSettings();
       }
     };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (document.documentElement.getAttribute('data-save-data') === 'true') return;
+      if (Date.now() - lastRefreshAtRef.current < VISIBILITY_REFRESH_COOLDOWN_MS) return;
+      void refreshSettings();
+    };
     window.addEventListener('storage', handleStorage);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       clearTimeout(timer);
       window.removeEventListener('storage', handleStorage);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [refreshSettings]);
 

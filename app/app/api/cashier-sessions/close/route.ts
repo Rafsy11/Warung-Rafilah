@@ -55,30 +55,21 @@ export async function POST(req: NextRequest) {
         throw new Error('Selesaikan atau batalkan pembayaran QRIS tertunda sebelum menutup shift.');
       }
 
-      const [salesRes, debtPaidRes] = await Promise.all([
-        client.query(
-          `SELECT payment_method,
-                  SUM(total_amount) as total,
-                  SUM(payment_received) as payment_received,
-                  SUM(change_given) as change_given,
-                  SUM(split_cash_amount) as split_cash,
-                  SUM(split_qris_amount) as split_qris
-           FROM warung.sales
-           WHERE session_id = $1 AND status = 'completed'
-           GROUP BY payment_method`,
-          [sessionId]
-        ),
-        client.query(
-          `SELECT COALESCE(SUM(amount), 0) as total
-           FROM warung.debt_ledger
-           WHERE entry_type = 'debt_paid' AND payment_method = 'cash' AND session_id = $1`,
-          [sessionId]
-        ),
-      ]);
+      const salesRes = await client.query(
+        `SELECT payment_method,
+                SUM(total_amount) as total,
+                SUM(payment_received) as payment_received,
+                SUM(change_given) as change_given,
+                SUM(split_cash_amount) as split_cash,
+                SUM(split_qris_amount) as split_qris
+         FROM warung.sales
+         WHERE session_id = $1 AND status = 'completed'
+         GROUP BY payment_method`,
+        [sessionId]
+      );
 
       let cashSales = 0;
       let qrisSales = 0;
-      let debtSales = 0;
       let qrisCashChange = 0;
 
       for (const row of salesRes.rows) {
@@ -97,14 +88,10 @@ export async function POST(req: NextRequest) {
         } else if (method === 'split') {
           cashSales += splitCash;
           qrisSales += splitQris;
-        } else if (method === 'debt') {
-          debtSales += total;
-          cashSales += paymentReceived;
         }
       }
 
-      const totalDebtPaid = Number(debtPaidRes.rows[0].total);
-      const expectedCash = startingCash + cashSales + totalDebtPaid - qrisCashChange;
+      const expectedCash = startingCash + cashSales - qrisCashChange;
       const cashDifference = actualCashNum - expectedCash;
 
       const updateRes = await client.query(
@@ -116,9 +103,9 @@ export async function POST(req: NextRequest) {
              cash_difference = $3,
              total_cash_sales = $4,
              total_qris_sales = $5,
-             total_debt_sales = $6,
-             notes = $7
-         WHERE id = $8
+             total_debt_sales = 0,
+             notes = $6
+         WHERE id = $7
          RETURNING id, closed_at, expected_cash, actual_cash, cash_difference`,
         [
           expectedCash,
@@ -126,7 +113,6 @@ export async function POST(req: NextRequest) {
           cashDifference,
           cashSales,
           qrisSales,
-          debtSales,
           typeof notes === 'string' && notes.trim() ? notes.trim() : null,
           sessionId,
         ]

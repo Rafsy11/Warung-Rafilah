@@ -81,7 +81,7 @@ function renderMarkdown(text: string): React.ReactNode[] {
 const QUICK_PROMPTS_BASE = [
   { label: 'Omset & profit hari ini', prompt: 'omset dan profit hari ini berapa?' },
   { label: 'Daftar stok hampir habis', prompt: 'produk apa yang hampir habis?' },
-  { label: 'Ringkasan bon pelanggan', prompt: 'siapa yang punya hutang?' },
+  { label: 'Produk terlaris hari ini', prompt: 'produk apa yang paling laris hari ini?' },
 ] as const;
 
 const QUICK_PROMPT_SHIFT = { label: 'Status sesi kasir aktif', prompt: 'status shift kasir saat ini?' } as const;

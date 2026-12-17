@@ -6,6 +6,7 @@ import ModalDialog from '@/components/ui/ModalDialog';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import { printReceipt, type WarungReceiptData } from '@/lib/print/receipt';
+import { readDevicePreferences, resolveEffectivePrintSettings } from '@/lib/device/device-preferences';
 
 interface ShiftSaleRow {
   id: string;
@@ -20,6 +21,8 @@ interface ShiftSalesModalProps {
   open: boolean;
   onClose: () => void;
   onToast: (msg: string, type: 'success' | 'error' | 'info') => void;
+  tenantId?: string;
+  outletId?: string;
 }
 
 function formatPaymentMethodLabel(method: string): string {
@@ -27,9 +30,9 @@ function formatPaymentMethodLabel(method: string): string {
     cash: 'Tunai',
     qris: 'QRIS',
     split: 'Gabungan',
-    debt: 'Bon',
-    bon: 'Bon',
-    transfer: 'Transfer',
+    transfer: 'Transfer / EDC',
+    debt: 'Bon (Arsip)',
+    bon: 'Bon (Arsip)',
   };
   return map[method.toLowerCase()] ?? method;
 }
@@ -42,7 +45,7 @@ function jakartaTodayISO(): string {
  * Modal displaying today's completed POS transactions so cashiers can reprint
  * any recent receipt without leaving the counter screen.
  */
-export default function ShiftSalesModal({ open, onClose, onToast }: ShiftSalesModalProps) {
+export default function ShiftSalesModal({ open, onClose, onToast, tenantId, outletId }: ShiftSalesModalProps) {
   const { settings: storeSettings } = useStoreSettings();
   const [sales, setSales] = useState<ShiftSaleRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -86,7 +89,11 @@ export default function ShiftSalesModal({ open, onClose, onToast }: ShiftSalesMo
       }
       const data = await res.json();
       if (data.receipt) {
-        printReceipt(data.receipt as WarungReceiptData, storeSettings);
+        const effectiveSettings = resolveEffectivePrintSettings(
+          storeSettings,
+          readDevicePreferences({ tenantId, outletId })
+        );
+        printReceipt(data.receipt as WarungReceiptData, effectiveSettings);
         onToast(`Struk ${code} dikirim ke printer.`, 'success');
       }
     } catch {

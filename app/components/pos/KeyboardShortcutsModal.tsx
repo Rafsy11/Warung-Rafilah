@@ -1,70 +1,80 @@
 "use client";
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Keyboard, Monitor, ShoppingBag, CreditCard, Wrench } from 'lucide-react';
 import ModalDialog from '@/components/ui/ModalDialog';
+import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 
 interface KeyboardShortcutsModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
-const SHORTCUT_COLUMNS = [
-  [
-    {
-      id: 'shortcut-group-0',
-      title: 'Navigasi utama',
-      icon: <Monitor className="w-4 h-4 text-on-surface-variant" aria-hidden="true" />,
-      items: [
-        { key: 'F1', desc: 'Pindah ke mode Kasir' },
-        { key: 'F2', desc: 'Pindah ke mode Admin (Khusus Pemilik) / Diskon (Kasir)' },
-        { key: 'Ctrl + B', desc: 'Ciutkan / perluas sidebar Admin' },
-      ],
-    },
-    {
-      id: 'shortcut-group-1',
-      title: 'Transaksi kasir',
-      icon: <ShoppingBag className="w-4 h-4 text-on-surface-variant" aria-hidden="true" />,
-      items: [
-        { key: 'F7', desc: 'Fokus ke input cari & scan produk' },
-        { key: 'F9', desc: 'Pindah ke panel pembayaran' },
-        { key: 'Alt + N', desc: 'Tambah item manual tanpa barcode' },
-        { key: 'Alt + P', desc: 'Selesaikan & proses pembayaran' },
-        { key: 'F10', desc: 'Cetak ulang struk terakhir' },
-        { key: 'Esc', desc: 'Tutup dialog atau kosongkan keranjang' },
-      ],
-    },
-  ],
-  [
-    {
-      id: 'shortcut-group-2',
-      title: 'Pilihan pembayaran',
-      icon: <CreditCard className="w-4 h-4 text-on-surface-variant" aria-hidden="true" />,
-      items: [
-        { key: 'Alt + 1', desc: 'Pilih pembayaran Tunai' },
-        { key: 'Alt + 2', desc: 'Pilih pembayaran QRIS' },
-        { key: 'Alt + 3', desc: 'Pilih pembayaran Gabungan (Tunai + QRIS)' },
-        { key: 'Alt + 4', desc: 'Pilih pembayaran Bon Pelanggan' },
-        { key: 'Alt + S', desc: 'Cari / pilih pelanggan (Bon)' },
-        { key: 'Alt + A', desc: 'Bayar tunai uang pas' },
-        { key: '* (Numpad)', desc: 'Buka laci kasir' },
-      ],
-    },
-    {
-      id: 'shortcut-group-3',
-      title: 'Alat bantu & informasi',
-      icon: <Wrench className="w-4 h-4 text-on-surface-variant" aria-hidden="true" />,
-      items: [
-        { key: 'F4', desc: 'Tampilkan / tutup detail status kas laci' },
-        { key: 'Alt + C', desc: 'Buka / tutup Kalkulator POS' },
-        { key: 'F6', desc: 'Buka / tutup Asisten Velo (Khusus Pemilik)' },
-        { key: 'F8', desc: 'Tampilkan / tutup pintasan keyboard' },
-      ],
-    },
-  ],
-] as const;
-
 export default function KeyboardShortcutsModal({ isOpen, onClose }: KeyboardShortcutsModalProps) {
+  const { settings: storeSettings } = useStoreSettings();
+
+  const shortcutColumns = useMemo(() => {
+    const paymentItems = [
+      { key: 'Alt + 1', desc: 'Pilih pembayaran Tunai' },
+      { key: 'Alt + 2', desc: 'Pilih pembayaran QRIS' },
+      ...(storeSettings.split_payment_enabled
+        ? [{ key: 'Alt + 3', desc: 'Pilih pembayaran Gabungan (Tunai + QRIS)' }]
+        : []),
+      ...(storeSettings.transfer_payment_enabled
+        ? [{ key: 'Alt + 4', desc: 'Pilih pembayaran Transfer / EDC' }]
+        : []),
+      { key: 'Alt + A', desc: 'Bayar tunai uang pas' },
+      { key: '* (Numpad)', desc: 'Buka laci kasir' },
+    ];
+
+    return [
+      [
+        {
+          id: 'shortcut-group-0',
+          title: 'Navigasi utama',
+          icon: <Monitor className="w-4 h-4 text-on-surface-variant" aria-hidden="true" />,
+          items: [
+            { key: 'F1', desc: 'Pindah ke mode Kasir' },
+            { key: 'F2', desc: 'Pindah ke mode Admin (Khusus Pemilik) / Diskon (Kasir)' },
+            { key: 'Ctrl + B', desc: 'Ciutkan / perluas sidebar Admin' },
+          ],
+        },
+        {
+          id: 'shortcut-group-1',
+          title: 'Transaksi kasir',
+          icon: <ShoppingBag className="w-4 h-4 text-on-surface-variant" aria-hidden="true" />,
+          items: [
+            { key: 'F7', desc: 'Fokus ke input cari & scan produk' },
+            { key: 'F9', desc: 'Pindah ke panel pembayaran' },
+            { key: 'Alt + N', desc: 'Tambah item manual tanpa barcode' },
+            { key: 'Alt + P', desc: 'Selesaikan & proses pembayaran' },
+            { key: 'F10', desc: 'Cetak ulang struk terakhir' },
+            { key: 'Esc', desc: 'Tutup dialog atau kosongkan keranjang' },
+          ],
+        },
+      ],
+      [
+        {
+          id: 'shortcut-group-2',
+          title: 'Pilihan pembayaran',
+          icon: <CreditCard className="w-4 h-4 text-on-surface-variant" aria-hidden="true" />,
+          items: paymentItems,
+        },
+        {
+          id: 'shortcut-group-3',
+          title: 'Alat bantu & informasi',
+          icon: <Wrench className="w-4 h-4 text-on-surface-variant" aria-hidden="true" />,
+          items: [
+            { key: 'F4', desc: 'Tampilkan / tutup detail status kas laci' },
+            { key: 'Alt + C', desc: 'Buka / tutup Kalkulator POS' },
+            { key: 'F6', desc: 'Buka / tutup Asisten Velo (Khusus Pemilik)' },
+            { key: 'F8', desc: 'Tampilkan / tutup pintasan keyboard' },
+          ],
+        },
+      ],
+    ];
+  }, [storeSettings.split_payment_enabled, storeSettings.transfer_payment_enabled]);
+
   return (
     <ModalDialog
       id="keyboard-shortcuts-dialog"
@@ -91,7 +101,7 @@ export default function KeyboardShortcutsModal({ isOpen, onClose }: KeyboardShor
       }
     >
       <section id="shortcuts-grid-section" className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-        {SHORTCUT_COLUMNS.map((column, cIdx) => (
+        {shortcutColumns.map((column, cIdx) => (
           <div key={cIdx} className="flex flex-col gap-4">
             {column.map((group) => (
               <article

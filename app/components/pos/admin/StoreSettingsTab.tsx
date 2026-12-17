@@ -11,6 +11,8 @@ import {
   AlertCircle,
   Upload,
   Trash2,
+  CreditCard,
+  Laptop,
 } from 'lucide-react';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
@@ -18,11 +20,24 @@ import {
   MAX_QRIS_IMAGE_DATA_LENGTH,
   STORE_SETTINGS_LIMITS,
   type PrintMode,
+  type ReceiptPaperWidth,
 } from '@/lib/store-settings-types';
+import {
+  DEFAULT_DEVICE_PREFERENCES,
+  readDevicePreferences,
+  resolveEffectivePrintSettings,
+  supportsWebBluetooth,
+  writeDevicePreferences,
+  type DevicePrintPreferences,
+  type PaperWidthOverride,
+  type PrintModeOverride,
+} from '@/lib/device/device-preferences';
 import { printReceipt } from '@/lib/print/receipt';
 
 interface StoreSettingsTabProps {
   onToast: (msg: string, type: 'success' | 'error' | 'info') => void;
+  tenantId?: string;
+  outletId?: string;
 }
 
 const PRINT_MODE_OPTIONS: ReadonlyArray<{
@@ -33,12 +48,12 @@ const PRINT_MODE_OPTIONS: ReadonlyArray<{
   {
     value: 'browser',
     label: 'Browser Print / PDF (Universal)',
-    desc: 'Cocok untuk printer USB Windows/Mac, AirPrint, atau simpan PDF struk 58mm.',
+    desc: 'Cocok untuk printer USB Windows/Mac, AirPrint iOS/iPadOS, atau simpan PDF struk.',
   },
   {
     value: 'bluetooth',
-    label: 'Bluetooth Thermal 58mm (Web Bluetooth)',
-    desc: 'Koneksi langsung ke printer thermal Bluetooth dari Chrome Android/Desktop.',
+    label: 'Bluetooth Thermal (Web Bluetooth)',
+    desc: 'Koneksi langsung ke printer thermal Bluetooth dari Chrome/Edge Android atau Desktop.',
   },
   {
     value: 'cups',
@@ -46,6 +61,29 @@ const PRINT_MODE_OPTIONS: ReadonlyArray<{
     desc: 'Cetak senyap otomatis via server lokal Linux CUPS (tanpa dialog browser).',
   },
 ];
+
+const PAPER_WIDTH_OPTIONS: ReadonlyArray<{
+  value: ReceiptPaperWidth;
+  label: string;
+  desc: string;
+}> = [
+  {
+    value: 58,
+    label: '58mm (32 kolom)',
+    desc: 'Standar printer thermal portabel, Bluetooth mini, dan kasir ringkas.',
+  },
+  {
+    value: 80,
+    label: '80mm (48 kolom)',
+    desc: 'Standar printer thermal desktop/meja dengan nama produk lebih lebar.',
+  },
+];
+
+const PRINT_MODE_SHORT_LABEL: Record<PrintMode, string> = {
+  browser: 'Browser / PDF',
+  bluetooth: 'Bluetooth',
+  cups: 'CUPS',
+};
 
 const MAX_QRIS_DIMENSION_PX = 480;
 
@@ -97,7 +135,7 @@ async function compressQrisImage(file: File): Promise<string> {
  * Follows Modern Web Guidance accessible form patterns: explicit label/id pairs,
  * fieldset/legend grouping, radio selection matrix, autocomplete hints, and non-blocking validation.
  */
-export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
+export default function StoreSettingsTab({ onToast, tenantId, outletId }: StoreSettingsTabProps) {
   const { settings, loading, updateSettings } = useStoreSettings();
   const qrisFileRef = useRef<HTMLInputElement>(null);
 
@@ -109,7 +147,13 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
   const [qrisImageData, setQrisImageData] = useState(settings.qris_image_data);
   const [receiptFooter, setReceiptFooter] = useState(settings.receipt_footer);
   const [printMode, setPrintMode] = useState<PrintMode>(settings.print_mode);
+  const [receiptPaperWidth, setReceiptPaperWidth] = useState<ReceiptPaperWidth>(settings.receipt_paper_width);
   const [autoPrintReceipt, setAutoPrintReceipt] = useState(settings.auto_print_receipt);
+  const [splitPaymentEnabled, setSplitPaymentEnabled] = useState(settings.split_payment_enabled);
+  const [transferPaymentEnabled, setTransferPaymentEnabled] = useState(settings.transfer_payment_enabled);
+
+  const [devicePrefs, setDevicePrefs] = useState<DevicePrintPreferences>(DEFAULT_DEVICE_PREFERENCES);
+  const [bluetoothSupported, setBluetoothSupported] = useState(true);
 
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
@@ -124,8 +168,22 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
     setQrisImageData(settings.qris_image_data);
     setReceiptFooter(settings.receipt_footer);
     setPrintMode(settings.print_mode);
+    setReceiptPaperWidth(settings.receipt_paper_width);
     setAutoPrintReceipt(settings.auto_print_receipt);
+    setSplitPaymentEnabled(settings.split_payment_enabled);
+    setTransferPaymentEnabled(settings.transfer_payment_enabled);
   }, [settings]);
+
+  useDeferredEffect(() => {
+    setDevicePrefs(readDevicePreferences({ tenantId, outletId }));
+    setBluetoothSupported(supportsWebBluetooth());
+  }, [tenantId, outletId]);
+
+  const updateLocalDevicePref = (patch: Partial<DevicePrintPreferences>) => {
+    const next = writeDevicePreferences({ tenantId, outletId }, patch);
+    setDevicePrefs(next);
+    onToast('Preferensi lokal perangkat ini diperbarui.', 'info');
+  };
 
   const handleQrisFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -144,6 +202,19 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
     }
   };
 
+  const effectivePreviewSettings = resolveEffectivePrintSettings(
+    {
+      ...settings,
+      store_name: storeName.trim() || settings.store_name,
+      store_address: storeAddress.trim(),
+      store_phone: storePhone.trim(),
+      receipt_footer: receiptFooter.trim() || settings.receipt_footer,
+      print_mode: printMode,
+      receipt_paper_width: receiptPaperWidth,
+    },
+    devicePrefs
+  );
+
   const handleTestPrint = () => {
     printReceipt(
       {
@@ -160,13 +231,7 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
         change: 25000,
         timestamp: new Date(),
       },
-      {
-        store_name: storeName.trim() || settings.store_name,
-        store_address: storeAddress.trim(),
-        store_phone: storePhone.trim(),
-        receipt_footer: receiptFooter.trim() || settings.receipt_footer,
-        print_mode: printMode,
-      }
+      effectivePreviewSettings
     );
   };
 
@@ -192,7 +257,10 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
         qris_image_data: qrisImageData,
         receipt_footer: receiptFooter.trim(),
         print_mode: printMode,
+        receipt_paper_width: receiptPaperWidth,
         auto_print_receipt: autoPrintReceipt,
+        split_payment_enabled: splitPaymentEnabled,
+        transfer_payment_enabled: transferPaymentEnabled,
       });
 
       if (!result.ok) {
@@ -221,7 +289,7 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
               Pengaturan Toko &amp; Operasional
             </h2>
             <p className="text-xs text-on-surface-variant mt-0.5">
-              Identitas usaha, mode printer struk, dan gambar QRIS statis.
+              Identitas usaha, metode pembayaran kasir, QRIS merchant, dan printer struk.
             </p>
           </div>
           {loading && <Loader2 size={16} className="animate-spin text-on-surface-variant shrink-0 mt-1" />}
@@ -329,6 +397,68 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
             </div>
           </fieldset>
 
+          {/* Payment Methods Fieldset */}
+          <fieldset className="bg-surface-container-lowest border border-outline-variant rounded-xl p-4 sm:p-5 flex flex-col gap-3.5">
+            <legend className="px-2 text-xs font-semibold text-on-surface flex items-center gap-1.5">
+              <CreditCard size={14} className="text-on-surface-variant" aria-hidden="true" />
+              Metode pembayaran kasir
+            </legend>
+
+            <p className="text-[0.6875rem] text-on-surface-variant leading-relaxed">
+              <strong>Tunai</strong> dan <strong>QRIS</strong> selalu aktif sebagai metode utama. Aktifkan metode tambahan di bawah ini sesuai kebijakan operasional outlet Anda.
+            </p>
+
+            <label
+              htmlFor="settings-split-payment"
+              className="flex items-center justify-between gap-4 p-3 rounded-lg bg-surface-dim border border-outline-variant cursor-pointer min-h-[44px]"
+            >
+              <span className="flex flex-col min-w-0">
+                <span className="text-xs font-semibold text-on-surface">
+                  Pembayaran Gabungan (Tunai + QRIS)
+                </span>
+                <span className="text-[0.6875rem] text-on-surface-variant mt-0.5">
+                  Izinkan kasir membagi satu transaksi ke sebagian Tunai dan sebagian QRIS.
+                </span>
+              </span>
+              <input
+                id="settings-split-payment"
+                name="split_payment_enabled"
+                type="checkbox"
+                role="switch"
+                aria-checked={splitPaymentEnabled}
+                checked={splitPaymentEnabled}
+                onChange={e => { setSplitPaymentEnabled(e.target.checked); setSavedNotice(false); }}
+                disabled={saving}
+                className="fahinex-switch shrink-0"
+              />
+            </label>
+
+            <label
+              htmlFor="settings-transfer-payment"
+              className="flex items-center justify-between gap-4 p-3 rounded-lg bg-surface-dim border border-outline-variant cursor-pointer min-h-[44px]"
+            >
+              <span className="flex flex-col min-w-0">
+                <span className="text-xs font-semibold text-on-surface">
+                  Pembayaran Transfer Bank / EDC
+                </span>
+                <span className="text-[0.6875rem] text-on-surface-variant mt-0.5">
+                  Tampilkan opsi Transfer Bank atau kartu debit/kredit mesin EDC di layar kasir.
+                </span>
+              </span>
+              <input
+                id="settings-transfer-payment"
+                name="transfer_payment_enabled"
+                type="checkbox"
+                role="switch"
+                aria-checked={transferPaymentEnabled}
+                checked={transferPaymentEnabled}
+                onChange={e => { setTransferPaymentEnabled(e.target.checked); setSavedNotice(false); }}
+                disabled={saving}
+                className="fahinex-switch shrink-0"
+              />
+            </label>
+          </fieldset>
+
           {/* QRIS Fieldset */}
           <fieldset className="bg-surface-container-lowest border border-outline-variant rounded-xl p-4 sm:p-5 flex flex-col gap-4">
             <legend className="px-2 text-xs font-semibold text-on-surface flex items-center gap-1.5">
@@ -417,8 +547,8 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
               Printer &amp; struk belanja
             </legend>
 
-            <div className="flex flex-col gap-2" role="radiogroup" aria-label="Pilih mode printer struk">
-              <span className="text-xs font-semibold text-on-surface">Mode Printer</span>
+            <div className="flex flex-col gap-2" role="radiogroup" aria-label="Pilih mode printer default toko">
+              <span className="text-xs font-semibold text-on-surface">Mode Printer Default Outlet</span>
               {PRINT_MODE_OPTIONS.map(opt => (
                 <label
                   key={opt.value}
@@ -440,11 +570,50 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
                     className="mt-0.5 w-4 h-4 accent-primary cursor-pointer shrink-0"
                   />
                   <span className="flex flex-col">
-                    <span className="text-xs font-semibold text-on-surface">{opt.label}</span>
+                    <span className="text-xs font-semibold text-on-surface flex flex-wrap items-center gap-2">
+                      <span>{opt.label}</span>
+                      {opt.value === 'bluetooth' && !bluetoothSupported && (
+                        <span className="px-1.5 py-0.5 rounded bg-warning-container text-on-warning-container border border-warning/25 text-[0.625rem] font-medium">
+                          Browser ini tidak mendukung Web Bluetooth
+                        </span>
+                      )}
+                    </span>
                     <span className="text-[0.6875rem] text-on-surface-variant mt-0.5">{opt.desc}</span>
                   </span>
                 </label>
               ))}
+            </div>
+
+            <div className="flex flex-col gap-2" role="radiogroup" aria-label="Pilih lebar kertas struk default toko">
+              <span className="text-xs font-semibold text-on-surface">Lebar Kertas Struk Default Outlet</span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {PAPER_WIDTH_OPTIONS.map(opt => (
+                  <label
+                    key={opt.value}
+                    htmlFor={`paper-width-${opt.value}`}
+                    className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
+                      receiptPaperWidth === opt.value
+                        ? 'bg-surface-container-high border-outline text-on-surface'
+                        : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:border-outline'
+                    }`}
+                  >
+                    <input
+                      id={`paper-width-${opt.value}`}
+                      type="radio"
+                      name="receipt_paper_width"
+                      value={opt.value}
+                      checked={receiptPaperWidth === opt.value}
+                      onChange={() => { setReceiptPaperWidth(opt.value); setSavedNotice(false); }}
+                      disabled={saving}
+                      className="mt-0.5 w-4 h-4 accent-primary cursor-pointer shrink-0"
+                    />
+                    <span className="flex flex-col">
+                      <span className="text-xs font-semibold text-on-surface">{opt.label}</span>
+                      <span className="text-[0.6875rem] text-on-surface-variant mt-0.5">{opt.desc}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
             </div>
 
             <div className="flex flex-col gap-1.5">
@@ -464,27 +633,32 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
               />
             </div>
 
-            <div className="flex items-start gap-3 pt-1">
-              <input
-                id="settings-auto-print"
-                name="auto_print_receipt"
-                type="checkbox"
-                checked={autoPrintReceipt}
-                onChange={e => { setAutoPrintReceipt(e.target.checked); setSavedNotice(false); }}
-                disabled={saving}
-                className="mt-0.5 w-5 h-5 accent-primary rounded cursor-pointer shrink-0"
-              />
-              <label htmlFor="settings-auto-print" className="flex flex-col cursor-pointer">
+            <label
+              htmlFor="settings-auto-print"
+              className="flex items-center justify-between gap-4 p-3 rounded-lg bg-surface-dim border border-outline-variant cursor-pointer min-h-[44px]"
+            >
+              <span className="flex flex-col min-w-0">
                 <span className="text-xs font-semibold text-on-surface">
                   Cetak struk otomatis setelah pembayaran berhasil
                 </span>
                 <span className="text-[0.6875rem] text-on-surface-variant mt-0.5">
                   Jika nonaktif, kasir akan melihat dialog konfirmasi cetak cepat setelah transaksi selesai.
                 </span>
-              </label>
-            </div>
+              </span>
+              <input
+                id="settings-auto-print"
+                name="auto_print_receipt"
+                type="checkbox"
+                role="switch"
+                aria-checked={autoPrintReceipt}
+                checked={autoPrintReceipt}
+                onChange={e => { setAutoPrintReceipt(e.target.checked); setSavedNotice(false); }}
+                disabled={saving}
+                className="fahinex-switch shrink-0"
+              />
+            </label>
 
-            <div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={handleTestPrint}
@@ -493,6 +667,9 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
                 <Printer size={14} className="text-on-surface-variant" aria-hidden="true" />
                 <span>Uji Cetak Struk</span>
               </button>
+              <span className="text-[0.6875rem] font-mono text-on-surface-variant">
+                Aktif di perangkat ini: {PRINT_MODE_SHORT_LABEL[effectivePreviewSettings.print_mode]} · {effectivePreviewSettings.receipt_paper_width}mm
+              </span>
             </div>
           </fieldset>
 
@@ -516,6 +693,87 @@ export default function StoreSettingsTab({ onToast }: StoreSettingsTabProps) {
             </button>
           </div>
         </form>
+
+        {/* Per-Device Local Hardware Preferences (Saved per browser/device, never overwrites other terminals) */}
+        <section
+          aria-labelledby="device-local-prefs-heading"
+          className="bg-surface-container-lowest border border-outline-variant rounded-xl p-4 sm:p-5 flex flex-col gap-4"
+        >
+          <div className="flex items-start justify-between gap-3 border-b border-outline-variant pb-3">
+            <div className="flex flex-col gap-0.5">
+              <h3 id="device-local-prefs-heading" className="text-xs font-semibold text-on-surface flex items-center gap-1.5">
+                <Laptop size={14} className="text-on-surface-variant" aria-hidden="true" />
+                Preferensi perangkat ini (Lokal)
+              </h3>
+              <p className="text-[0.6875rem] text-on-surface-variant">
+                Tersimpan otomatis hanya pada perangkat ini agar kasir PC desktop (80mm USB/CUPS) dan tablet/HP (58mm Bluetooth/Browser) dapat berjalan bersamaan.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="device-print-mode-override" className="text-xs font-semibold text-on-surface">
+                Mode Printer Perangkat Ini
+              </label>
+              <select
+                id="device-print-mode-override"
+                value={devicePrefs.print_mode_override}
+                onChange={e => updateLocalDevicePref({ print_mode_override: e.target.value as PrintModeOverride })}
+                className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-xs text-on-surface focus:border-primary outline-none transition-colors"
+              >
+                <option value="inherit">Ikuti default outlet ({PRINT_MODE_SHORT_LABEL[printMode]})</option>
+                <option value="browser">Browser Print / PDF</option>
+                <option value="bluetooth">
+                  Bluetooth Thermal{bluetoothSupported ? '' : ' (tidak didukung browser ini)'}
+                </option>
+                <option value="cups">Server Thermal CUPS</option>
+              </select>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="device-paper-width-override" className="text-xs font-semibold text-on-surface">
+                Lebar Kertas Perangkat Ini
+              </label>
+              <select
+                id="device-paper-width-override"
+                value={String(devicePrefs.paper_width_override)}
+                onChange={e => {
+                  const val = e.target.value === 'inherit' ? 'inherit' : (Number(e.target.value) as PaperWidthOverride);
+                  updateLocalDevicePref({ paper_width_override: val });
+                }}
+                className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-xs text-on-surface focus:border-primary outline-none transition-colors"
+              >
+                <option value="inherit">Ikuti default outlet ({receiptPaperWidth}mm)</option>
+                <option value="58">58mm (32 kolom)</option>
+                <option value="80">80mm (48 kolom)</option>
+              </select>
+            </div>
+          </div>
+
+          <label
+            htmlFor="device-keep-screen-awake"
+            className="flex items-center justify-between gap-4 p-3 rounded-lg bg-surface-dim border border-outline-variant cursor-pointer min-h-[44px]"
+          >
+            <span className="flex flex-col min-w-0">
+              <span className="text-xs font-semibold text-on-surface">
+                Cegah layar tidur saat shift kasir aktif
+              </span>
+              <span className="text-[0.6875rem] text-on-surface-variant mt-0.5">
+                Menjaga layar tablet/HP tetap menyala di meja kasir (nonaktif otomatis saat baterai kritis/hemat daya).
+              </span>
+            </span>
+            <input
+              id="device-keep-screen-awake"
+              type="checkbox"
+              role="switch"
+              aria-checked={devicePrefs.keep_screen_awake}
+              checked={devicePrefs.keep_screen_awake}
+              onChange={e => updateLocalDevicePref({ keep_screen_awake: e.target.checked })}
+              className="fahinex-switch shrink-0"
+            />
+          </label>
+        </section>
       </div>
     </section>
   );

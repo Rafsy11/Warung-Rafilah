@@ -36,7 +36,6 @@ interface FinancialData {
     count: number;
   }>;
   balance_sheet: {
-    total_receivable: number;
     total_inventory_valuation: number;
     total_active_items: number;
     low_stock_count: number;
@@ -98,9 +97,9 @@ export default function FinancialAccountingTab() {
       cash: 'Tunai',
       qris: 'QRIS',
       split: 'Gabungan',
-      debt: 'Bon',
-      bon: 'Bon',
-      transfer: 'Transfer',
+      transfer: 'Transfer / EDC',
+      debt: 'Bon (Arsip)',
+      bon: 'Bon (Arsip)',
     };
     return map[method.toLowerCase()] ?? method;
   };
@@ -120,8 +119,7 @@ export default function FinancialAccountingTab() {
       ['Setoran Konsinyasi (informasi arus kas, tidak dikurangi lagi)', data.consignment_cost],
       ['TOTAL LABA BERSIH OPERASIONAL (NET PROFIT)', data.net_profit],
       [''],
-      ['NERACA ASET & LIKUIDITAS TOKO', 'NILAI (IDR)'],
-      ['Total Piutang Kasbon Pelanggan (Receivables)', data.balance_sheet.total_receivable],
+      ['NERACA ASET & PERSEDIAAN TOKO', 'NILAI (IDR)'],
       ['Estimasi Nilai Total Persediaan Stok Toko', data.balance_sheet.total_inventory_valuation],
       ['TOTAL ESTIMASI KEKAYAAN ASET TOKO', data.balance_sheet.total_store_wealth],
     ];
@@ -270,7 +268,7 @@ export default function FinancialAccountingTab() {
               <div>
                 <div className="text-xl font-bold text-on-surface font-mono tracking-tight tabular-nums">{formatRp(data.balance_sheet.total_store_wealth)}</div>
                 <div className="text-xs text-on-surface-variant mt-0.5">
-                  Inventori + Piutang pelanggan
+                  Valuasi persediaan stok aktif
                 </div>
               </div>
             </div>
@@ -363,14 +361,20 @@ export default function FinancialAccountingTab() {
               {/* Neraca Aset Toko */}
               <div className="bg-surface-container border border-outline-variant p-4 rounded-xl">
                 <h3 className="font-semibold text-sm text-on-surface pb-2.5 border-b border-outline-variant">
-                  Neraca Aset &amp; Likuiditas
+                  Neraca Aset &amp; Persediaan
                 </h3>
 
                 <div className="divide-y divide-outline-variant/40 mt-2 text-xs">
                   <div className="py-2 flex justify-between items-center gap-2">
-                    <span className="text-on-surface-variant">Piutang bon pelanggan</span>
-                    <span className={`font-mono font-semibold tabular-nums ${data.balance_sheet.total_receivable > 0 ? 'text-warning' : 'text-on-surface'}`}>
-                      {formatRp(data.balance_sheet.total_receivable)}
+                    <span className="text-on-surface-variant">SKU aktif tercatat</span>
+                    <span className="font-mono font-semibold text-on-surface tabular-nums">
+                      {data.balance_sheet.total_active_items.toLocaleString('id-ID')} produk
+                    </span>
+                  </div>
+                  <div className="py-2 flex justify-between items-center gap-2">
+                    <span className="text-on-surface-variant">Produk stok menipis</span>
+                    <span className={`font-mono font-semibold tabular-nums ${data.balance_sheet.low_stock_count > 0 ? 'text-warning' : 'text-on-surface'}`}>
+                      {data.balance_sheet.low_stock_count.toLocaleString('id-ID')} SKU
                     </span>
                   </div>
                   <div className="py-2 flex justify-between items-center gap-2">

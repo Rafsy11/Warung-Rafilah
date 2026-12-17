@@ -76,9 +76,9 @@ function formatPaymentMethod(method: string): string {
     cash: 'Tunai',
     qris: 'QRIS',
     split: 'Gabungan',
-    debt: 'Bon',
-    bon: 'Bon',
-    transfer: 'Transfer',
+    transfer: 'Transfer / EDC',
+    debt: 'Bon (Arsip)',
+    bon: 'Bon (Arsip)',
   };
   return map[method.toLowerCase()] ?? method;
 }
@@ -117,7 +117,7 @@ function PaymentMixBar({
   const segments = [
     { key: 'cash', label: 'Tunai', amount: Math.max(0, cash), colorClass: 'bg-primary' },
     { key: 'qris', label: 'QRIS', amount: Math.max(0, qris), colorClass: 'bg-signal-teal' },
-    { key: 'transfer', label: 'Transfer', amount: Math.max(0, transfer), colorClass: 'bg-warning' },
+    { key: 'transfer', label: 'Transfer / EDC', amount: Math.max(0, transfer), colorClass: 'bg-warning' },
   ].filter(s => s.amount > 0);
 
   return (
@@ -548,7 +548,7 @@ export default function ReportsPage() {
                       value={formatRp(warung.qris_revenue || 0)}
                     />
                     <StatCard
-                      label="Pendapatan transfer"
+                      label="Pendapatan transfer / EDC"
                       value={formatRp(warung.transfer_revenue || 0)}
                     />
                   </div>

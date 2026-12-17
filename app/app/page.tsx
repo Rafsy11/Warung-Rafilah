@@ -2,16 +2,25 @@
 
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import type { CashSession, Discount } from '@/types/api';
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import AppShell from '@/components/layout/AppShell';
 import { Banknote, AlertTriangle, X } from 'lucide-react';
 
 import dynamic from 'next/dynamic';
 import CartTable from '@/components/pos/CartTable';
-import PaymentPanel from '@/components/pos/PaymentPanel';
+import PaymentPanel, { type PaymentMethod } from '@/components/pos/PaymentPanel';
 import { useGlobalHotkeys } from '@/lib/keyboard/useGlobalHotkeys';
 import { extractApiError } from '@/lib/api/client';
 import { printReceipt, type WarungReceiptData } from '@/lib/print/receipt';
+import {
+  DEFAULT_DEVICE_PREFERENCES,
+  DEVICE_PREFS_CHANGED_EVENT,
+  readDevicePreferences,
+  resolveEffectivePrintSettings,
+  type DevicePrintPreferences,
+} from '@/lib/device/device-preferences';
+import { useDeviceEnvironment } from '@/hooks/useDeviceEnvironment';
+import { useScreenWakeLock } from '@/hooks/useScreenWakeLock';
 import type { CartItem } from '@/types/pos';
 import { type PosMode, isAgentModeRequested, sanitizePosMode } from '@/lib/pos/mode';
 import {
@@ -47,11 +56,16 @@ const KeyboardShortcutsModal = dynamic(() => import('@/components/pos/KeyboardSh
 const CalculatorModal = dynamic(() => import('@/components/pos/CalculatorModal'), { ssr: false });
 const ShiftSalesModal = dynamic(() => import('@/components/pos/ShiftSalesModal'), { ssr: false });
 
+const VISIBILITY_CATALOG_REFRESH_COOLDOWN_MS = 30_000;
+
 export default function PosDashboard() {
   const [mode, setMode]     = useState<PosMode>('warung');
   const [cart, setCart]     = useState<CartItem[]>([]);
   const cartRef             = useRef<CartItem[]>([]);
   const [discount, setDiscount] = useState<number>(0);
+  const { environment } = useDeviceEnvironment();
+  const [devicePrefs, setDevicePrefs] = useState<DevicePrintPreferences>(DEFAULT_DEVICE_PREFERENCES);
+  const lastCatalogVisibilityRefreshRef = useRef<number>(0);
 
   const applyCart = useCallback((next: CartItem[]) => {
     cartRef.current = next;
@@ -77,6 +91,10 @@ export default function PosDashboard() {
   const [activeDiscounts, setActiveDiscounts] = useState<Discount[]>([]);
   const { showToast } = useToast();
   const { settings: storeSettings, updateSettings } = useStoreSettings();
+  const effectivePrintSettings = useMemo(
+    () => resolveEffectivePrintSettings(storeSettings, devicePrefs),
+    [storeSettings, devicePrefs]
+  );
   const [adminInitialTab, setAdminInitialTab] = useState<'products' | 'settings'>('products');
   const [hasCatalogProducts, setHasCatalogProducts] = useState(true);
   const [pendingPrintReceipt, setPendingPrintReceipt] = useState<{
@@ -269,6 +287,53 @@ export default function PosDashboard() {
       setHeldCarts(loadHeldCarts(buildPosStorageKey('pos-held-carts', { tenantId, outletId, userId })));
     }
   }, [userId, tenantId, outletId]);
+
+  useDeferredEffect(() => {
+    setDevicePrefs(readDevicePreferences({ tenantId, outletId }));
+  }, [tenantId, outletId]);
+
+  useEffect(() => {
+    const syncDevicePrefs = () => {
+      setDevicePrefs(readDevicePreferences({ tenantId, outletId }));
+    };
+    window.addEventListener(DEVICE_PREFS_CHANGED_EVENT, syncDevicePrefs);
+    window.addEventListener('storage', syncDevicePrefs);
+    return () => {
+      window.removeEventListener(DEVICE_PREFS_CHANGED_EVENT, syncDevicePrefs);
+      window.removeEventListener('storage', syncDevicePrefs);
+    };
+  }, [tenantId, outletId]);
+
+  useScreenWakeLock(
+    mode === 'warung' &&
+      Boolean(activeSession) &&
+      devicePrefs.keep_screen_awake &&
+      !environment.lowPowerMode
+  );
+
+  useEffect(() => {
+    const handleVisibilityRefresh = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (mode !== 'warung' || !userIdRef.current) return;
+      if (!environment.online || environment.isConstrainedNetwork) return;
+      const now = Date.now();
+      if (now - lastCatalogVisibilityRefreshRef.current < VISIBILITY_CATALOG_REFRESH_COOLDOWN_MS) return;
+      lastCatalogVisibilityRefreshRef.current = now;
+      void refreshProductCache(true);
+    };
+    document.addEventListener('visibilitychange', handleVisibilityRefresh);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityRefresh);
+  }, [mode, environment.online, environment.isConstrainedNetwork]);
+
+  useEffect(() => {
+    if (!pendingQrisSale) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [pendingQrisSale]);
 
   const syncCartStockFromCatalog = useCallback(async (notifyOnAdjust = true) => {
     const products = await refreshProductCache(true);
@@ -503,11 +568,10 @@ export default function PosDashboard() {
 
   // ── Warung checkout ──────────────────────────────────────────────────────────
   const handleCheckout = useCallback(async (
-    method: 'CASH' | 'QRIS' | 'SPLIT' | 'DEBT',
+    method: PaymentMethod,
     received: number,
     splitCash?: number,
-    splitQris?: number,
-    customerId?: string
+    splitQris?: number
   ) => {
     if (cart.length === 0 || paying || checkoutBusy.current || pendingQrisSale) return;
     checkoutBusy.current = true;
@@ -544,7 +608,6 @@ export default function PosDashboard() {
         received: method === 'SPLIT' ? (splitCash || 0) : received,
         splitCash: method === 'SPLIT' ? splitCash : undefined,
         splitQris: method === 'SPLIT' ? splitQris : undefined,
-        customerId: customerId || null,
         items: serializedItems,
       });
 
@@ -557,7 +620,6 @@ export default function PosDashboard() {
         change_given,
         split_cash_amount: method === 'SPLIT' ? splitCash : undefined,
         split_qris_amount: method === 'SPLIT' ? splitQris : undefined,
-        customer_id:       customerId,
         items: serializedItems,
       };
       const storageScope = { tenantId, outletId, userId };
@@ -636,7 +698,7 @@ export default function PosDashboard() {
       lastReceiptRef.current = receiptData;
       
       if (storeSettings.auto_print_receipt) {
-        printReceipt(receiptData, storeSettings);
+        printReceipt(receiptData, effectivePrintSettings);
       } else {
         setPendingPrintReceipt({
           receipt: receiptData,
@@ -653,11 +715,11 @@ export default function PosDashboard() {
       checkoutBusy.current = false;
       setPaying(false);
     }
-  }, [cart, paying, showToast, discount, pendingQrisSale, userId, tenantId, outletId, fetchCashStatus, storeSettings, applyCart]);
+  }, [cart, paying, showToast, discount, pendingQrisSale, userId, tenantId, outletId, fetchCashStatus, storeSettings.auto_print_receipt, effectivePrintSettings, applyCart]);
 
   const handleReprint = useCallback(() => {
     if (lastReceiptRef.current) {
-      printReceipt(lastReceiptRef.current, storeSettings);
+      printReceipt(lastReceiptRef.current, effectivePrintSettings);
     } else {
       // Mock receipt for testing thermal printer
       printReceipt({
@@ -674,9 +736,9 @@ export default function PosDashboard() {
         payment_received: 50000,
         change: 25000,
         timestamp: new Date(),
-      }, storeSettings);
+      }, effectivePrintSettings);
     }
-  }, [storeSettings]);
+  }, [effectivePrintSettings, storeSettings.store_name]);
 
   const handleManualKickDrawer = useCallback(() => {
     fetch('/api/cash-drawer', { method: 'POST' })
@@ -751,11 +813,10 @@ export default function PosDashboard() {
     onAlt1:   () => window.dispatchEvent(new CustomEvent('hotkey-pay-cash')),
     onAlt2:   () => window.dispatchEvent(new CustomEvent('hotkey-pay-qris')),
     onAlt3:   () => window.dispatchEvent(new CustomEvent('hotkey-pay-split')),
-    onAlt4:   () => window.dispatchEvent(new CustomEvent('hotkey-pay-debt')),
+    onAlt4:   () => window.dispatchEvent(new CustomEvent('hotkey-pay-transfer')),
     onAltA:   () => window.dispatchEvent(new CustomEvent('hotkey-pay-exact-cash')),
     onAltN:   () => window.dispatchEvent(new CustomEvent('hotkey-add-non-barcode')),
     onAltP:   () => window.dispatchEvent(new CustomEvent('hotkey-trigger-pay')),
-    onAltS:   () => window.dispatchEvent(new CustomEvent('hotkey-select-customer')),
     onAsterisk: handleManualKickDrawer,
   });
 
@@ -893,9 +954,9 @@ export default function PosDashboard() {
               discount={discount}
               onDiscountChange={setDiscount}
               grandTotal={grandTotal}
-              onPay={(method, received, splitCash, splitQris, customerId) => {
+              onPay={(method, received, splitCash, splitQris) => {
                 setIsPaymentDrawerOpen(false);
-                handleCheckout(method, received, splitCash, splitQris, customerId);
+                handleCheckout(method, received, splitCash, splitQris);
               }}
               paying={paying}
               activeDiscounts={activeDiscounts}
@@ -932,6 +993,8 @@ export default function PosDashboard() {
           onToast={showToast}
           scannedBarcode={scannedBarcode}
           initialTab={adminInitialTab}
+          tenantId={tenantId}
+          outletId={outletId}
         />
       )}
         </div>
@@ -964,7 +1027,7 @@ export default function PosDashboard() {
             try { localStorage.removeItem(buildPosStorageKey('pos-checkout', qrisScope)); } catch { /* Existing journal safely replays the same sale. */ }
             try { localStorage.setItem(buildPosStorageKey('pos-receipt', qrisScope), JSON.stringify(receiptData)); } catch { /* Receipt remains available in memory and on the server. */ }
             if (storeSettings.auto_print_receipt) {
-              printReceipt(receiptData, storeSettings);
+              printReceipt(receiptData, effectivePrintSettings);
             } else {
               setPendingPrintReceipt({
                 receipt: receiptData,
@@ -1020,6 +1083,8 @@ export default function PosDashboard() {
         open={isShiftHistoryOpen}
         onClose={() => setIsShiftHistoryOpen(false)}
         onToast={showToast}
+        tenantId={tenantId}
+        outletId={outletId}
       />
 
       {/* Quick Add Product Modal — triggered when barcode scan returns 404 */}
@@ -1041,7 +1106,7 @@ export default function PosDashboard() {
         cancelLabel="Lewati"
         onConfirm={() => {
           if (pendingPrintReceipt) {
-            printReceipt(pendingPrintReceipt.receipt, storeSettings);
+            printReceipt(pendingPrintReceipt.receipt, effectivePrintSettings);
           }
           setPendingPrintReceipt(null);
         }}

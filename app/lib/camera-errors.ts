@@ -4,6 +4,6 @@ export function cameraErrorMessage(error: unknown): string {
   if (/NotFoundError|DevicesNotFoundError/i.test(message)) return 'Kamera tidak ditemukan. Sambungkan kamera atau gunakan foto barcode.';
   if (/NotReadableError|TrackStartError|AbortError/i.test(message)) return 'Kamera sedang dipakai atau belum siap. Tutup aplikasi kamera lain lalu coba lagi.';
   if (/OverconstrainedError|ConstraintNotSatisfied/i.test(message)) return 'Kamera tidak mendukung pengaturan ini. Coba ganti kamera atau gunakan foto barcode.';
-  if (/SecurityError|secure|https/i.test(message)) return 'Browser membatasi akses kamera. Pastikan POS dibuka melalui HTTPS di Chrome.';
+  if (/SecurityError|secure|https/i.test(message)) return 'Browser membatasi akses kamera. Pastikan POS dibuka melalui HTTPS atau localhost.';
   return 'Kamera belum berhasil dibuka. Coba lagi atau gunakan foto barcode.';
 }

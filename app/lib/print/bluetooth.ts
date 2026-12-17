@@ -30,18 +30,19 @@ function padLine(left: string, right: string, width = 32): string {
 /**
  * Generates ESC/POS thermal receipt bytes using dynamic store branding metadata.
  *
- * @param data - Typed retail or agent receipt data.
- * @param charWidth - Printer character width (default 32 for 58mm thermal rolls).
- * @param store - Optional store settings overriding default store header/footer.
+ * @param data - Typed retail receipt data.
+ * @param charWidth - Optional printer character width (defaults to 48 for 80mm, 32 for 58mm).
+ * @param store - Optional store settings overriding default store header/footer/paper width.
  * @returns Encoded UTF-8 ESC/POS command buffer.
  * @example
- * generateEscPosCommands(receipt, 32, { store_name: 'Toko Makmur' });
+ * generateEscPosCommands(receipt, undefined, { store_name: 'Toko Makmur', receipt_paper_width: 80 });
  */
 export function generateEscPosCommands(
   data: ReceiptData,
-  charWidth = 32,
+  charWidth?: number,
   store?: Partial<StoreSettings>
 ): Uint8Array {
+  const width = charWidth ?? (store?.receipt_paper_width === 80 ? 48 : 32);
   const storeName = stripControlBytes(store?.store_name?.trim() || DEFAULT_STORE_SETTINGS.store_name).toUpperCase();
   const storeAddr = stripControlBytes(store?.store_address?.trim() || '');
   const storePhone = stripControlBytes(store?.store_phone?.trim() || '');
@@ -59,7 +60,7 @@ export function generateEscPosCommands(
   text += `${ESC}E\x00`;
   if (storeAddr) text += `${storeAddr}\n`;
   if (storePhone) text += `Telp: ${storePhone}\n`;
-  text += '-'.repeat(charWidth) + '\n';
+  text += '-'.repeat(width) + '\n';
 
   const ts = new Date(data.timestamp);
   const dateStr = `${ts.toLocaleDateString('id-ID')} ${ts.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}`;
@@ -68,29 +69,45 @@ export function generateEscPosCommands(
   text += `No   : ${stripControlBytes(data.transaction_code, 64)}\n`;
   text += `Waktu: ${dateStr}\n`;
   text += `Kasir: ${stripControlBytes(data.cashier, 64)}\n`;
-  text += '-'.repeat(charWidth) + '\n';
+  text += '-'.repeat(width) + '\n';
 
   data.items.forEach(item => {
     text += `${stripControlBytes(item.name, 120)}\n`;
     const qtyPrice = `${item.qty} x ${formatRp(item.unit_price)}`;
     const subtotal = formatRp(item.subtotal);
-    text += padLine(qtyPrice, subtotal, charWidth) + '\n';
+    text += padLine(qtyPrice, subtotal, width) + '\n';
   });
 
-  text += '-'.repeat(charWidth) + '\n';
+  text += '-'.repeat(width) + '\n';
   text += `${ESC}E\x01`;
-  text += padLine('TOTAL', formatRp(data.total), charWidth) + '\n';
+  text += padLine('TOTAL', formatRp(data.total), width) + '\n';
   text += `${ESC}E\x00`;
 
   if (data.discount && data.discount > 0) {
-    text += padLine('Hemat', formatRp(data.discount), charWidth) + '\n';
+    text += padLine('Hemat', formatRp(data.discount), width) + '\n';
   }
 
-  text += padLine(`Bayar (${stripControlBytes(data.payment_method, 16)})`, formatRp(data.payment_received), charWidth) + '\n';
-  text += padLine('Kembali', formatRp(data.change), charWidth) + '\n';
+  const method = data.payment_method.toUpperCase();
+  if (method === 'SPLIT') {
+    text += 'Bayar (Gabungan)\n';
+    text += padLine('- Tunai', formatRp(data.split_cash_amount || 0), width) + '\n';
+    text += padLine('- QRIS', formatRp(data.split_qris_amount || 0), width) + '\n';
+    text += padLine('Kembali', formatRp(data.change), width) + '\n';
+  } else if (method === 'TRANSFER') {
+    text += padLine('Bayar (Transfer/EDC)', formatRp(data.payment_received || data.total), width) + '\n';
+  } else if (method === 'QRIS') {
+    const overpaid = data.change > 0 || data.payment_received > data.total;
+    text += padLine('Bayar (QRIS)', overpaid ? formatRp(data.payment_received) : 'QRIS', width) + '\n';
+    if (overpaid) {
+      text += padLine('Kembali (Tunai)', formatRp(data.change), width) + '\n';
+    }
+  } else {
+    text += padLine('Bayar (Tunai)', formatRp(data.payment_received), width) + '\n';
+    text += padLine('Kembali', formatRp(data.change), width) + '\n';
+  }
 
   // Footer
-  text += '-'.repeat(charWidth) + '\n';
+  text += '-'.repeat(width) + '\n';
   text += `${ESC}a\x01`;
   text += `${receiptFooter}\n\n\n\n`;
   text += `${GS}V\x00`;
@@ -111,7 +128,7 @@ export async function printViaBluetooth(
 ): Promise<boolean> {
   const bluetooth = typeof navigator !== 'undefined' ? (navigator as BluetoothNavigator).bluetooth : undefined;
   if (typeof window === 'undefined' || !bluetooth) {
-    throw new Error('Web Bluetooth tidak didukung pada browser ini. Gunakan Chrome di Android.');
+    throw new Error('Web Bluetooth hanya didukung di Chrome/Edge (Android/Desktop). Pada iOS/Safari, gunakan mode Printer Browser / PDF.');
   }
 
   try {
@@ -144,7 +161,8 @@ export async function printViaBluetooth(
       throw new Error('Tidak dapat menemukan characteristic printer untuk menulis data.');
     }
 
-    const payload = generateEscPosCommands(data, 32, store);
+    const charWidth = store?.receipt_paper_width === 80 ? 48 : 32;
+    const payload = generateEscPosCommands(data, charWidth, store);
     const chunkSize = 512;
     for (let i = 0; i < payload.length; i += chunkSize) {
       const chunk = payload.slice(i, i + chunkSize);

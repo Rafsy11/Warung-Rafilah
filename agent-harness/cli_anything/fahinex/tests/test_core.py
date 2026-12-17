@@ -13,7 +13,6 @@ from click.testing import CliRunner
 
 from cli_anything.fahinex.core import (
     auth as auth_ops,
-    customers as customer_ops,
     products as product_ops,
     reports as report_ops,
     sales as sales_ops,
@@ -133,11 +132,33 @@ def test_dry_run_never_calls_http_backend():
         r2 = product_ops.bulk_delete_products(client, [pid], dry_run=True)
         r3 = sales_ops.cancel_sale(client, pid, dry_run=True)
         r4 = shift_ops.close_shift(client, actual_cash=250_000, dry_run=True)
-        r5 = customer_ops.pay_debt(client, customer_id=pid, amount=50_000, dry_run=True)
+        r5 = settings_ops.update_settings(
+            client,
+            {"split_payment_enabled": True, "transfer_payment_enabled": True, "receipt_paper_width": 80},
+            dry_run=True,
+        )
+        r6 = sales_ops.checkout_sale(
+            client,
+            items=[{"is_manual": True, "custom_name": "Kopi", "quantity": 1, "unit_price": 15000, "subtotal": 15000}],
+            payment_method="TRANSFER",
+            payment_received=15000,
+            dry_run=True,
+        )
         assert called is False
-        assert all(r["dry_run"] is True for r in (r1, r2, r3, r4, r5))
+        assert all(r["dry_run"] is True for r in (r1, r2, r3, r4, r5, r6))
         assert r1["payload"]["qtyChange"] == 10
         assert r2["path"] == "/api/products/bulk-delete"
+        assert r5["payload"]["receipt_paper_width"] == 80
+        assert r6["payload"]["payment_method"] == "TRANSFER"
+
+        with pytest.raises(ValueError, match="Unsupported payment_method"):
+            sales_ops.checkout_sale(
+                client,
+                items=[{"is_manual": True, "custom_name": "Kopi", "quantity": 1, "unit_price": 15000, "subtotal": 15000}],
+                payment_method="DEBT",
+                payment_received=0,
+                dry_run=True,
+            )
 
 
 def test_csv_exports_write_utf8_bom_and_neutralize_formulas():
@@ -187,9 +208,8 @@ def test_csv_exports_write_utf8_bom_and_neutralize_formulas():
                     "consignment_cost": 50_000,
                     "net_profit": 460_000,
                     "balance_sheet": {
-                        "total_receivable": 100_000,
                         "total_inventory_valuation": 5_000_000,
-                        "total_store_wealth": 5_100_000,
+                        "total_store_wealth": 5_000_000,
                     },
                 },
             )
@@ -209,15 +229,18 @@ def test_csv_exports_write_utf8_bom_and_neutralize_formulas():
         pnl_csv = os.path.join(tmp, "pnl.csv")
         res2 = report_ops.export_net_profit_csv(client, pnl_csv, start_date="2026-05-01", end_date="2026-05-31")
         assert res2["net_profit"] == 460_000
-        assert open(pnl_csv, "rb").read().startswith(b"\xef\xbb\xbf")
+        pnl_raw = open(pnl_csv, "rb").read()
+        assert pnl_raw.startswith(b"\xef\xbb\xbf")
+        assert "Piutang" not in pnl_raw.decode("utf-8-sig")
 
 
 def test_click_cli_runner_help_and_dry_run_json():
     runner = CliRunner()
     help_res = runner.invoke(cli, ["--help"])
     assert help_res.exit_code == 0
-    for group in ("ops", "auth", "product", "stock", "sales", "shift", "report", "customer", "settings"):
+    for group in ("ops", "auth", "product", "stock", "sales", "shift", "report", "settings"):
         assert group in help_res.output
+    assert "customer" not in help_res.output
 
     with tempfile.TemporaryDirectory() as tmp:
         sess = os.path.join(tmp, "sess.json")
@@ -243,3 +266,27 @@ def test_click_cli_runner_help_and_dry_run_json():
         assert parsed["dry_run"] is True
         assert parsed["payload"]["movementType"] == "restock"
         assert parsed["payload"]["qtyChange"] == 12.0
+
+        settings_res = runner.invoke(
+            cli,
+            [
+                "--json",
+                "--session",
+                sess,
+                "settings",
+                "update",
+                "--split-payment",
+                "--no-transfer-payment",
+                "--paper-width",
+                "80",
+                "--dry-run",
+            ],
+        )
+        assert settings_res.exit_code == 0
+        settings_parsed = json.loads(settings_res.output)
+        assert settings_parsed["dry_run"] is True
+        assert settings_parsed["payload"] == {
+            "receipt_paper_width": 80,
+            "split_payment_enabled": True,
+            "transfer_payment_enabled": False,
+        }

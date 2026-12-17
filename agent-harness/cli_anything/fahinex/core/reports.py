@@ -48,7 +48,6 @@ def export_net_profit_csv(
         ["Beban Shrinkage", -float(report.get("shrinkage_loss", 0) or 0)],
         ["Setoran Konsinyasi (Arus Kas)", report.get("consignment_cost", 0)],
         ["Laba Bersih Operasional (Net Profit)", report.get("net_profit", 0)],
-        ["Total Piutang Pelanggan", balance.get("total_receivable", 0)],
         ["Valuasi Persediaan Stok", balance.get("total_inventory_valuation", 0)],
         ["Estimasi Total Aset Toko", balance.get("total_store_wealth", 0)],
     ]

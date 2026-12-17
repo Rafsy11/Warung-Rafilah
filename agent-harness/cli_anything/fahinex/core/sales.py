@@ -28,6 +28,9 @@ def product_performance(client: FahinexClient, *, date: str | None = None) -> di
     return client.get("/api/sales/product-performance", params={"date": date})
 
 
+VALID_PAYMENT_METHODS = ("CASH", "QRIS", "TRANSFER", "SPLIT")
+
+
 def checkout_sale(
     client: FahinexClient,
     *,
@@ -35,16 +38,18 @@ def checkout_sale(
     payment_method: str,
     payment_received: float,
     discount: float = 0,
-    customer_id: str | None = None,
     split_cash_amount: float | None = None,
     split_qris_amount: float | None = None,
     checkout_key: str | None = None,
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Submit a retail POS checkout (catalog or manual items) via POST /api/sales."""
+    method = payment_method.upper()
+    if method not in VALID_PAYMENT_METHODS:
+        raise ValueError(f"Unsupported payment_method '{payment_method}'. Allowed: {', '.join(VALID_PAYMENT_METHODS)}")
+
     total_amount = round(sum(float(i["subtotal"]) for i in items), 2)
     payable = max(0.0, round(total_amount - discount, 2))
-    method = payment_method.upper()
     change_given = round(max(0.0, payment_received - payable), 2) if method in ("CASH", "QRIS") else 0.0
 
     body: dict[str, Any] = {
@@ -59,8 +64,6 @@ def checkout_sale(
     if method == "SPLIT":
         body["split_cash_amount"] = split_cash_amount
         body["split_qris_amount"] = split_qris_amount
-    if customer_id:
-        body["customer_id"] = customer_id
 
     if dry_run:
         return {"dry_run": True, "method": "POST", "path": "/api/sales", "payload": body}

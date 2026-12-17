@@ -8,7 +8,7 @@ const MIN_CASH_CRITICAL_IDR = 100_000;
 /**
  * GET /api/cashier-sessions/cash-status
  * Computes physical cash drawer balance for the cashier's currently open retail shift
- * using the exact same formula as shift closing (`starting_cash + cash_sales + cash_debt_paid - qris_change_given`).
+ * using the exact same formula as shift closing (`starting_cash + cash_sales - qris_change_given`).
  *
  * @param req Authenticated NextRequest with `x-user-id` header
  * @returns JSON payload with `{ active_session, current_cash, status, alerts, recommendations }`
@@ -48,7 +48,6 @@ export async function GET(req: NextRequest) {
       const salesRes = await client.query(
         `SELECT payment_method,
                 SUM(total_amount)::float as total,
-                SUM(payment_received)::float as payment_received,
                 SUM(change_given)::float as change_given,
                 SUM(split_cash_amount)::float as split_cash
          FROM warung.sales
@@ -56,14 +55,8 @@ export async function GET(req: NextRequest) {
          GROUP BY payment_method`,
         [sessionId]
       );
-      const debtPaidRes = await client.query(
-        `SELECT COALESCE(SUM(amount), 0)::float as total
-         FROM warung.debt_ledger
-         WHERE entry_type = 'debt_paid' AND payment_method = 'cash' AND session_id = $1`,
-        [sessionId]
-      );
 
-      return { startingCash, salesRows: salesRes.rows, totalDebtPaid: Number(debtPaidRes.rows[0]?.total) || 0 };
+      return { startingCash, salesRows: salesRes.rows };
     });
 
     if (!summary) {
@@ -73,7 +66,7 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const { startingCash, salesRows, totalDebtPaid } = summary;
+    const { startingCash, salesRows } = summary;
 
     let cashSales = 0;
     let qrisCashChange = 0;
@@ -85,12 +78,10 @@ export async function GET(req: NextRequest) {
         qrisCashChange += Number(row.change_given) || 0;
       } else if (row.payment_method === 'split') {
         cashSales += Number(row.split_cash) || 0;
-      } else if (row.payment_method === 'debt') {
-        cashSales += Number(row.payment_received) || 0;
       }
     }
 
-    const currentCash = startingCash + cashSales + totalDebtPaid - qrisCashChange;
+    const currentCash = startingCash + cashSales - qrisCashChange;
 
     const alerts: string[] = [];
     const recommendations: string[] = [];

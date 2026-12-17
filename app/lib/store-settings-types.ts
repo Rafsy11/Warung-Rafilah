@@ -1,4 +1,5 @@
 export type PrintMode = 'browser' | 'cups' | 'bluetooth';
+export type ReceiptPaperWidth = 58 | 80;
 
 export interface StoreSettings {
   store_name: string;
@@ -9,7 +10,10 @@ export interface StoreSettings {
   qris_image_data: string;
   receipt_footer: string;
   print_mode: PrintMode;
+  receipt_paper_width: ReceiptPaperWidth;
   auto_print_receipt: boolean;
+  split_payment_enabled: boolean;
+  transfer_payment_enabled: boolean;
   onboarding_dismissed: boolean;
   updated_at?: string;
 }
@@ -20,6 +24,7 @@ export interface PublicStoreBranding {
 }
 
 export const VALID_PRINT_MODES: readonly PrintMode[] = ['browser', 'cups', 'bluetooth'] as const;
+export const VALID_RECEIPT_PAPER_WIDTHS: readonly ReceiptPaperWidth[] = [58, 80] as const;
 export const MAX_QRIS_IMAGE_DATA_LENGTH = 350_000;
 const SAFE_IMAGE_DATA_URL_REGEX = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 
@@ -32,7 +37,10 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   qris_image_data: '',
   receipt_footer: 'Terima kasih telah berbelanja!',
   print_mode: 'browser',
+  receipt_paper_width: 58,
   auto_print_receipt: false,
+  split_payment_enabled: false,
+  transfer_payment_enabled: false,
   onboarding_dismissed: false,
 };
 
@@ -64,7 +72,7 @@ function cleanText(value: unknown, maxLen: number): string {
  * @param raw - Unknown JSON body from client request.
  * @returns Validation outcome containing normalized fields or an error message.
  * @example
- * sanitizeStoreSettingsPatch({ store_name: 'Toko Makmur', print_mode: 'browser' });
+ * sanitizeStoreSettingsPatch({ store_name: 'Toko Makmur', split_payment_enabled: true, receipt_paper_width: 80 });
  */
 export function sanitizeStoreSettingsPatch(raw: unknown): StoreSettingsValidationResult {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -125,11 +133,33 @@ export function sanitizeStoreSettingsPatch(raw: unknown): StoreSettingsValidatio
     patch.print_mode = input.print_mode as PrintMode;
   }
 
+  if ('receipt_paper_width' in input) {
+    const parsedWidth = Number(input.receipt_paper_width);
+    if (!Number.isInteger(parsedWidth) || !VALID_RECEIPT_PAPER_WIDTHS.includes(parsedWidth as ReceiptPaperWidth)) {
+      return { valid: false, patch: {}, error: 'Lebar kertas struk harus 58 atau 80 mm.' };
+    }
+    patch.receipt_paper_width = parsedWidth as ReceiptPaperWidth;
+  }
+
   if ('auto_print_receipt' in input) {
     if (typeof input.auto_print_receipt !== 'boolean') {
       return { valid: false, patch: {}, error: 'Format auto_print_receipt harus boolean.' };
     }
     patch.auto_print_receipt = input.auto_print_receipt;
+  }
+
+  if ('split_payment_enabled' in input) {
+    if (typeof input.split_payment_enabled !== 'boolean') {
+      return { valid: false, patch: {}, error: 'Format split_payment_enabled harus boolean.' };
+    }
+    patch.split_payment_enabled = input.split_payment_enabled;
+  }
+
+  if ('transfer_payment_enabled' in input) {
+    if (typeof input.transfer_payment_enabled !== 'boolean') {
+      return { valid: false, patch: {}, error: 'Format transfer_payment_enabled harus boolean.' };
+    }
+    patch.transfer_payment_enabled = input.transfer_payment_enabled;
   }
 
   if ('onboarding_dismissed' in input) {
@@ -152,7 +182,7 @@ export function sanitizeStoreSettingsPatch(raw: unknown): StoreSettingsValidatio
  * @param row - Partial database or API record.
  * @returns Full StoreSettings with defaults applied for missing fields.
  * @example
- * normalizeStoreSettings({ store_name: 'Kopi Senja' });
+ * normalizeStoreSettings({ store_name: 'Kopi Senja', receipt_paper_width: 80 });
  */
 export function normalizeStoreSettings(row: Partial<StoreSettings> | null | undefined): StoreSettings {
   if (!row) return { ...DEFAULT_STORE_SETTINGS };
@@ -161,6 +191,11 @@ export function normalizeStoreSettings(row: Partial<StoreSettings> | null | unde
     typeof rawPrintMode === 'string' && VALID_PRINT_MODES.includes(rawPrintMode as PrintMode)
       ? (rawPrintMode as PrintMode)
       : DEFAULT_STORE_SETTINGS.print_mode;
+
+  const rawWidth = Number(row.receipt_paper_width);
+  const paperWidth: ReceiptPaperWidth = VALID_RECEIPT_PAPER_WIDTHS.includes(rawWidth as ReceiptPaperWidth)
+    ? (rawWidth as ReceiptPaperWidth)
+    : DEFAULT_STORE_SETTINGS.receipt_paper_width;
 
   return {
     store_name: typeof row.store_name === 'string' && row.store_name.trim() ? row.store_name.trim() : DEFAULT_STORE_SETTINGS.store_name,
@@ -171,7 +206,10 @@ export function normalizeStoreSettings(row: Partial<StoreSettings> | null | unde
     qris_image_data: typeof row.qris_image_data === 'string' ? row.qris_image_data.trim() : '',
     receipt_footer: typeof row.receipt_footer === 'string' && row.receipt_footer.trim() ? row.receipt_footer.trim() : DEFAULT_STORE_SETTINGS.receipt_footer,
     print_mode: printMode,
+    receipt_paper_width: paperWidth,
     auto_print_receipt: Boolean(row.auto_print_receipt),
+    split_payment_enabled: Boolean(row.split_payment_enabled),
+    transfer_payment_enabled: Boolean(row.transfer_payment_enabled),
     onboarding_dismissed: Boolean(row.onboarding_dismissed),
     updated_at: typeof row.updated_at === 'string' ? row.updated_at : undefined,
   };

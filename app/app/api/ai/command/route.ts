@@ -2,7 +2,6 @@ import { z } from 'zod';
 import type { PoolClient, QueryResultRow } from 'pg';
 import { NextResponse } from 'next/server';
 import { logStockChange, productFields } from '@/lib/product-write';
-import { payDebt } from '@/lib/debt';
 import { tenantQuery, withTenantRead, withTenantTransaction } from '@/lib/transaction';
 import { getStoreSettings } from '@/lib/store-settings';
 import { requireRole, resolveTenantContext } from '@/lib/rbac';
@@ -18,7 +17,6 @@ const MAX_HISTORY_ITEMS = 12;
 interface AiIntent {
   action: string;
   product_query?: string;
-  customer_query?: string;
   quantity?: number;
   reason?: string;
   payment_filter?: string;
@@ -27,8 +25,6 @@ interface AiIntent {
   new_sell_price?: number;
   new_cost_price?: number;
   new_reorder_threshold?: number;
-  new_credit_limit?: number;
-  customer_phone?: string;
   barcode?: string;
   unit?: string;
   category?: string;
@@ -38,7 +34,6 @@ interface AiIntent {
   discount_value?: number;
   discount_min_purchase?: number;
   toggle_active?: boolean;
-  settle_amount?: number;
   filter_old_price?: number;
   tier_min_qty?: number;
   tier_price?: number;
@@ -84,14 +79,14 @@ function fallbackIntentClassifier(p: string, storeName: string): AiIntent {
   if (/\b(siapa|nama|halo|hi|helo|hallo|selamat)\b/.test(text)) {
     return {
       action: 'GREET',
-      direct_response: `Halo! Saya Velo, Asisten AI resmi Fahinex POS untuk ${storeName}. Saya siap membantu Anda mengelola stok, melihat ringkasan penjualan, mengecek bon pelanggan, dan laporan operasional toko.`,
+      direct_response: `Halo! Saya Velo, Asisten AI resmi Fahinex POS untuk ${storeName}. Saya siap membantu Anda mengelola stok, melihat ringkasan penjualan, memantau diskon, dan laporan operasional toko.`,
     };
   }
   if (/\b(bantuan|help|panduan|bisa apa|fitur)\b/.test(text)) {
     return {
       action: 'HELP',
       direct_response:
-        'Saya bisa membantu Anda dengan perintah seperti:\n- "Cek stok kritis"\n- "Ringkasan penjualan hari ini"\n- "Produk kadaluarsa"\n- "Daftar hutang pelanggan"\n- "Berapa total produk saya?"\n- "Tambah stok [nama produk] [jumlah]"',
+        'Saya bisa membantu Anda dengan perintah seperti:\n- "Cek stok kritis"\n- "Ringkasan penjualan hari ini"\n- "Produk kadaluarsa"\n- "Produk terlaris hari ini"\n- "Berapa total produk saya?"\n- "Tambah stok [nama produk] [jumlah]"',
     };
   }
   if (/\b(berapa|total|jumlah|ada berapa|banyak|count)\b/.test(text) && /\b(produk|barang|item|sku)\b/.test(text)) {
@@ -112,9 +107,6 @@ function fallbackIntentClassifier(p: string, storeName: string): AiIntent {
   if (/\b(exp|expired|kadaluarsa|kadaluwarsa|basi)\b/.test(text)) {
     return { action: 'INQUIRY_EXPIRY' };
   }
-  if (/\b(hutang|kasbon|piutang|tagihan)\b/.test(text)) {
-    return { action: 'INQUIRY_DEBT' };
-  }
   if (/\b(konsinyasi|titipan)\b/.test(text)) {
     return { action: 'INQUIRY_CONSIGNMENT' };
   }
@@ -123,9 +115,6 @@ function fallbackIntentClassifier(p: string, storeName: string): AiIntent {
   }
   if (/\b(sesi|shift|kasir)\b/.test(text)) {
     return { action: 'INQUIRY_SESSION' };
-  }
-  if (/\b(pelanggan|customer|member)\b/.test(text)) {
-    return { action: 'INQUIRY_CUSTOMERS' };
   }
 
   const restockMatch = text.match(/(?:tambah|isi|restock)\s+(?:stok\s+)?(.+?)\s+(\d+)/i);
@@ -177,7 +166,7 @@ function fallbackIntentClassifier(p: string, storeName: string): AiIntent {
 
   return {
     action: 'UNKNOWN',
-    direct_response: `Saya Velo, Asisten AI Fahinex POS (${storeName}). Coba tanya "cek stok", "penjualan hari ini", "hutang pelanggan", atau "bantuan".`,
+    direct_response: `Saya Velo, Asisten AI Fahinex POS (${storeName}). Coba tanya "cek stok", "penjualan hari ini", "produk terlaris hari ini", atau "bantuan".`,
   };
 }
 
@@ -333,17 +322,6 @@ export async function POST(req: Request) {
         return NextResponse.json({
           success: true,
           message: `Produk *${productName || 'tersebut'}* berhasil dinonaktifkan dan tidak akan muncul di kasir.`,
-        });
-      }
-
-      if (verifiedAction === 'SETTLE_DEBT_EXEC') {
-        const payAmount = Number(verifiedQty || 0);
-        const remaining = await withTransaction(async client =>
-          payDebt(client, targetId, payAmount, userId, 'Pembayaran hutang melalui Velo')
-        );
-        return NextResponse.json({
-          success: true,
-          message: `Pembayaran dicatat. Sisa hutang: ${idr(remaining)}`,
         });
       }
 
@@ -575,15 +553,6 @@ export async function POST(req: Request) {
         });
       }
 
-      if (verifiedAction === 'EDIT_CUSTOMER_LIMIT_EXEC' && extra) {
-        const newLimit = Number(extra.newCreditLimit);
-        await pool.query(`UPDATE warung.customers SET credit_limit = $1 WHERE id = $2`, [newLimit, targetId]);
-        return NextResponse.json({
-          success: true,
-          message: `Limit kredit *${productName || 'pelanggan'}* diubah menjadi *${idr(newLimit)}*.`,
-        });
-      }
-
       return apiError('bad_request', 'Aksi konfirmasi tidak dikenali.', 400);
     }
 
@@ -671,38 +640,27 @@ Tentukan action yang paling tepat berdasarkan pesan owner. Pilih SATU action:
 17. INQUIRY_TOP_PRODUCTS — produk terlaris hari ini
 18. INQUIRY_SESSION — info sesi kasir aktif sekarang
 
-=== PELANGGAN & HUTANG ===
-19. INQUIRY_DEBT — daftar hutang semua pelanggan
-20. INQUIRY_DEBT_CUSTOMER — hutang pelanggan spesifik
-21. INQUIRY_CUSTOMERS — daftar semua pelanggan aktif
-22. ADD_CUSTOMER — tambah pelanggan baru
-23. EDIT_CUSTOMER_LIMIT — ubah limit kredit pelanggan
-24. SETTLE_DEBT — tandai hutang pelanggan sebagai lunas/bayar sebagian
-
 === DISKON & PROMO ===
-25. INQUIRY_DISCOUNTS — lihat semua diskon/promo yang ada
-26. ADD_DISCOUNT — buat diskon/promo baru
-27. TOGGLE_DISCOUNT — aktifkan/nonaktifkan diskon
-28. DELETE_DISCOUNT — hapus diskon
+19. INQUIRY_DISCOUNTS — lihat semua diskon/promo yang ada
+20. ADD_DISCOUNT — buat diskon/promo baru
+21. TOGGLE_DISCOUNT — aktifkan/nonaktifkan diskon
+22. DELETE_DISCOUNT — hapus diskon
 
 === UMUM ===
-29. HELP — penjelasan kemampuan asisten
-30. GREET — sapaan ringan
-31. UNKNOWN — topik sama sekali di luar POS/warung
+23. HELP — penjelasan kemampuan asisten
+24. GREET — sapaan ringan
+25. UNKNOWN — topik sama sekali di luar POS/warung
 
 Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
 {
   "action": "<action dari daftar di atas>",
   "product_query": "<kata kunci nama/barcode produk, kosong jika tidak ada>",
-  "customer_query": "<nama pelanggan, kosong jika tidak ada>",
   "quantity": 0,
   "reason": "<damaged|expired|stolen|loss|kosong>",
   "payment_filter": "<cash|qris|split|transfer|kosong>",
   "new_sell_price": 0,
   "new_cost_price": 0,
   "new_reorder_threshold": -1,
-  "new_credit_limit": 0,
-  "customer_phone": "",
   "barcode": "",
   "unit": "",
   "category": "",
@@ -712,7 +670,6 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
   "discount_value": 0,
   "discount_min_purchase": 0,
   "toggle_active": null,
-  "settle_amount": 0,
   "filter_old_price": 0,
   "tier_min_qty": 0,
   "tier_price": 0,
@@ -726,7 +683,6 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
     const {
       action,
       product_query,
-      customer_query,
       quantity,
       reason,
       payment_filter,
@@ -734,8 +690,6 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
       new_sell_price,
       new_cost_price,
       new_reorder_threshold,
-      new_credit_limit,
-      customer_phone,
       barcode,
       unit,
       category,
@@ -745,7 +699,6 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
       discount_value,
       discount_min_purchase,
       toggle_active,
-      settle_amount,
       filter_old_price,
       tier_min_qty,
       tier_price,
@@ -843,33 +796,6 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
       });
     }
 
-    if (action === 'INQUIRY_DEBT') {
-      const r = await pool.query(
-        `SELECT name, phone, current_debt, credit_limit FROM warung.customers
-         WHERE is_active = true AND current_debt > 0 ORDER BY current_debt DESC LIMIT 20`
-      );
-      if (!r.rows.length) return NextResponse.json({ success: true, message: 'Tidak ada pelanggan yang berhutang.' });
-      const lines = r.rows.map(
-        c => `• *${c.name}*${c.phone ? ` (${c.phone})` : ''}: *${idr(Number(c.current_debt))}* / limit ${idr(Number(c.credit_limit))}`
-      );
-      const total = r.rows.reduce((s, c) => s + Number(c.current_debt), 0);
-      return NextResponse.json({ success: true, message: `*Hutang Pelanggan*\n\n${lines.join('\n')}\n\n*Total: ${idr(total)}*` });
-    }
-
-    if (action === 'INQUIRY_DEBT_CUSTOMER') {
-      if (!customer_query) return NextResponse.json({ success: false, message: 'Sebutkan nama pelanggan.' });
-      const r = await pool.query(
-        `SELECT name, phone, current_debt, credit_limit FROM warung.customers
-         WHERE is_active = true AND name ILIKE $1 ESCAPE '\\' LIMIT 20`,
-        [`%${escapeLikePattern(customer_query)}%`]
-      );
-      if (!r.rows.length) return NextResponse.json({ success: false, message: `Pelanggan "${customer_query}" tidak ditemukan.` });
-      const lines = r.rows.map(
-        c => `• *${c.name}*${c.phone ? ` (${c.phone})` : ''}\n  Hutang: *${idr(Number(c.current_debt))}* | Limit: ${idr(Number(c.credit_limit))}`
-      );
-      return NextResponse.json({ success: true, message: `*Info Hutang*\n\n${lines.join('\n\n')}` });
-    }
-
     if (action === 'INQUIRY_TOP_PRODUCTS') {
       const r = await pool.query(
         `SELECT COALESCE(p.name, si.custom_name, 'Item Manual') as name, SUM(si.qty) as sold, SUM(si.subtotal) as rev
@@ -887,7 +813,8 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
 
     if (action === 'INQUIRY_SESSION') {
       const r = await pool.query(
-        `SELECT cs.*, u.full_name FROM warung.cashier_sessions cs
+        `SELECT cs.opened_at, cs.starting_cash, cs.total_cash_sales, cs.total_qris_sales, u.full_name
+         FROM warung.cashier_sessions cs
          JOIN core.users u ON u.id = cs.cashier_id
          WHERE cs.status='open' ORDER BY cs.opened_at DESC LIMIT 1`
       );
@@ -896,7 +823,7 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
       const dur = Math.floor((Date.now() - new Date(s.opened_at).getTime()) / 60000);
       return NextResponse.json({
         success: true,
-        message: `*Sesi Kasir Aktif*\n\n• Kasir: *${s.full_name}*\n• Buka: *${new Date(s.opened_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}*\n• Durasi: *${Math.floor(dur / 60)}j ${dur % 60}m*\n• Modal Awal: *${idr(Number(s.starting_cash))}*\n• Omset Cash: *${idr(Number(s.total_cash_sales))}*\n• Omset QRIS: *${idr(Number(s.total_qris_sales))}*\n• Hutang: *${idr(Number(s.total_debt_sales))}*`,
+        message: `*Sesi Kasir Aktif*\n\n• Kasir: *${s.full_name}*\n• Buka: *${new Date(s.opened_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}*\n• Durasi: *${Math.floor(dur / 60)}j ${dur % 60}m*\n• Modal Awal: *${idr(Number(s.starting_cash))}*\n• Omset Cash: *${idr(Number(s.total_cash_sales))}*\n• Omset QRIS: *${idr(Number(s.total_qris_sales))}*`,
       });
     }
 
@@ -977,18 +904,6 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
       const lines = listRes.rows.map(x => `• *${x.name}* — ${x.stock_qty} ${x.unit} | ${idr(Number(x.sell_price))}`);
       const suffix = total > 30 ? `\n\n_... dan ${total - 30} produk lainnya. Total: *${total} SKU aktif*._` : `\n\nTotal: *${total} SKU aktif*.`;
       return NextResponse.json({ success: true, message: `Daftar Produk:\n\n${lines.join('\n')}${suffix}` });
-    }
-
-    if (action === 'INQUIRY_CUSTOMERS') {
-      const r = await pool.query<{ name: string; phone: string; current_debt: string; credit_limit: string }>(
-        `SELECT name, phone, current_debt, credit_limit FROM warung.customers WHERE is_active=true ORDER BY name ASC LIMIT 30`
-      );
-      if (!r.rows.length) return NextResponse.json({ success: true, message: 'Belum ada pelanggan terdaftar.' });
-      const lines = r.rows.map(
-        c =>
-          `• *${c.name}*${c.phone ? ` (${c.phone})` : ''} — Hutang: ${idr(Number(c.current_debt))} | Limit: ${idr(Number(c.credit_limit))}`
-      );
-      return NextResponse.json({ success: true, message: `*Daftar Pelanggan (${r.rows.length})*\n\n${lines.join('\n')}` });
     }
 
     if (action === 'INQUIRY_DISCOUNTS') {
@@ -1259,96 +1174,6 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
           productName: prod.name,
           quantity: 0,
           unit: '',
-          prompt,
-          confirmationToken: token,
-        },
-      });
-    }
-
-    if (action === 'ADD_CUSTOMER') {
-      if (!customer_query) {
-        return NextResponse.json({ success: false, message: 'Sebutkan nama pelanggan.' });
-      }
-      const existRes = await pool.query(
-        `SELECT id FROM warung.customers WHERE LOWER(name) = LOWER($1) AND is_active=true`,
-        [customer_query.trim()]
-      );
-      if (existRes.rows.length > 0) {
-        return NextResponse.json({ success: false, message: `Pelanggan *${customer_query}* sudah terdaftar.` });
-      }
-      const limitVal = new_credit_limit !== undefined && Number(new_credit_limit) >= 0 ? Number(new_credit_limit) : 500000;
-      const { rows } = await pool.query(
-        `INSERT INTO warung.customers (name, phone, credit_limit) VALUES ($1, $2, $3) RETURNING id, name`,
-        [customer_query.trim(), customer_phone?.trim() || null, limitVal]
-      );
-      return NextResponse.json({
-        success: true,
-        message: `Pelanggan *${rows[0].name}* berhasil didaftarkan.\n• HP: *${customer_phone || '-'}*\n• Limit Kredit: *${idr(limitVal)}*`,
-      });
-    }
-
-    if (action === 'EDIT_CUSTOMER_LIMIT') {
-      if (!customer_query) return NextResponse.json({ success: false, message: 'Sebutkan nama pelanggan.' });
-      if (new_credit_limit === undefined || Number(new_credit_limit) < 0) {
-        return NextResponse.json({ success: false, message: 'Sebutkan limit baru yang valid (>= 0).' });
-      }
-      const r = await pool.query(
-        `SELECT id, name, credit_limit FROM warung.customers WHERE name ILIKE $1 ESCAPE '\\' AND is_active=true LIMIT 1`,
-        [`%${escapeLikePattern(customer_query)}%`]
-      );
-      if (!r.rows.length) return NextResponse.json({ success: false, message: `Pelanggan "${customer_query}" tidak ditemukan.` });
-      const c = r.rows[0];
-      const token = signAiConfirmationToken({
-        userId,
-        action: 'EDIT_CUSTOMER_LIMIT_EXEC',
-        targetId: c.id,
-        productName: c.name,
-        extra: { newCreditLimit: Number(new_credit_limit) },
-      });
-      return NextResponse.json({
-        success: false,
-        need_confirmation: true,
-        message: `Konfirmasi ubah limit kredit *${c.name}* dari *${idr(Number(c.credit_limit))}* menjadi *${idr(Number(new_credit_limit))}*?`,
-        confirmation_data: {
-          action: 'EDIT_CUSTOMER_LIMIT_EXEC',
-          productId: c.id,
-          productName: c.name,
-          quantity: Number(new_credit_limit),
-          unit: 'Rp',
-          prompt,
-          confirmationToken: token,
-        },
-      });
-    }
-
-    if (action === 'SETTLE_DEBT') {
-      if (!customer_query) return NextResponse.json({ success: false, message: 'Sebutkan nama pelanggan yang melunasi hutang.' });
-      const r = await pool.query(
-        `SELECT id, name, current_debt FROM warung.customers WHERE name ILIKE $1 ESCAPE '\\' AND is_active=true LIMIT 1`,
-        [`%${escapeLikePattern(customer_query)}%`]
-      );
-      if (!r.rows.length) return NextResponse.json({ success: false, message: `Pelanggan "${customer_query}" tidak ditemukan.` });
-      const c = r.rows[0];
-      const debt = Number(c.current_debt);
-      if (debt <= 0) return NextResponse.json({ success: true, message: `*${c.name}* tidak memiliki hutang.` });
-      const payment = Number(settle_amount) > 0 ? Math.min(Number(settle_amount), debt) : debt;
-      const token = signAiConfirmationToken({
-        userId,
-        action: 'SETTLE_DEBT_EXEC',
-        targetId: c.id,
-        productName: c.name,
-        quantity: payment,
-      });
-      return NextResponse.json({
-        success: false,
-        need_confirmation: true,
-        message: `Konfirmasi: Catat pembayaran hutang *${c.name}* sebesar *${idr(payment)}*?\n(Hutang saat ini: *${idr(debt)}* | Sisa: *${idr(debt - payment)}*)`,
-        confirmation_data: {
-          action: 'SETTLE_DEBT_EXEC',
-          productId: c.id,
-          productName: c.name,
-          quantity: payment,
-          unit: 'Rp',
           prompt,
           confirmationToken: token,
         },

@@ -4,7 +4,7 @@ Agent-native CLI harness and interactive REPL for **Fahinex POS**.
 
 ## Prerequisites
 
-1. **Fahinex POS backend** running (default `http://localhost:3000`, or set `FAHINEX_API_URL`) backed by PostgreSQL migrated through `025_backend_integrity_and_indexes.sql`.
+1. **Fahinex POS backend** running (default `http://localhost:3000`, or set `FAHINEX_API_URL`) backed by PostgreSQL migrated through `029_payment_and_device_settings.sql`.
 2. **Python 3.10+** (`py` / `python3`) or `uv`.
 
 ## Installation
@@ -42,6 +42,7 @@ cli-anything-fahinex --json report net-profit --start-date 2026-05-01 --end-date
 
 # Preview mutating actions safely with --dry-run
 cli-anything-fahinex --json stock adjust --product-id <UUID> --type restock --qty 10 --dry-run
+cli-anything-fahinex --json settings update --split-payment --transfer-payment --paper-width 80 --dry-run
 ```
 
 ## Running Tests

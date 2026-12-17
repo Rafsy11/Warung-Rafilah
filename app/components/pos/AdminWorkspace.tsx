@@ -12,7 +12,6 @@ import {
   Scale,
   Wallet,
   RefreshCw,
-  Users,
   UserCog,
   Tag,
   Truck,
@@ -59,10 +58,6 @@ const StoreSettingsTab = dynamic(() => import('./admin/StoreSettingsTab'), {
 const StaffManagementTab = dynamic(() => import('./admin/StaffManagementTab'), {
   ssr: false,
   loading: () => <TabLoader label="Memuat manajemen karyawan..." />,
-});
-const CustomersTab = dynamic(() => import('./admin/CustomersTab'), {
-  ssr: false,
-  loading: () => <TabLoader label="Memuat data pelanggan..." />,
 });
 const DiscountsTab = dynamic(() => import('./admin/DiscountsTab'), {
   ssr: false,
@@ -124,7 +119,6 @@ type AdminTab =
   | 'products'
   | 'adjust'
   | 'convert'
-  | 'customers'
   | 'sessions'
   | 'consignment'
   | 'procurement'
@@ -138,6 +132,8 @@ interface AdminWorkspaceProps {
   onToast: (msg: string, type: 'success' | 'error' | 'info') => void;
   scannedBarcode?: { code: string; timestamp: number } | null;
   initialTab?: 'products' | 'settings' | 'staff';
+  tenantId?: string;
+  outletId?: string;
 }
 
 interface NavItem {
@@ -149,17 +145,21 @@ interface NavItem {
 
 /**
  * Owner back-office workspace with lazy-loaded domain tabs across
- * Katalog & Stok, Pelanggan & Supplier, and Keuangan & Toko.
+ * Katalog & Stok, Keuangan & Tim, and Pengaturan Toko.
  *
  * @param props.onToast Toast notification handler
  * @param props.scannedBarcode Latest barcode scanned from hardware/camera
  * @param props.initialTab Optional initial active tab
+ * @param props.tenantId Active tenant identifier for device-scoped settings
+ * @param props.outletId Active outlet identifier for device-scoped settings
  * @example <AdminWorkspace onToast={showToast} initialTab="products" />
  */
 export default function AdminWorkspace({
   onToast,
   scannedBarcode,
   initialTab = 'products',
+  tenantId,
+  outletId,
 }: AdminWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -404,10 +404,6 @@ export default function AdminWorkspace({
     { id: 'convert', label: 'Konversi Produk', icon: <RefreshCw size={15} /> },
     { id: 'history', label: 'Riwayat Stok', icon: <History size={16} /> },
     { id: 'procurement', label: 'Daftar Kulakan', icon: <Tag size={16} /> },
-  ];
-
-  const partnerNav: NavItem[] = [
-    { id: 'customers', label: 'Pelanggan & Bon', icon: <Users size={16} /> },
     { id: 'consignment', label: 'Barang Konsinyasi', icon: <Truck size={16} /> },
   ];
 
@@ -540,19 +536,6 @@ export default function AdminWorkspace({
             />
           ) : (
             <span className="hidden lg:block font-semibold text-xs text-on-surface-variant px-3 pt-3.5 pb-1 select-none shrink-0 truncate">
-              Pelanggan &amp; Supplier
-            </span>
-          )}
-          {partnerNav.map(renderNavButton)}
-
-          {sidebarCollapsed ? (
-            <div
-              role="separator"
-              aria-hidden="true"
-              className="hidden lg:block h-px w-6 mx-auto my-2 bg-outline-variant/70 shrink-0"
-            />
-          ) : (
-            <span className="hidden lg:block font-semibold text-xs text-on-surface-variant px-3 pt-3.5 pb-1 select-none shrink-0 truncate">
               Keuangan &amp; Tim
             </span>
           )}
@@ -604,7 +587,9 @@ export default function AdminWorkspace({
         id="admin-main-content-area"
         className="flex-1 min-w-0 flex flex-col lg:flex-row gap-3.5 lg:overflow-hidden lg:h-full max-w-[1440px] w-full"
       >
-        {activeTab === 'settings' && <StoreSettingsTab onToast={onToast} />}
+        {activeTab === 'settings' && (
+          <StoreSettingsTab onToast={onToast} tenantId={tenantId} outletId={outletId} />
+        )}
 
         {activeTab === 'staff' && <StaffManagementTab onToast={onToast} />}
 
@@ -637,8 +622,6 @@ export default function AdminWorkspace({
             onToast={onToast}
           />
         )}
-
-        {activeTab === 'customers' && <CustomersTab onToast={onToast} />}
 
         {activeTab === 'sessions' && <SessionsTab onToast={onToast} />}
 

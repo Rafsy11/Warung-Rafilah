@@ -1,9 +1,13 @@
 /**
- * Universal receipt printing router supporting Browser Print/PDF (58mm thermal),
+ * Universal receipt printing router supporting Browser Print/PDF (58mm/80mm thermal),
  * Web Bluetooth ESC/POS, and Server CUPS thermal printers.
  */
 
-import { DEFAULT_STORE_SETTINGS, type StoreSettings } from '@/lib/store-settings-types';
+import {
+  DEFAULT_STORE_SETTINGS,
+  type ReceiptPaperWidth,
+  type StoreSettings,
+} from '@/lib/store-settings-types';
 import { printViaBluetooth } from '@/lib/print/bluetooth';
 
 export interface WarungReceiptData {
@@ -13,7 +17,7 @@ export interface WarungReceiptData {
   items: { name: string; qty: number; unit_price: number; subtotal: number }[];
   total: number;
   discount?: number;
-  payment_method: 'CASH' | 'QRIS' | 'SPLIT' | 'DEBT';
+  payment_method: 'CASH' | 'QRIS' | 'TRANSFER' | 'SPLIT';
   payment_received: number;
   split_cash_amount?: number;
   split_qris_amount?: number;
@@ -37,10 +41,10 @@ function fmtRp(n: number): string {
 }
 
 /**
- * Generates sanitized, print-ready 58mm thermal / PDF HTML for browser printing.
+ * Generates sanitized, print-ready 58mm or 80mm thermal / PDF HTML for browser printing.
  *
- * @param data - Retail or agent receipt payload.
- * @param store - Optional store settings for dynamic header/footer.
+ * @param data - Retail receipt payload.
+ * @param store - Optional store settings for dynamic header, footer, and paper width.
  * @returns Complete HTML document string safe for iframe printing.
  * @example
  * const html = buildPrintableReceiptHtml(receipt, storeSettings);
@@ -53,6 +57,9 @@ export function buildPrintableReceiptHtml(
   const storeAddr = store?.store_address?.trim() ? escapeHtml(store.store_address.trim()) : '';
   const storePhone = store?.store_phone?.trim() ? escapeHtml(store.store_phone.trim()) : '';
   const footer = escapeHtml(store?.receipt_footer?.trim() || DEFAULT_STORE_SETTINGS.receipt_footer);
+  const paperWidth: ReceiptPaperWidth = store?.receipt_paper_width === 80 ? 80 : 58;
+  const bodyWidthMm = paperWidth === 80 ? 74 : 54;
+  const baseFontSizePx = paperWidth === 80 ? 12 : 11;
 
   const ts = new Date(data.timestamp);
   const dateStr = ts.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
@@ -88,12 +95,9 @@ export function buildPrintableReceiptHtml(
         <div class="row"><span>- QRIS</span><span>${fmtRp(data.split_qris_amount || 0)}</span></div>
         <div class="row"><span>Kembali</span><span>${fmtRp(data.change)}</span></div>
       `;
-    } else if (method === 'DEBT') {
-      const sisa = Math.max(0, data.total - data.payment_received);
+    } else if (method === 'TRANSFER') {
       paymentHtml = `
-        <div class="row"><span>Bayar (Bon)</span><span></span></div>
-        ${data.payment_received > 0 ? `<div class="row"><span>- DP Tunai</span><span>${fmtRp(data.payment_received)}</span></div>` : ''}
-        <div class="row"><span>- Sisa Bon</span><span>${fmtRp(sisa)}</span></div>
+        <div class="row"><span>Bayar (Transfer/EDC)</span><span>${fmtRp(data.payment_received || data.total)}</span></div>
       `;
     } else if (method === 'QRIS') {
       const overpaid = data.change > 0 || data.payment_received > data.total;
@@ -130,14 +134,14 @@ export function buildPrintableReceiptHtml(
   <meta charset="utf-8" />
   <title>Struk ${escapeHtml(data.transaction_code)}</title>
   <style>
-    @page { size: 58mm auto; margin: 2mm; }
+    @page { size: ${paperWidth}mm auto; margin: 2mm; }
     * { box-sizing: border-box; }
     body {
-      width: 54mm;
+      width: ${bodyWidthMm}mm;
       margin: 0 auto;
       padding: 4px 2px;
       font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 11px;
+      font-size: ${baseFontSizePx}px;
       line-height: 1.35;
       color: #000;
       background: #fff;
@@ -208,12 +212,13 @@ function printViaBrowserIframe(data: ReceiptData, store?: Partial<StoreSettings>
  */
 export function printReceipt(data: ReceiptData, store?: Partial<StoreSettings>): void {
   const mode = store?.print_mode || DEFAULT_STORE_SETTINGS.print_mode;
+  const paperWidth: ReceiptPaperWidth = store?.receipt_paper_width === 80 ? 80 : 58;
 
   if (mode === 'cups') {
     fetch('/api/print', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
+      body: JSON.stringify({ ...data, paper_width: paperWidth }),
     })
       .then(res => {
         if (!res.ok) {
