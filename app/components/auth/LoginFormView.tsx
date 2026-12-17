@@ -3,13 +3,11 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Eye, EyeOff, AlertCircle, Sun, Moon } from 'lucide-react';
+import { Eye, EyeOff, AlertCircle } from 'lucide-react';
 import { sanitizeLoginRedirect } from '@/lib/auth-redirect';
 import type { PublicStoreBranding } from '@/lib/store-settings-types';
-import FahinexLogo from '@/components/brand/FahinexLogo';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import LoginHelpDialog from '@/components/auth/LoginHelpDialog';
-import LoginAvatarIllustration from '@/components/auth/LoginAvatarIllustration';
 
 const MIN_USERNAME_LENGTH = 3;
 const MAX_USERNAME_LENGTH = 254;
@@ -71,7 +69,6 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
   const [shake, setShake] = useState(false);
   const [lockoutSeconds, setLockoutSeconds] = useState(0);
   const [lockoutTotal, setLockoutTotal] = useState(0);
-  const [isDark, setIsDark] = useState(true);
   const [helpOpen, setHelpOpen] = useState(false);
 
   const [touched, setTouched] = useState({ username: false, password: false });
@@ -91,42 +88,14 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
   }, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setIsDark(document.documentElement.classList.contains('dark'));
-    }, 0);
-
     if (window.matchMedia('(pointer: fine)').matches) {
       usernameRef.current?.focus();
     }
 
-    const handleStorage = (e: StorageEvent) => {
-      if (e.key === 'theme') {
-        const nextDark = e.newValue !== 'light';
-        setIsDark(nextDark);
-        document.documentElement.classList.toggle('dark', nextDark);
-        document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', nextDark ? 'dark' : 'light');
-      }
-    };
-    window.addEventListener('storage', handleStorage);
-
     return () => {
-      clearTimeout(timer);
       if (announceTimerRef.current) clearTimeout(announceTimerRef.current);
-      window.removeEventListener('storage', handleStorage);
     };
   }, []);
-
-  const toggleTheme = useCallback(() => {
-    const nextDark = !isDark;
-    setIsDark(nextDark);
-    document.documentElement.classList.toggle('dark', nextDark);
-    document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', nextDark ? 'dark' : 'light');
-    try {
-      localStorage.setItem('theme', nextDark ? 'dark' : 'light');
-    } catch {
-      // Ignore storage write restrictions
-    }
-  }, [isDark]);
 
   useEffect(() => {
     if (lockoutSeconds <= 0) return;
@@ -261,28 +230,10 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
     .join(' ') || undefined;
 
   return (
-    <div className="login-split-shell bg-white dark:bg-[#070709] text-on-background">
-      {/* Left 60% on desktop — Dominant Clean Login Form */}
-      <main className="login-form-column">
-        {/* Minimal Corner Brand + Theme Icon */}
-        <header className="px-6 pt-6 sm:px-10 sm:pt-8 shrink-0 flex items-center justify-between">
-          <FahinexLogo variant="horizontal" tone="auto" size="sm" />
-          <button
-            id="btn-login-theme-toggle"
-            type="button"
-            onClick={toggleTheme}
-            aria-label={isDark ? 'Gunakan mode terang' : 'Gunakan mode gelap'}
-            aria-pressed={!isDark}
-            title={isDark ? 'Mode Terang' : 'Mode Gelap'}
-            className="inline-flex items-center justify-center min-w-[max(2.25rem,var(--target-size))] min-h-[max(2.25rem,var(--target-size))] rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high/60 transition-colors cursor-pointer"
-          >
-            {isDark ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
-          </button>
-        </header>
-
-        {/* Centered Generous Form (Top-first on mobile so keyboard never obscures CTA) */}
-        <div className="login-form-stage">
-          <div className={`login-form-inner ${shake ? 'login-shake' : ''}`}>
+    <>
+      {/* Centered Generous Form (Top-first on mobile so keyboard never obscures CTA) */}
+      <div className="login-form-stage auth-form-stage--login">
+        <div className={`login-form-inner ${shake ? 'login-shake' : ''}`}>
             <h1
               id="login-heading"
               className="login-heading-fluid font-heading font-bold text-on-surface"
@@ -326,7 +277,7 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
                   onBlur={handleUsernameBlur}
                   placeholder="Masukkan username atau email"
                   disabled={loading || lockoutSeconds > 0}
-                  className="login-field-input w-full h-12 rounded-lg border border-outline-variant bg-transparent dark:bg-[#0D0E12] px-4 text-sm sm:text-base text-on-surface focus:border-signal-teal outline-none transition-colors disabled:opacity-50"
+                  className="login-field-input w-full h-12 rounded-lg bg-transparent dark:bg-[#0D0E12] px-4 text-base text-on-surface disabled:opacity-50"
                 />
                 {usernameError && (
                   <p id="username-error" className="flex items-start gap-1.5 text-xs text-error">
@@ -378,7 +329,7 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
                     onBlur={handlePasswordBlur}
                     placeholder="Masukkan password atau PIN"
                     disabled={loading || lockoutSeconds > 0}
-                    className="login-field-input w-full h-12 rounded-lg border border-outline-variant bg-transparent dark:bg-[#0D0E12] px-4 pr-12 text-sm sm:text-base text-on-surface focus:border-signal-teal outline-none transition-colors disabled:opacity-50"
+                    className="login-field-input w-full h-12 rounded-lg bg-transparent dark:bg-[#0D0E12] px-4 pr-12 text-base text-on-surface disabled:opacity-50"
                   />
                   <button
                     id="btn-toggle-password"
@@ -489,23 +440,14 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
                 Belum punya akun usaha?{' '}
                 <Link
                   href="/signup"
-                  className="font-medium text-primary dark:text-signal-teal hover:underline underline-offset-4"
+                  className="inline-flex items-center min-h-[max(2rem,var(--target-size))] px-1.5 -mx-1 rounded-md font-medium text-primary dark:text-signal-teal hover:underline underline-offset-4"
                 >
                   Daftar gratis
                 </Link>
               </p>
             </form>
-          </div>
         </div>
-      </main>
-
-      {/* Right 40% on desktop — Balanced Adaptive Editorial Vector Illustration (Zero Layout Shift) */}
-      <aside
-        aria-hidden="true"
-        className="login-avatar-pane select-none"
-      >
-        <LoginAvatarIllustration className="login-avatar-svg" />
-      </aside>
+      </div>
 
       {/* Single Polite Live Region for Post-Blur Field Validation */}
       <div className="visually-hidden" aria-live="polite" aria-atomic="true">
@@ -518,6 +460,6 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
         onClose={() => setHelpOpen(false)}
         storeName={initialBranding.store_name}
       />
-    </div>
+    </>
   );
 }

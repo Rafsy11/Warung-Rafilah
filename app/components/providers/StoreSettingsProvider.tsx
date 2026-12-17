@@ -47,10 +47,12 @@ export function StoreSettingsProvider({ children }: { children: React.ReactNode 
   const refreshSettings = useCallback(async (forceAuthenticated = false) => {
     lastRefreshAtRef.current = Date.now();
     try {
-      const isPublicLoginRoute =
-        !forceAuthenticated &&
-        typeof window !== 'undefined' &&
-        window.location.pathname === '/login';
+      const currentPathname = typeof window !== 'undefined' ? window.location.pathname : '';
+      if (!forceAuthenticated && currentPathname === '/signup') {
+        return;
+      }
+
+      const isPublicLoginRoute = !forceAuthenticated && currentPathname === '/login';
 
       if (isPublicLoginRoute) {
         const pubRes = await fetch('/api/store-settings/public', { cache: 'no-store' });

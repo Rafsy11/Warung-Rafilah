@@ -685,9 +685,32 @@ input:is(:autofill, :-webkit-autofill):focus-visible {
   outline-offset: -2px;
 }
 
-/* ── Modern Web Guidance: Post-Interaction Field Validation ── */
+/* ── Modern Web Guidance: Auth Field Contrast (WCAG 1.4.11 >= 3:1), Zero Focus Flash & Validation ── */
+:where(.login-field-input) {
+  border: 1px solid #78869B;
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+:where(.dark .login-field-input) {
+  border-color: #5E6575;
+}
+
+.login-field-input::placeholder {
+  color: var(--on-surface-variant);
+  opacity: 0.85;
+}
+
 .login-field-input:is(:user-invalid, [aria-invalid="true"]) {
   border-color: var(--error);
+  caret-color: var(--error);
+}
+
+.login-field-input:is(:user-invalid, [aria-invalid="true"]):focus-visible {
+  border-color: var(--error);
+  outline: 2px solid var(--error);
+  outline-offset: -2px;
 }
 
 /* ── Modern Web Guidance: Opt-In Compositor Shake Animation ── */
@@ -789,8 +812,8 @@ input:is(:autofill, :-webkit-autofill):focus-visible {
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  padding-inline: clamp(1.5rem, 3vw, 3rem);
-  padding-block: 2.5rem;
+  padding-inline: clamp(1.25rem, 3vw, 3rem);
+  padding-block: 1.5rem 2rem;
 }
 
 .login-form-inner {
@@ -798,8 +821,12 @@ input:is(:autofill, :-webkit-autofill):focus-visible {
   max-inline-size: 460px;
 }
 
+.signup-form-inner {
+  max-inline-size: 480px;
+}
+
 .login-heading-fluid {
-  font-size: clamp(1.75rem, 1.35rem + 1vw, 2.25rem);
+  font-size: clamp(1.625rem, 1.3rem + 0.95vw, 2.125rem);
   line-height: 1.15;
   letter-spacing: -0.025em;
 }
@@ -809,6 +836,90 @@ input:is(:autofill, :-webkit-autofill):focus-visible {
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
+}
+
+.signup-form-stack {
+  margin-block-start: clamp(1rem, 2.2dvh, 1.375rem);
+  display: flex;
+  flex-direction: column;
+  gap: clamp(0.75rem, 1.6dvh, 0.9375rem);
+}
+
+/* ── Modern Web Guidance: Auth-Scoped Semantic Skeleton Loading ── */
+.auth-skeleton[aria-busy="true"] {
+  --skeleton-tone: color-mix(in oklab, var(--surface-container-lowest) 84%, var(--on-surface));
+  --skeleton-highlight: color-mix(in oklab, var(--surface-container-lowest) 72%, var(--on-surface));
+}
+
+:where(.dark) .auth-skeleton[aria-busy="true"] {
+  --skeleton-tone: color-mix(in oklab, #070709 86%, var(--on-surface));
+  --skeleton-highlight: color-mix(in oklab, #070709 76%, var(--on-surface));
+}
+
+.auth-skeleton[aria-busy="true"] :is(h1, p, .auth-skeleton-label) {
+  display: block;
+  min-block-size: 1lh;
+  max-block-size: 1lh;
+  overflow: hidden;
+  user-select: none;
+  color: transparent;
+  background-color: var(--skeleton-tone);
+  border-radius: 6px;
+}
+
+.auth-skeleton[aria-busy="true"] h1 {
+  inline-size: 62%;
+}
+
+.auth-skeleton[aria-busy="true"] p {
+  inline-size: 74%;
+}
+
+.auth-skeleton[aria-busy="true"] .auth-skeleton-label {
+  inline-size: 38%;
+}
+
+.auth-skeleton[aria-busy="true"] :is(input, button) {
+  color: transparent;
+  border-color: transparent;
+  caret-color: transparent;
+  background-image: none;
+  user-select: none;
+  background-color: var(--skeleton-tone);
+}
+
+@keyframes auth-skeleton-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .auth-skeleton[aria-busy="true"] :is(h1, p, .auth-skeleton-label, input, button) {
+    background-image: linear-gradient(
+      110deg,
+      transparent 25%,
+      var(--skeleton-highlight) 50%,
+      transparent 75%
+    );
+    background-size: 200% 100%;
+    background-attachment: fixed;
+    animation: auth-skeleton-shimmer 1.6s linear infinite;
+  }
+}
+
+@media (forced-colors: active) {
+  .auth-skeleton[aria-busy="true"] {
+    --skeleton-tone: GrayText;
+    --skeleton-highlight: GrayText;
+  }
+
+  .auth-skeleton[aria-busy="true"] :is(h1, p, .auth-skeleton-label, input, button) {
+    forced-color-adjust: none;
+  }
 }
 
 .login-avatar-pane {
@@ -889,8 +1000,17 @@ input:is(:autofill, :-webkit-autofill):focus-visible {
 
   .login-form-stage {
     justify-content: safe center;
+    padding-block: clamp(0.75rem, 2dvh, 1.5rem);
+  }
+
+  .auth-form-stage--login {
     padding-block-start: 1rem;
     padding-block-end: clamp(3rem, 14dvh, 8.5rem);
+  }
+
+  .auth-form-stage--signup {
+    padding-block-start: clamp(0.5rem, 1.5dvh, 1.25rem);
+    padding-block-end: clamp(0.75rem, 2.5dvh, 1.75rem);
   }
 
   .login-avatar-pane {
@@ -1045,9 +1165,10 @@ progress.login-spinner:indeterminate {
     justify-content: flex-start;
     padding-block: 0.75rem 1.5rem;
   }
-  .login-form-stack {
-    margin-block-start: 1rem;
-    gap: 0.75rem;
+  .login-form-stack,
+  .signup-form-stack {
+    margin-block-start: 0.875rem;
+    gap: 0.625rem;
   }
 }
 
