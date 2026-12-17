@@ -1,7 +1,7 @@
 "use client";
 
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
-import type { CashSession, Discount } from '@/types/api';
+import type { CashSession, Discount, OutletSummary } from '@/types/api';
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import AppShell from '@/components/layout/AppShell';
 import { Banknote, AlertTriangle, X } from 'lucide-react';
@@ -31,7 +31,7 @@ import {
   updateCartQuantity,
   type ProductStockSnapshot,
 } from '@/lib/pos/cart-stock';
-import { refreshProductCache, setProductCacheScope } from '@/lib/cache/product-cache';
+import { clearProductCache, refreshProductCache, setProductCacheScope } from '@/lib/cache/product-cache';
 import { buildPosStorageKey } from '@/lib/pos/storage-keys';
 import {
   holdCart,
@@ -62,6 +62,9 @@ export default function PosDashboard() {
   const [mode, setMode]     = useState<PosMode>('warung');
   const [cart, setCart]     = useState<CartItem[]>([]);
   const cartRef             = useRef<CartItem[]>([]);
+  const userIdRef           = useRef('');
+  const tenantIdRef         = useRef('');
+  const outletIdRef         = useRef('');
   const [discount, setDiscount] = useState<number>(0);
   const { environment } = useDeviceEnvironment();
   const [devicePrefs, setDevicePrefs] = useState<DevicePrintPreferences>(DEFAULT_DEVICE_PREFERENCES);
@@ -90,7 +93,7 @@ export default function PosDashboard() {
   }, [cart]);
   const [activeDiscounts, setActiveDiscounts] = useState<Discount[]>([]);
   const { showToast } = useToast();
-  const { settings: storeSettings, updateSettings } = useStoreSettings();
+  const { settings: storeSettings, refreshSettings, updateSettings } = useStoreSettings();
   const effectivePrintSettings = useMemo(
     () => resolveEffectivePrintSettings(storeSettings, devicePrefs),
     [storeSettings, devicePrefs]
@@ -132,11 +135,14 @@ export default function PosDashboard() {
   const [userId, setUserId] = useState('');
   const [tenantId, setTenantId] = useState('');
   const [outletId, setOutletId] = useState('');
-  const userIdRef = useRef('');
-  const tenantIdRef = useRef('');
-  const outletIdRef = useRef('');
+  const [outlets, setOutlets] = useState<OutletSummary[]>([]);
+  const [switchingOutlet, setSwitchingOutlet] = useState(false);
   const draftReady = useRef(false);
   const checkoutBusy = useRef(false);
+
+  useEffect(() => {
+    outletIdRef.current = outletId;
+  }, [outletId]);
   const [scannedBarcode, setScannedBarcode] = useState<{ code: string; timestamp: number } | null>(null);
   const [quickAddBarcode, setQuickAddBarcode] = useState<string | null>(null);
   const [pendingQrisSale, setPendingQrisSale] = useState<{
@@ -223,6 +229,9 @@ export default function PosDashboard() {
           outletIdRef.current = nextOutletId;
           setTenantId(nextTenantId);
           setOutletId(nextOutletId);
+          if (Array.isArray(data.outlets)) {
+            setOutlets(data.outlets as OutletSummary[]);
+          }
           setProductCacheScope(nextTenantId, nextOutletId);
           setUserRole(data.role);
           setUserId(data.id);
@@ -274,6 +283,87 @@ export default function PosDashboard() {
       })
       .catch(() => setCheckingSession(false));
   }, [fetchCashStatus]);
+
+  const refreshOutlets = useCallback(async () => {
+    try {
+      const res = await fetch('/api/outlets', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.items)) {
+          setOutlets(data.items as OutletSummary[]);
+        }
+      }
+    } catch {
+      // Ignore transient refresh failure
+    }
+  }, []);
+
+  const handleSwitchOutlet = useCallback(
+    async (targetOutletId: string) => {
+      if (switchingOutlet || targetOutletId === outletId) return;
+      if (paying || checkoutBusy.current || pendingQrisSale) {
+        showToast('Selesaikan atau batalkan transaksi berjalan sebelum berpindah cabang.', 'warning');
+        return;
+      }
+      setSwitchingOutlet(true);
+      try {
+        const res = await fetch('/api/auth/switch-outlet', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ outlet_id: targetOutletId }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showToast(data?.error?.message || 'Gagal berpindah cabang.', 'error');
+          return;
+        }
+        draftReady.current = false;
+        applyCart([]);
+        setDiscount(0);
+        setPendingPrintReceipt(null);
+        setOutletId(targetOutletId);
+        clearProductCache();
+        setProductCacheScope(tenantId, targetOutletId);
+
+        await Promise.all([
+          refreshSettings(true),
+          refreshProductCache(true),
+          fetchActiveDiscounts(),
+          refreshOutlets(),
+        ]);
+
+        const sessionRes = await fetch('/api/cashier-sessions/active', { cache: 'no-store' });
+        if (sessionRes.ok) {
+          const sData = await sessionRes.json();
+          setActiveSession(sData.session ?? null);
+          if (sData.session) {
+            void fetchCashStatus();
+          } else {
+            setCashStatus(null);
+          }
+        }
+
+        showToast(`Berpindah ke cabang "${data.outlet_name || 'baru'}".`, 'success');
+      } catch {
+        showToast('Koneksi bermasalah saat berpindah cabang.', 'error');
+      } finally {
+        setSwitchingOutlet(false);
+      }
+    },
+    [
+      switchingOutlet,
+      outletId,
+      tenantId,
+      paying,
+      pendingQrisSale,
+      showToast,
+      applyCart,
+      refreshSettings,
+      fetchActiveDiscounts,
+      refreshOutlets,
+      fetchCashStatus,
+    ]
+  );
 
   useDeferredEffect(() => {
     if (activeSession) {
@@ -839,6 +929,10 @@ export default function PosDashboard() {
       onToggleCalculator={() => setIsCalculatorOpen(prev => !prev)}
       onOpenShiftHistory={() => setIsShiftHistoryOpen(true)}
       onCancel={() => applyCart([])}
+      outlets={outlets}
+      activeOutletId={outletId}
+      switchingOutlet={switchingOutlet}
+      onSwitchOutlet={id => void handleSwitchOutlet(id)}
     >
       {/* Warning Alert Banner & Onboarding */}
       <div className="flex-1 flex flex-col gap-3 overflow-hidden h-full">
@@ -995,6 +1089,8 @@ export default function PosDashboard() {
           initialTab={adminInitialTab}
           tenantId={tenantId}
           outletId={outletId}
+          onSwitchOutlet={id => void handleSwitchOutlet(id)}
+          onOutletsChanged={() => void refreshOutlets()}
         />
       )}
         </div>

@@ -1,15 +1,16 @@
 import { NextResponse } from 'next/server';
 import { db as pool } from '@/lib/db';
-import * as crypto from 'crypto';
 import { rateLimiter, RATE_LIMITS, getRateLimitActor } from '@/lib/rate-limiter';
 import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
 import { validateRequest, loginSchema } from '@/lib/validation';
-import { getJwtSecret } from '@/lib/runtime-env';
 import { DEFAULT_OUTLET_ID, DEFAULT_TENANT_ID } from '@/lib/tenant';
-
-const JWT_SECRET = getJwtSecret();
-const SESSION_DURATION_DEFAULT_SEC = 60 * 60 * 24;
-const SESSION_DURATION_REMEMBER_SEC = 60 * 60 * 24 * 30;
+import {
+  SESSION_DURATION_DEFAULT_SEC,
+  SESSION_DURATION_REMEMBER_SEC,
+  scrubIdentifierForLog,
+  setSessionCookie,
+  signSessionJwt,
+} from '@/lib/auth/session-token';
 
 export async function POST(req: Request) {
   const ip = getClientIp(req);
@@ -50,7 +51,7 @@ export async function POST(req: Request) {
         user_agent: userAgent,
         status: 'failed',
         error_message: 'IP rate limit exceeded',
-        metadata: { username },
+        metadata: { identifier: scrubIdentifierForLog(username) },
       });
       return NextResponse.json(
         {
@@ -76,7 +77,7 @@ export async function POST(req: Request) {
         user_agent: userAgent,
         status: 'failed',
         error_message: 'User rate limit exceeded',
-        metadata: { username },
+        metadata: { identifier: scrubIdentifierForLog(username) },
       });
       return NextResponse.json(
         {
@@ -93,8 +94,9 @@ export async function POST(req: Request) {
     }
 
     // Always perform exactly one expensive comparison, including unknown accounts.
+    // Supports both legacy username and SaaS owner email login.
     const lookup = await pool.query(
-      'SELECT id, username, full_name, role, pin_hash, is_active FROM core.users WHERE LOWER(username) = $1 LIMIT 1',
+      'SELECT id, username, email, full_name, role, pin_hash, is_active FROM core.users WHERE LOWER(username) = $1 OR LOWER(email) = $1 LIMIT 1',
       [normalizedUsername]
     );
     const candidate = lookup.rows[0];
@@ -111,7 +113,7 @@ export async function POST(req: Request) {
         user_agent: userAgent,
         status: 'failed',
         error_message: 'Invalid credentials',
-        metadata: { username, remaining_attempts: remaining },
+        metadata: { identifier: scrubIdentifierForLog(username), remaining_attempts: remaining },
       });
 
       return NextResponse.json(
@@ -209,28 +211,21 @@ export async function POST(req: Request) {
     const tenantId = String(membership.tenant_id);
     const outletId = String(membership.outlet_id);
 
-    // Sign JWT manually (no external lib dependency)
-    const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
-    const payloadObj = {
-      sub: user.id,
-      username: user.username,
-      full_name: user.full_name,
-      role: effectiveRole,
-      tenant_id: tenantId,
-      outlet_id: outletId,
-      jti: crypto.randomUUID(),
-      exp: Math.floor(Date.now() / 1000) + sessionDurationSec,
-    };
-    const payload = Buffer.from(JSON.stringify(payloadObj)).toString('base64url');
-    const signature = crypto
-      .createHmac('sha256', JWT_SECRET)
-      .update(`${header}.${payload}`)
-      .digest('base64url');
-    const token = `${header}.${payload}.${signature}`;
+    const signed = signSessionJwt(
+      {
+        sub: user.id,
+        username: user.username,
+        full_name: user.full_name,
+        role: effectiveRole,
+        tenant_id: tenantId,
+        outlet_id: outletId,
+      },
+      sessionDurationSec
+    );
 
     await pool.query(
       'INSERT INTO core.sessions (token_hash, user_id, tenant_id, outlet_id, expires_at) VALUES ($1, $2, $3, $4, to_timestamp($5))',
-      [crypto.createHash('sha256').update(token).digest('hex'), user.id, tenantId, outletId, payloadObj.exp]
+      [signed.tokenHash, user.id, tenantId, outletId, signed.exp]
     );
     await pool.query('DELETE FROM core.sessions WHERE expires_at < now()');
     rateLimiter.reset(rateLimitKey);
@@ -242,13 +237,14 @@ export async function POST(req: Request) {
       ip_address: ip,
       user_agent: userAgent,
       status: 'success',
-      metadata: { username: user.username, role: effectiveRole, outlet_id: outletId },
+      metadata: { role: effectiveRole, outlet_id: outletId },
     });
 
     const res = NextResponse.json({
       user: {
         id: user.id,
         username: user.username,
+        email: user.email ?? null,
         full_name: user.full_name,
         role: effectiveRole,
         tenant_id: tenantId,
@@ -258,20 +254,7 @@ export async function POST(req: Request) {
       },
     });
 
-    const forwardedProto = req.headers.get('x-forwarded-proto');
-    const cfVisitor = req.headers.get('cf-visitor');
-    const isHttps =
-      forwardedProto === 'https' ||
-      (cfVisitor && cfVisitor.includes('https')) ||
-      new URL(req.url).protocol === 'https:';
-
-    res.cookies.set(process.env.SESSION_COOKIE_NAME || 'pos_session', token, {
-      httpOnly: true,
-      secure: isHttps || process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/',
-      maxAge: sessionDurationSec,
-    });
+    setSessionCookie(res, req, signed.token, sessionDurationSec);
 
     return res;
   } catch (caught) {

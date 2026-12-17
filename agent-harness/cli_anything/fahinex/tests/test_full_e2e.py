@@ -123,6 +123,31 @@ class _FahinexTestServerHandler(http.server.BaseHTTPRequestHandler):
                 },
             )
             return
+        if path == "/api/outlets":
+            self._send_json(
+                200,
+                {
+                    "active_outlet_id": "00000000-0000-4000-8000-000000000002",
+                    "items": [
+                        {"id": "00000000-0000-4000-8000-000000000002", "name": "Cabang Utama", "is_default": True, "is_active": True},
+                        {"id": "00000000-0000-4000-8000-000000000099", "name": "Cabang Kedua", "is_default": False, "is_active": True},
+                    ],
+                },
+            )
+            return
+        if path == "/api/tenant/export":
+            self._send_json(
+                200,
+                {
+                    "exported_at": "2026-12-17T09:00:00Z",
+                    "schema_version": "fahinex-export-v1",
+                    "tenant": {"id": "t-e2e", "slug": "fahinex-e2e"},
+                    "outlets": [{"id": "00000000-0000-4000-8000-000000000002", "name": "Cabang Utama"}],
+                    "products": [{"id": "p-1", "name": "Kopi Hitam #1"}],
+                    "sales": [],
+                },
+            )
+            return
         self._send_json(404, {"error": {"code": "not_found", "message": "Route not found"}})
 
     def do_POST(self) -> None:
@@ -258,6 +283,21 @@ class TestCLISubprocessE2E:
                 "split_payment_enabled": True,
                 "transfer_payment_enabled": True,
             }
+
+            # 6c. Outlet list & tenant JSON snapshot export
+            outlets_res = self._run([*base_args, "outlet", "list"])
+            assert outlets_res.returncode == 0, outlets_res.stderr
+            assert len(json.loads(outlets_res.stdout)["items"]) == 2
+
+            export_json = os.path.join(tmp, "tenant-snapshot.json")
+            export_res = self._run([*base_args, "tenant", "export", export_json])
+            assert export_res.returncode == 0, export_res.stderr
+            export_meta = json.loads(export_res.stdout)
+            assert export_meta["ok"] is True
+            assert os.path.exists(export_json)
+            snap_data = json.loads(open(export_json, encoding="utf-8").read())
+            assert snap_data["schema_version"] == "fahinex-export-v1"
+            print(f"  Tenant JSON snapshot artifact: {export_json} ({export_meta['file_size']} bytes)")
 
             # 7. Logout revokes session
             logout = self._run([*base_args, "auth", "logout"])

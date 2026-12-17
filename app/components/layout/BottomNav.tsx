@@ -1,9 +1,9 @@
 "use client";
 
-import type { CashSession } from '@/types/api';
+import type { CashSession, OutletSummary } from '@/types/api';
 import type { PosMode } from '@/lib/pos/mode';
 import React, { useEffect, useRef, useState } from 'react';
-import { Store, Shield, MessageSquareText, Menu, X, Printer, Calculator, Keyboard, Sun, Moon, LogOut, RefreshCw, BarChart3, ReceiptText } from 'lucide-react';
+import { Store, Shield, MessageSquareText, Menu, X, Printer, Calculator, Keyboard, Sun, Moon, LogOut, RefreshCw, BarChart3, ReceiptText, Building2, Check } from 'lucide-react';
 import Link from 'next/link';
 
 interface BottomNavProps {
@@ -20,6 +20,10 @@ interface BottomNavProps {
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
   onLogout: () => void;
+  outlets?: OutletSummary[];
+  activeOutletId?: string;
+  switchingOutlet?: boolean;
+  onSwitchOutlet?: (outletId: string) => void;
 }
 
 export default function BottomNav({
@@ -36,6 +40,10 @@ export default function BottomNav({
   theme,
   onToggleTheme,
   onLogout,
+  outlets = [],
+  activeOutletId,
+  switchingOutlet = false,
+  onSwitchOutlet,
 }: BottomNavProps) {
   const [showMenu, setShowMenu] = useState(false);
   const sheetRef = useRef<HTMLDialogElement>(null);
@@ -188,6 +196,39 @@ export default function BottomNav({
                 </button>
               )}
             </div>
+
+            {outlets.length > 1 && onSwitchOutlet && (
+              <div className="mt-3 pt-3 border-t border-outline-variant flex flex-col gap-2">
+                <span className="text-xs font-semibold text-on-surface-variant flex items-center gap-1.5">
+                  <Building2 size={13} aria-hidden="true" />
+                  Cabang aktif
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {outlets.map(outlet => {
+                    const isCurrent = outlet.id === activeOutletId;
+                    return (
+                      <button
+                        key={outlet.id}
+                        type="button"
+                        disabled={switchingOutlet || isCurrent}
+                        onClick={() => {
+                          setShowMenu(false);
+                          if (!isCurrent) onSwitchOutlet(outlet.id);
+                        }}
+                        className={`px-3 py-1.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                          isCurrent
+                            ? 'bg-surface-container-high border-outline text-on-surface font-semibold'
+                            : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:text-on-surface'
+                        }`}
+                      >
+                        <span className="truncate max-w-[11rem]">{outlet.name}</span>
+                        {isCurrent && <Check size={13} className="text-signal-teal shrink-0" aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <div className="mt-3 pt-3 border-t border-outline-variant flex justify-between items-center">
               <span className="text-xs text-on-surface-variant font-medium">

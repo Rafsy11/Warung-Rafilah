@@ -1,4 +1,5 @@
-export interface AuthUser { id: string; username?: string; full_name?: string; role: 'owner' | 'cashier'; }
+export interface AuthUser { id: string; username?: string; email?: string | null; full_name?: string; role: 'owner' | 'cashier'; }
+export interface OutletSummary { id: string; name: string; subtitle?: string; address?: string; phone?: string; is_default: boolean; is_active: boolean; receipt_paper_width?: 58 | 80; split_payment_enabled?: boolean; transfer_payment_enabled?: boolean; }
 export interface CashSession { id: string; cashier_id: string; opened_at: string; starting_cash: string; status: 'open' | 'closed'; }
 export interface SessionHistory extends CashSession { cashier_name: string; closed_at: string | null; expected_cash: string; actual_cash: string; cash_difference: string; total_cash_sales: string; total_qris_sales: string; notes: string | null; }
 export interface Discount { id: string; name: string; discount_type: 'global' | 'product'; value_type: 'fixed' | 'percentage'; discount_value: number; min_purchase_amount: number; is_active?: boolean; product_id?: string | null; }

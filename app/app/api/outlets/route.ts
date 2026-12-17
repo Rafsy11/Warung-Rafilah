@@ -1,0 +1,147 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { requireAuth, requireRole } from '@/lib/rbac';
+import { withTenantRead, withTenantTransaction } from '@/lib/transaction';
+import { apiError } from '@/lib/api/response';
+import { createOutletSchema, validateRequest } from '@/lib/validation';
+import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
+
+const OUTLET_SELECT_FIELDS = `
+  id,
+  tenant_id,
+  name,
+  subtitle,
+  address,
+  phone,
+  print_mode,
+  receipt_paper_width,
+  auto_print_receipt,
+  split_payment_enabled,
+  transfer_payment_enabled,
+  is_default,
+  is_active,
+  created_at,
+  updated_at
+`;
+
+/**
+ * Lists outlets accessible to the authenticated user within the active tenant (RLS-enforced).
+ */
+export async function GET(req: NextRequest) {
+  const { errorResponse, userId, userRole, tenantContext } = requireAuth(req);
+  if (errorResponse) return errorResponse;
+
+  const includeInactive =
+    userRole === 'owner' && req.nextUrl.searchParams.get('include_inactive') === 'true';
+
+  try {
+    const items = await withTenantRead(tenantContext, async client => {
+      if (userRole === 'owner') {
+        const res = await client.query(
+          `SELECT ${OUTLET_SELECT_FIELDS}
+           FROM core.outlets
+           ${includeInactive ? '' : 'WHERE is_active = true'}
+           ORDER BY is_default DESC, created_at ASC`
+        );
+        return res.rows;
+      }
+
+      const memRes = await client.query<{ outlet_id: string | null }>(
+        `SELECT outlet_id
+         FROM core.tenant_memberships
+         WHERE user_id = $1 AND is_active = true
+         LIMIT 1`,
+        [userId]
+      );
+      const pinnedOutletId = memRes.rows[0]?.outlet_id ?? null;
+      const res = await client.query(
+        `SELECT ${OUTLET_SELECT_FIELDS}
+         FROM core.outlets
+         WHERE is_active = true AND ($1::uuid IS NULL OR id = $1)
+         ORDER BY is_default DESC, created_at ASC`,
+        [pinnedOutletId]
+      );
+      return res.rows;
+    });
+
+    return NextResponse.json({
+      active_outlet_id: tenantContext.outletId,
+      items,
+    });
+  } catch (err) {
+    console.error('GET /api/outlets error:', err instanceof Error ? err.message : err);
+    return apiError('internal_error', 'Gagal memuat daftar cabang.', 500);
+  }
+}
+
+/**
+ * Creates a new outlet branch inside the authenticated owner's tenant (RLS-enforced).
+ */
+export async function POST(req: NextRequest) {
+  const { errorResponse, userId, tenantContext } = requireAuth(req);
+  if (errorResponse) return errorResponse;
+  const roleError = requireRole(req, ['owner']);
+  if (roleError) return roleError;
+
+  let rawBody: unknown;
+  try {
+    rawBody = await req.json();
+  } catch {
+    return apiError('invalid_json', 'Format permintaan tidak valid.', 400);
+  }
+
+  const validation = validateRequest(createOutletSchema, rawBody);
+  if (!validation.success) {
+    return apiError('validation_error', validation.error, 400);
+  }
+
+  const data = validation.data;
+
+  try {
+    const outlet = await withTenantTransaction(tenantContext, async client => {
+      const inserted = await client.query(
+        `INSERT INTO core.outlets (
+           tenant_id,
+           name,
+           subtitle,
+           address,
+           phone,
+           receipt_paper_width,
+           split_payment_enabled,
+           transfer_payment_enabled,
+           is_default,
+           is_active
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, false, true)
+         RETURNING ${OUTLET_SELECT_FIELDS}`,
+        [
+          tenantContext.tenantId,
+          data.name,
+          data.subtitle || 'Sistem Kasir & Operasional',
+          data.address || '',
+          data.phone || '',
+          data.receipt_paper_width ?? 58,
+          data.split_payment_enabled ?? false,
+          data.transfer_payment_enabled ?? false,
+        ]
+      );
+      return inserted.rows[0];
+    });
+
+    void logAudit({
+      tenant_id: tenantContext.tenantId,
+      user_id: userId,
+      action: 'outlet_create',
+      resource_type: 'outlet',
+      resource_id: String(outlet.id),
+      ip_address: getClientIp(req),
+      user_agent: getUserAgent(req),
+      status: 'success',
+      metadata: { name: outlet.name },
+    });
+
+    return NextResponse.json({ outlet }, { status: 201 });
+  } catch (err) {
+    console.error('POST /api/outlets error:', err instanceof Error ? err.message : err);
+    return apiError('internal_error', 'Gagal menambahkan cabang baru.', 500);
+  }
+}

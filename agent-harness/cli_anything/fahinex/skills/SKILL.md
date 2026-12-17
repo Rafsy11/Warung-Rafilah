@@ -9,7 +9,7 @@ Programmatic CLI harness wrapping the live **Fahinex POS** HTTP API (`FAHINEX_AP
 
 ## Prerequisites
 
-- Running Fahinex POS backend with PostgreSQL migrated to `029_payment_and_device_settings.sql`.
+- Running Fahinex POS backend with PostgreSQL migrated to `030_saas_onboarding_and_outlets.sql`.
 - Installed CLI entry point: `cli-anything-fahinex` (`cd agent-harness && uv tool install -e .` or `pip install -e .`).
 
 ## Global Flags
@@ -29,6 +29,8 @@ Programmatic CLI harness wrapping the live **Fahinex POS** HTTP API (`FAHINEX_AP
 | `sales` | List/inspect sales, daily summary, performance, cancel/confirm | `cli-anything-fahinex --json sales summary --date 2026-05-15` |
 | `shift` | Active shift, open/close shift, real-time drawer cash status | `cli-anything-fahinex --json shift cash-status` |
 | `report` | Operational P&L, balance sheet, consignment ledger, CSV export | `cli-anything-fahinex --json report net-profit` |
+| `outlet` | List tenant branches, create new branch (`--dry-run`), switch active branch | `cli-anything-fahinex --json outlet list` |
+| `tenant` | Export sanitized full-tenant JSON snapshot across all outlets | `cli-anything-fahinex --json tenant export ./snapshot.json` |
 | `settings` | Inspect/update store profile, payment toggles (`--split-payment`, `--transfer-payment`), printer mode, and paper width (`58`/`80`) | `cli-anything-fahinex --json settings update --split-payment --paper-width 80 --dry-run` |
 
 ## Agent Guidance

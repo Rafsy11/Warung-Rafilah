@@ -1,5 +1,5 @@
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
-import type { CashSession } from '@/types/api';
+import type { CashSession, OutletSummary } from '@/types/api';
 import type { PosMode } from '@/lib/pos/mode';
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
@@ -16,6 +16,8 @@ import {
   SlidersHorizontal,
   ChevronDown,
   ReceiptText,
+  Building2,
+  Check,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import BottomNav from '@/components/layout/BottomNav';
@@ -43,11 +45,17 @@ type AppShellProps = {
   onToggleCalculator?: () => void;
   onOpenShiftHistory?: () => void;
   onCancel?: () => void;
+  outlets?: OutletSummary[];
+  activeOutletId?: string;
+  switchingOutlet?: boolean;
+  onSwitchOutlet?: (outletId: string) => void;
 };
 
 function getEnabledMenuItems(menuEl: HTMLElement | null): HTMLElement[] {
   if (!menuEl) return [];
-  return Array.from(menuEl.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemcheckbox"]')).filter((item) => {
+  return Array.from(
+    menuEl.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]')
+  ).filter((item) => {
     const btn = item as HTMLButtonElement;
     return !btn.disabled && item.getAttribute('aria-disabled') !== 'true';
   });
@@ -69,6 +77,10 @@ export default function AppShell({
   onToggleCalculator,
   onOpenShiftHistory,
   onCancel,
+  outlets = [],
+  activeOutletId,
+  switchingOutlet = false,
+  onSwitchOutlet,
 }: AppShellProps) {
   const [time, setTime] = useState<string>('');
   const [theme, setTheme] = useState<'light' | 'dark'>('dark');
@@ -748,8 +760,41 @@ export default function AppShell({
                 role="menu"
                 aria-labelledby="btn-user-dropdown-toggle"
                 onKeyDown={(e) => handleMenuKeyDown(e, 'user')}
-                className="fahinex-popover-menu w-52 z-50"
+                className="fahinex-popover-menu w-60 z-50"
               >
+                {outlets.length > 1 && onSwitchOutlet && (
+                  <>
+                    <div className="px-3.5 pt-2 pb-1 text-[0.6875rem] font-semibold text-on-surface-variant flex items-center gap-1.5">
+                      <Building2 size={12} aria-hidden="true" />
+                      <span>Cabang aktif</span>
+                    </div>
+                    {outlets.map(outlet => {
+                      const isCurrent = outlet.id === activeOutletId;
+                      return (
+                        <button
+                          key={outlet.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={isCurrent}
+                          disabled={switchingOutlet || isCurrent}
+                          onClick={() => {
+                            closeMenus();
+                            if (!isCurrent) onSwitchOutlet(outlet.id);
+                          }}
+                          className={`w-full flex items-center justify-between gap-2 px-3.5 py-2 text-left text-xs transition-colors cursor-pointer disabled:cursor-default ${
+                            isCurrent
+                              ? 'bg-surface-container-high text-on-surface font-semibold'
+                              : 'text-on-surface hover:bg-surface-container-low font-medium'
+                          }`}
+                        >
+                          <span className="truncate">{outlet.name}</span>
+                          {isCurrent && <Check size={14} className="text-signal-teal shrink-0" aria-hidden="true" />}
+                        </button>
+                      );
+                    })}
+                    <hr aria-hidden="true" className="my-1 border-outline-variant" />
+                  </>
+                )}
                 <button
                   id="btn-logout"
                   type="button"
@@ -786,6 +831,10 @@ export default function AppShell({
         theme={theme}
         onToggleTheme={toggleTheme}
         onLogout={handleLogout}
+        outlets={outlets}
+        activeOutletId={activeOutletId}
+        switchingOutlet={switchingOutlet}
+        onSwitchOutlet={onSwitchOutlet}
       />
 
       {/* Footer Hotkey Status Bar (Desktop/Tablet Split Shell) */}

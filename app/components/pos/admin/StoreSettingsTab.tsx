@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   Store,
   Printer,
@@ -13,9 +14,16 @@ import {
   Trash2,
   CreditCard,
   Laptop,
+  Building2,
+  Plus,
+  Download,
+  ShieldAlert,
 } from 'lucide-react';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
+import type { OutletSummary } from '@/types/api';
+import ModalDialog from '@/components/ui/ModalDialog';
+import { clearProductCache } from '@/lib/cache/product-cache';
 import {
   MAX_QRIS_IMAGE_DATA_LENGTH,
   STORE_SETTINGS_LIMITS,
@@ -38,6 +46,8 @@ interface StoreSettingsTabProps {
   onToast: (msg: string, type: 'success' | 'error' | 'info') => void;
   tenantId?: string;
   outletId?: string;
+  onSwitchOutlet?: (outletId: string) => void;
+  onOutletsChanged?: () => void;
 }
 
 const PRINT_MODE_OPTIONS: ReadonlyArray<{
@@ -135,7 +145,14 @@ async function compressQrisImage(file: File): Promise<string> {
  * Follows Modern Web Guidance accessible form patterns: explicit label/id pairs,
  * fieldset/legend grouping, radio selection matrix, autocomplete hints, and non-blocking validation.
  */
-export default function StoreSettingsTab({ onToast, tenantId, outletId }: StoreSettingsTabProps) {
+export default function StoreSettingsTab({
+  onToast,
+  tenantId,
+  outletId,
+  onSwitchOutlet,
+  onOutletsChanged,
+}: StoreSettingsTabProps) {
+  const router = useRouter();
   const { settings, loading, updateSettings } = useStoreSettings();
   const qrisFileRef = useRef<HTMLInputElement>(null);
 
@@ -155,9 +172,175 @@ export default function StoreSettingsTab({ onToast, tenantId, outletId }: StoreS
   const [devicePrefs, setDevicePrefs] = useState<DevicePrintPreferences>(DEFAULT_DEVICE_PREFERENCES);
   const [bluetoothSupported, setBluetoothSupported] = useState(true);
 
+  // Multi-outlet management state
+  const [outlets, setOutlets] = useState<OutletSummary[]>([]);
+  const [loadingOutlets, setLoadingOutlets] = useState(false);
+  const [addOutletOpen, setAddOutletOpen] = useState(false);
+  const [newOutletName, setNewOutletName] = useState('');
+  const [newOutletAddress, setNewOutletAddress] = useState('');
+  const [newOutletPhone, setNewOutletPhone] = useState('');
+  const [creatingOutlet, setCreatingOutlet] = useState(false);
+  const [togglingOutletId, setTogglingOutletId] = useState<string | null>(null);
+
+  // Tenant data export & close-account state
+  const [exportingData, setExportingData] = useState(false);
+  const [closeAccountOpen, setCloseAccountOpen] = useState(false);
+  const [closePassword, setClosePassword] = useState('');
+  const [closeConfirmText, setCloseConfirmText] = useState('');
+  const [closingAccount, setClosingAccount] = useState(false);
+  const [closeAccountError, setCloseAccountError] = useState('');
+
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const [savedNotice, setSavedNotice] = useState(false);
+
+  const fetchOutlets = useCallback(async () => {
+    setLoadingOutlets(true);
+    try {
+      const res = await fetch('/api/outlets?include_inactive=true', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        setOutlets(Array.isArray(data.items) ? data.items : []);
+      }
+    } catch {
+      // Keep previous outlet list on transient errors
+    } finally {
+      setLoadingOutlets(false);
+    }
+  }, []);
+
+  useDeferredEffect(() => {
+    void fetchOutlets();
+  }, [fetchOutlets, outletId]);
+
+  const handleCreateOutlet = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newOutletName.trim().length < 2) {
+      onToast('Nama cabang minimal 2 karakter.', 'error');
+      return;
+    }
+    setCreatingOutlet(true);
+    try {
+      const res = await fetch('/api/outlets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: newOutletName.trim(),
+          address: newOutletAddress.trim(),
+          phone: newOutletPhone.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        onToast(data?.error?.message || 'Gagal menambah cabang.', 'error');
+        return;
+      }
+      setAddOutletOpen(false);
+      setNewOutletName('');
+      setNewOutletAddress('');
+      setNewOutletPhone('');
+      onToast(`Cabang "${data.outlet?.name || 'baru'}" berhasil ditambahkan.`, 'success');
+      void fetchOutlets();
+      onOutletsChanged?.();
+    } catch {
+      onToast('Koneksi bermasalah saat menambah cabang.', 'error');
+    } finally {
+      setCreatingOutlet(false);
+    }
+  };
+
+  const handleToggleOutletActive = async (target: OutletSummary) => {
+    setTogglingOutletId(target.id);
+    try {
+      const res = await fetch(`/api/outlets/${target.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_active: !target.is_active }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        onToast(data?.error?.message || 'Gagal mengubah status cabang.', 'error');
+        return;
+      }
+      onToast(
+        `Cabang "${target.name}" ${target.is_active ? 'dinonaktifkan' : 'diaktifkan kembali'}.`,
+        'success'
+      );
+      void fetchOutlets();
+      onOutletsChanged?.();
+    } catch {
+      onToast('Koneksi bermasalah saat memperbarui cabang.', 'error');
+    } finally {
+      setTogglingOutletId(null);
+    }
+  };
+
+  const handleExportTenantData = async () => {
+    setExportingData(true);
+    try {
+      const res = await fetch('/api/tenant/export', { cache: 'no-store' });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        onToast(err?.error?.message || 'Gagal mengekspor data toko.', 'error');
+        return;
+      }
+      const blob = await res.blob();
+      const disposition = res.headers.get('Content-Disposition') || '';
+      const match = disposition.match(/filename="([^"]+)"/);
+      const filename = match?.[1] || 'Fahinex_Export.json';
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      onToast('Snapshot data toko (JSON) berhasil diunduh.', 'success');
+    } catch {
+      onToast('Koneksi bermasalah saat mengunduh ekspor data.', 'error');
+    } finally {
+      setExportingData(false);
+    }
+  };
+
+  const handleCloseAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCloseAccountError('');
+    if (!closePassword) {
+      setCloseAccountError('Masukkan password pemilik untuk konfirmasi.');
+      return;
+    }
+    if (closeConfirmText.trim().toLowerCase() !== 'tutup') {
+      setCloseAccountError('Ketik kata "TUTUP" untuk melanjutkan.');
+      return;
+    }
+
+    setClosingAccount(true);
+    try {
+      const res = await fetch('/api/tenant/close-account', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          password: closePassword,
+          confirmText: closeConfirmText.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setCloseAccountError(data?.error?.message || 'Gagal menonaktifkan akun usaha.');
+        return;
+      }
+      clearProductCache();
+      setCloseAccountOpen(false);
+      router.push('/login');
+      router.refresh();
+    } catch {
+      setCloseAccountError('Koneksi bermasalah. Coba kembali.');
+    } finally {
+      setClosingAccount(false);
+    }
+  };
 
   useDeferredEffect(() => {
     setStoreName(settings.store_name);
@@ -748,6 +931,142 @@ export default function StoreSettingsTab({ onToast, tenantId, outletId }: StoreS
             </label>
           </fieldset>
 
+          {/* Multi-Outlet Branch Management Fieldset */}
+          <fieldset className="bg-surface-container-lowest border border-outline-variant rounded-xl p-4 sm:p-5 flex flex-col gap-4">
+            <legend className="px-2 text-xs font-semibold text-on-surface flex items-center gap-1.5">
+              <Building2 size={14} className="text-on-surface-variant" aria-hidden="true" />
+              Cabang / outlet usaha
+            </legend>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[0.6875rem] text-on-surface-variant leading-relaxed">
+                Setiap cabang memiliki katalog, stok, shift kasir, dan pengaturan struk yang terisolasi otomatis.
+              </p>
+              <button
+                id="btn-open-add-outlet"
+                type="button"
+                onClick={() => setAddOutletOpen(true)}
+                className="min-h-[40px] px-3.5 py-2 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+              >
+                <Plus size={14} aria-hidden="true" />
+                <span>Tambah Cabang</span>
+              </button>
+            </div>
+
+            {loadingOutlets && outlets.length === 0 ? (
+              <div className="py-4 text-xs text-on-surface-variant flex items-center gap-2">
+                <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                <span>Memuat daftar cabang...</span>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {outlets.map(branch => {
+                  const isCurrent = branch.id === outletId;
+                  return (
+                    <div
+                      key={branch.id}
+                      className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-lg bg-surface-dim border border-outline-variant"
+                    >
+                      <div className="flex flex-col min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs font-semibold text-on-surface truncate">
+                            {branch.name}
+                          </span>
+                          {branch.is_default && (
+                            <span className="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant text-[0.625rem] font-medium text-on-surface-variant">
+                              Utama
+                            </span>
+                          )}
+                          {isCurrent && (
+                            <span className="px-1.5 py-0.5 rounded bg-primary-container text-on-primary-container border border-signal-teal/30 text-[0.625rem] font-semibold">
+                              Aktif sekarang
+                            </span>
+                          )}
+                          {!branch.is_active && (
+                            <span className="px-1.5 py-0.5 rounded bg-error-container text-on-error-container border border-error/25 text-[0.625rem] font-medium">
+                              Nonaktif
+                            </span>
+                          )}
+                        </div>
+                        {(branch.address || branch.phone) && (
+                          <span className="text-[0.6875rem] text-on-surface-variant mt-0.5 truncate">
+                            {[branch.address, branch.phone].filter(Boolean).join(' · ')}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {!isCurrent && branch.is_active && onSwitchOutlet && (
+                          <button
+                            type="button"
+                            onClick={() => onSwitchOutlet(branch.id)}
+                            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-xs font-semibold text-on-surface cursor-pointer transition-colors"
+                          >
+                            Pindah
+                          </button>
+                        )}
+                        {!branch.is_default && !isCurrent && (
+                          <button
+                            type="button"
+                            disabled={togglingOutletId === branch.id}
+                            onClick={() => void handleToggleOutletActive(branch)}
+                            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-transparent hover:bg-surface-container-high border border-outline-variant text-xs font-medium text-on-surface-variant hover:text-on-surface cursor-pointer transition-colors disabled:opacity-50"
+                          >
+                            {branch.is_active ? 'Nonaktifkan' : 'Aktifkan'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </fieldset>
+
+          {/* Tenant Data & Privacy Rights Fieldset */}
+          <fieldset className="bg-surface-container-lowest border border-outline-variant rounded-xl p-4 sm:p-5 flex flex-col gap-4">
+            <legend className="px-2 text-xs font-semibold text-on-surface flex items-center gap-1.5">
+              <ShieldAlert size={14} className="text-on-surface-variant" aria-hidden="true" />
+              Data &amp; privasi akun
+            </legend>
+
+            <p className="text-[0.6875rem] text-on-surface-variant leading-relaxed">
+              Anda memegang kendali penuh atas data usaha Anda. Unduh salinan lengkap data toko kapan saja dalam format JSON atau nonaktifkan akun usaha secara mandiri.
+            </p>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <button
+                id="btn-export-tenant-json"
+                type="button"
+                disabled={exportingData}
+                onClick={() => void handleExportTenantData()}
+                className="min-h-[40px] px-4 py-2 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-xs font-semibold text-on-surface inline-flex items-center gap-2 cursor-pointer transition-colors disabled:opacity-50"
+              >
+                {exportingData ? (
+                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <Download size={14} className="text-on-surface-variant" aria-hidden="true" />
+                )}
+                <span>Unduh Data Toko (JSON)</span>
+              </button>
+
+              <button
+                id="btn-open-close-account"
+                type="button"
+                onClick={() => {
+                  setClosePassword('');
+                  setCloseConfirmText('');
+                  setCloseAccountError('');
+                  setCloseAccountOpen(true);
+                }}
+                className="min-h-[40px] px-3.5 py-2 rounded-lg bg-error-container/70 hover:bg-error-container text-on-error-container border border-error/25 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Trash2 size={14} aria-hidden="true" />
+                <span>Nonaktifkan Akun Usaha</span>
+              </button>
+            </div>
+          </fieldset>
+
           <div className="flex justify-end pt-1">
             <button
               type="submit"
@@ -769,6 +1088,169 @@ export default function StoreSettingsTab({ onToast, tenantId, outletId }: StoreS
           </div>
         </form>
       </div>
+
+      {/* Add Branch Modal (rendered outside main form to prevent nested forms) */}
+      <ModalDialog
+        id="add-outlet-dialog"
+        open={addOutletOpen}
+        onClose={() => { if (!creatingOutlet) setAddOutletOpen(false); }}
+        title="Tambah Cabang Baru"
+        subtitle="Cabang baru akan memiliki stok, shift, dan pengaturan struk terpisah."
+        icon={<Building2 size={18} aria-hidden="true" />}
+        dismissible={!creatingOutlet}
+        maxWidth="28rem"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={creatingOutlet}
+              onClick={() => setAddOutletOpen(false)}
+              className="bg-surface-container-highest border border-outline-variant text-on-surface text-xs font-semibold rounded-lg px-4 py-2.5 hover:bg-surface-container-high transition-colors cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              form="add-outlet-form"
+              disabled={creatingOutlet}
+              className="bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold rounded-lg px-5 py-2.5 inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {creatingOutlet ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}
+              <span>Simpan Cabang</span>
+            </button>
+          </>
+        }
+      >
+        <form id="add-outlet-form" onSubmit={handleCreateOutlet} className="flex flex-col gap-3.5">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="new-outlet-name" className="text-xs font-semibold text-on-surface">
+              Nama Cabang <span aria-hidden="true" className="text-error">*</span>
+            </label>
+            <input
+              id="new-outlet-name"
+              type="text"
+              required
+              minLength={2}
+              maxLength={120}
+              value={newOutletName}
+              onChange={e => setNewOutletName(e.target.value)}
+              placeholder="Contoh: Cabang Sudirman"
+              disabled={creatingOutlet}
+              className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-2 text-sm text-on-surface focus:border-primary outline-none transition-colors"
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="new-outlet-address" className="text-xs font-semibold text-on-surface">
+              Alamat Cabang (Opsional)
+            </label>
+            <input
+              id="new-outlet-address"
+              type="text"
+              maxLength={300}
+              value={newOutletAddress}
+              onChange={e => setNewOutletAddress(e.target.value)}
+              placeholder="Jl. Jenderal Sudirman No. 45"
+              disabled={creatingOutlet}
+              className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-2 text-sm text-on-surface focus:border-primary outline-none transition-colors"
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="new-outlet-phone" className="text-xs font-semibold text-on-surface">
+              Telepon Cabang (Opsional)
+            </label>
+            <input
+              id="new-outlet-phone"
+              type="tel"
+              inputMode="tel"
+              maxLength={40}
+              value={newOutletPhone}
+              onChange={e => setNewOutletPhone(e.target.value)}
+              placeholder="0812xxxxxxxx"
+              disabled={creatingOutlet}
+              className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-2 text-sm font-mono text-on-surface focus:border-primary outline-none transition-colors"
+            />
+          </div>
+        </form>
+      </ModalDialog>
+
+      {/* Self-Service Close Account Modal */}
+      <ModalDialog
+        id="close-account-dialog"
+        open={closeAccountOpen}
+        onClose={() => { if (!closingAccount) setCloseAccountOpen(false); }}
+        title="Nonaktifkan Akun Usaha"
+        subtitle="Seluruh sesi kasir akan segera dihentikan dan akun tidak dapat masuk kembali."
+        icon={<ShieldAlert size={18} className="text-error" aria-hidden="true" />}
+        dismissible={!closingAccount}
+        maxWidth="28rem"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={closingAccount}
+              onClick={() => setCloseAccountOpen(false)}
+              className="bg-surface-container-highest border border-outline-variant text-on-surface text-xs font-semibold rounded-lg px-4 py-2.5 hover:bg-surface-container-high transition-colors cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              form="close-account-form"
+              disabled={closingAccount}
+              className="bg-error hover:opacity-90 text-on-error text-xs font-semibold rounded-lg px-5 py-2.5 inline-flex items-center gap-1.5 transition-opacity cursor-pointer disabled:opacity-50"
+            >
+              {closingAccount ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <Trash2 size={14} aria-hidden="true" />}
+              <span>Nonaktifkan Sekarang</span>
+            </button>
+          </>
+        }
+      >
+        <form id="close-account-form" onSubmit={handleCloseAccount} className="flex flex-col gap-3.5">
+          <p className="text-xs text-on-surface-variant leading-relaxed">
+            Disarankan untuk mengunduh snapshot data toko (JSON) terlebih dahulu sebelum melanjutkan.
+          </p>
+
+          {closeAccountError && (
+            <div role="alert" className="flex items-center gap-2 rounded-lg bg-error-container text-on-error-container border border-error/25 px-3 py-2 text-xs">
+              <AlertCircle size={14} className="shrink-0" aria-hidden="true" />
+              <span>{closeAccountError}</span>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="close-account-password" className="text-xs font-semibold text-on-surface">
+              Password Pemilik
+            </label>
+            <input
+              id="close-account-password"
+              type="password"
+              autoComplete="current-password"
+              required
+              value={closePassword}
+              onChange={e => setClosePassword(e.target.value)}
+              placeholder="Masukkan password Anda"
+              disabled={closingAccount}
+              className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-2 text-sm text-on-surface focus:border-primary outline-none transition-colors"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="close-account-confirm" className="text-xs font-semibold text-on-surface">
+              Ketik <span className="font-mono text-error">TUTUP</span> untuk konfirmasi
+            </label>
+            <input
+              id="close-account-confirm"
+              type="text"
+              required
+              value={closeConfirmText}
+              onChange={e => setCloseConfirmText(e.target.value)}
+              placeholder="TUTUP"
+              disabled={closingAccount}
+              className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-2 text-sm font-mono text-on-surface focus:border-primary outline-none transition-colors"
+            />
+          </div>
+        </form>
+      </ModalDialog>
     </section>
   );
 }

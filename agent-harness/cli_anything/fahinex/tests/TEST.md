@@ -5,10 +5,11 @@
 1. **Unit Tests (`test_core.py`)** — Fast, deterministic offline tests covering:
    - Locked session JSON persistence (`_locked_save_json`, `FahinexSession`, auth cookie persistence/clearing, history capping).
    - Error normalization (`extract_error_payload` for structured `{ error: { code, message } }` and legacy `{ error: string }`, 401 actionable hints).
-   - Domain modules (`auth`, `products`, `stock`, `sales`, `shift`, `reports`, `settings`) via `httpx.MockTransport` — zero live network required.
-   - Dry-run safety (`--dry-run` returns exact HTTP method/path/payload without firing HTTP writes, including `settings update` payment toggles & paper width).
+   - Domain modules (`auth`, `products`, `stock`, `sales`, `shift`, `reports`, `outlets`, `settings`) via `httpx.MockTransport` — zero live network required.
+   - Dry-run safety (`--dry-run` returns exact HTTP method/path/payload without firing HTTP writes, including `settings update` payment toggles & paper width, and `outlet create`).
+   - Cookie rotation on `outlet switch` and JSON artifact verification for `tenant export`.
    - CSV formula neutralization and UTF-8 BOM export integrity (without retired debt/receivable lines).
-   - Click `CliRunner` invocation for `--json`, `--version`, and `--help` across all 8 command groups.
+   - Click `CliRunner` invocation for `--json`, `--version`, and `--help` across all 10 command groups.
 
 2. **End-to-End & Installed CLI Subprocess Tests (`test_full_e2e.py`)** — Verifies:
    - `_resolve_cli("cli-anything-fahinex")` resolution (`CLI_ANYTHING_FORCE_INSTALLED=1` enforces installed `PATH` entry point).

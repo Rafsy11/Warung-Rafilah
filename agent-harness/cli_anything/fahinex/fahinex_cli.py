@@ -13,6 +13,7 @@ import click
 from cli_anything.fahinex import __version__
 from cli_anything.fahinex.core import (
     auth as auth_ops,
+    outlets as outlet_ops,
     products as product_ops,
     reports as report_ops,
     sales as sales_ops,
@@ -101,6 +102,10 @@ REPL_COMMANDS = {
     "shift active": "Inspect active cashier shift",
     "shift cash-status": "Inspect real-time cash drawer balance",
     "report net-profit": "Operational P&L & balance sheet (owner)",
+    "outlet list": "List tenant outlets/branches",
+    "outlet create": "Create a new outlet branch (owner, --dry-run)",
+    "outlet switch": "Switch active session to another outlet branch",
+    "tenant export": "Export full tenant JSON data snapshot (owner)",
     "settings get": "Inspect store settings",
     "settings update": "Update store profile, payment toggles, and paper width",
     "help": "Show command reference",
@@ -669,6 +674,106 @@ def report_export_net_profit_csv(
     try:
         data = report_ops.export_net_profit_csv(ctx.client, output_path, start_date=start_date, end_date=end_date)
         _emit(ctx, data, title="Ekspor Laporan Laba Rugi CSV")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+# ── OUTLET GROUP ──────────────────────────────────────────────────────────────
+
+@cli.group()
+def outlet() -> None:
+    """Multi-outlet branch listing, creation, and active-branch switching."""
+
+
+@outlet.command("list")
+@click.option("--include-inactive", is_flag=True, default=False, help="Include deactivated branches (owner-only).")
+@click.pass_obj
+def outlet_list(ctx: CliContext, include_inactive: bool) -> None:
+    """List outlet branches in the active tenant."""
+    try:
+        data = outlet_ops.list_outlets(ctx.client, include_inactive=include_inactive)
+        active_id = data.get("active_outlet_id")
+        items = data.get("items") or []
+        rows = [
+            [
+                str(o.get("id", "")),
+                str(o.get("name", "")),
+                "Aktif" if o.get("id") == active_id else ("Utama" if o.get("is_default") else "-"),
+                "Ya" if o.get("is_active") else "Tidak",
+            ]
+            for o in items
+        ]
+        _emit_table(ctx, data, ["Outlet ID", "Nama Cabang", "Status Sesi", "Aktif"], rows, title="Daftar Cabang")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@outlet.command("create")
+@click.option("--name", required=True, help="Branch display name.")
+@click.option("--subtitle", default="", help="Optional branch subtitle.")
+@click.option("--address", default="", help="Optional branch address.")
+@click.option("--phone", default="", help="Optional branch phone number.")
+@click.option("--paper-width", type=click.Choice(["58", "80"]), default=None, help="Thermal paper width (58 or 80).")
+@click.option("--split-payment/--no-split-payment", "split_payment", default=None)
+@click.option("--transfer-payment/--no-transfer-payment", "transfer_payment", default=None)
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def outlet_create(
+    ctx: CliContext,
+    name: str,
+    subtitle: str,
+    address: str,
+    phone: str,
+    paper_width: str | None,
+    split_payment: bool | None,
+    transfer_payment: bool | None,
+    dry_run: bool,
+) -> None:
+    """Create a new outlet branch inside the tenant (owner-only)."""
+    try:
+        data = outlet_ops.create_outlet(
+            ctx.client,
+            name=name,
+            subtitle=subtitle,
+            address=address,
+            phone=phone,
+            receipt_paper_width=int(paper_width) if paper_width is not None else None,
+            split_payment_enabled=split_payment,
+            transfer_payment_enabled=transfer_payment,
+            dry_run=dry_run,
+        )
+        _emit(ctx, data, title="Tambah Cabang Baru")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@outlet.command("switch")
+@click.argument("outlet_id")
+@click.pass_obj
+def outlet_switch(ctx: CliContext, outlet_id: str) -> None:
+    """Switch active session to another active outlet branch and persist rotated cookie."""
+    try:
+        data = outlet_ops.switch_outlet(ctx.client, outlet_id)
+        _emit(ctx, data, title="Pindah Cabang Aktif")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+# ── TENANT GROUP ──────────────────────────────────────────────────────────────
+
+@cli.group()
+def tenant() -> None:
+    """Tenant-level data export and governance commands."""
+
+
+@tenant.command("export")
+@click.argument("output_path")
+@click.pass_obj
+def tenant_export(ctx: CliContext, output_path: str) -> None:
+    """Export a sanitized JSON snapshot of all tenant data across outlets (owner-only)."""
+    try:
+        data = outlet_ops.export_tenant_json(ctx.client, output_path)
+        _emit(ctx, data, title="Ekspor Snapshot Data Tenant")
     except Exception as err:  # noqa: BLE001
         _handle_error(ctx, err)
 

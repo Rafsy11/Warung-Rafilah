@@ -5,7 +5,7 @@ import { getJwtSecret } from '@/lib/runtime-env';
 import { getSecurityHeaders } from '@/lib/security-headers';
 
 const SESSION_COOKIE = process.env.SESSION_COOKIE_NAME || 'pos_session';
-const PUBLIC_PATHS = ['/login', '/api/auth/login', '/api/health', '/api/store-settings/public', '/manifest.json', '/sw.js', '/offline.html'];
+const PUBLIC_PATHS = ['/login', '/signup', '/api/auth/login', '/api/auth/signup', '/api/health', '/api/store-settings/public', '/manifest.json', '/sw.js', '/offline.html'];
 const STATE_MODIFYING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const JWT_SECRET = getJwtSecret();
 const IS_DEV = process.env.NODE_ENV !== 'production';

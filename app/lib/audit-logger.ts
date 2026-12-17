@@ -18,7 +18,13 @@ export type AuditAction =
   | 'store_settings_update'
   | 'staff_create'
   | 'staff_update'
-  | 'products_csv_import';
+  | 'products_csv_import'
+  | 'tenant_signup'
+  | 'outlet_create'
+  | 'outlet_update'
+  | 'outlet_switch'
+  | 'tenant_data_export'
+  | 'tenant_close_account';
 
 export interface AuditLogEntry {
   tenant_id?: string | null;

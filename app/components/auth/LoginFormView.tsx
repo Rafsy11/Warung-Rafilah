@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useCallback, useRef, useEffect } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff, AlertCircle, Sun, Moon } from 'lucide-react';
 import { sanitizeLoginRedirect } from '@/lib/auth-redirect';
@@ -11,10 +12,10 @@ import LoginHelpDialog from '@/components/auth/LoginHelpDialog';
 import LoginAvatarIllustration from '@/components/auth/LoginAvatarIllustration';
 
 const MIN_USERNAME_LENGTH = 3;
-const MAX_USERNAME_LENGTH = 50;
+const MAX_USERNAME_LENGTH = 254;
 const MIN_PIN_LENGTH = 4;
 const MAX_PIN_LENGTH = 64;
-const USERNAME_PATTERN = /^[a-zA-Z0-9._-]+$/;
+const USERNAME_PATTERN = /^[a-zA-Z0-9._@+-]+$/;
 const SHAKE_DURATION_MS = 450;
 const LIVE_ANNOUNCE_DELAY_MS = 450;
 const DEFAULT_LOCKOUT_SECONDS = 60;
@@ -26,12 +27,12 @@ interface LoginFormViewProps {
 
 function getUsernameValidationError(value: string): string {
   const trimmed = value.trim();
-  if (!trimmed) return 'Username wajib diisi.';
+  if (!trimmed) return 'Username atau email wajib diisi.';
   if (trimmed.length < MIN_USERNAME_LENGTH) {
-    return `Username minimal ${MIN_USERNAME_LENGTH} karakter.`;
+    return `Username atau email minimal ${MIN_USERNAME_LENGTH} karakter.`;
   }
   if (!USERNAME_PATTERN.test(trimmed)) {
-    return 'Gunakan huruf, angka, titik (.), underscore (_), atau strip (-).';
+    return 'Format username atau email tidak valid.';
   }
   return '';
 }
@@ -299,7 +300,7 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
                   htmlFor="username"
                   className="text-sm font-medium text-on-surface"
                 >
-                  Username
+                  Username atau Email
                 </label>
                 <input
                   ref={usernameRef}
@@ -314,7 +315,7 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
                   required
                   minLength={MIN_USERNAME_LENGTH}
                   maxLength={MAX_USERNAME_LENGTH}
-                  pattern="[a-zA-Z0-9._-]+"
+                  pattern="[a-zA-Z0-9._@+-]+"
                   aria-invalid={usernameError ? 'true' : 'false'}
                   aria-describedby={usernameError ? 'username-error' : undefined}
                   value={username}
@@ -323,7 +324,7 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
                     if (serverError) setServerError('');
                   }}
                   onBlur={handleUsernameBlur}
-                  placeholder="Masukkan username"
+                  placeholder="Masukkan username atau email"
                   disabled={loading || lockoutSeconds > 0}
                   className="login-field-input w-full h-12 rounded-lg border border-outline-variant bg-transparent dark:bg-[#0D0E12] px-4 text-sm sm:text-base text-on-surface focus:border-signal-teal outline-none transition-colors disabled:opacity-50"
                 />
@@ -483,6 +484,16 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
                   'Masuk'
                 )}
               </button>
+
+              <p className="text-center text-sm text-on-surface-variant pt-1">
+                Belum punya akun usaha?{' '}
+                <Link
+                  href="/signup"
+                  className="font-medium text-primary dark:text-signal-teal hover:underline underline-offset-4"
+                >
+                  Daftar gratis
+                </Link>
+              </p>
             </form>
           </div>
         </div>

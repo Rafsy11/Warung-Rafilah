@@ -134,6 +134,8 @@ interface AdminWorkspaceProps {
   initialTab?: 'products' | 'settings' | 'staff';
   tenantId?: string;
   outletId?: string;
+  onSwitchOutlet?: (outletId: string) => void;
+  onOutletsChanged?: () => void;
 }
 
 interface NavItem {
@@ -160,6 +162,8 @@ export default function AdminWorkspace({
   initialTab = 'products',
   tenantId,
   outletId,
+  onSwitchOutlet,
+  onOutletsChanged,
 }: AdminWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -588,7 +592,13 @@ export default function AdminWorkspace({
         className="flex-1 min-w-0 flex flex-col lg:flex-row gap-3.5 lg:overflow-hidden lg:h-full max-w-[1440px] w-full"
       >
         {activeTab === 'settings' && (
-          <StoreSettingsTab onToast={onToast} tenantId={tenantId} outletId={outletId} />
+          <StoreSettingsTab
+            onToast={onToast}
+            tenantId={tenantId}
+            outletId={outletId}
+            onSwitchOutlet={onSwitchOutlet}
+            onOutletsChanged={onOutletsChanged}
+          />
         )}
 
         {activeTab === 'staff' && <StaffManagementTab onToast={onToast} />}

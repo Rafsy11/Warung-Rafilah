@@ -8,17 +8,22 @@ export async function GET(req: Request) {
   if (errorResponse) return errorResponse;
 
   try {
-    const profile = await withTenantRead(tenantContext, async client => {
+    const result = await withTenantRead(tenantContext, async client => {
       const { rows } = await client.query(
         `SELECT
            u.id,
            u.username,
+           u.email,
            u.full_name,
            m.role,
            m.tenant_id,
+           m.outlet_id AS membership_outlet_id,
            COALESCE(o.id, m.outlet_id) AS outlet_id,
            t.name AS tenant_name,
            t.slug AS tenant_slug,
+           t.plan_tier,
+           t.status AS tenant_status,
+           t.trial_ends_at,
            o.name AS outlet_name
          FROM core.users u
          JOIN core.tenant_memberships m ON m.user_id = u.id AND m.tenant_id = $2
@@ -28,23 +33,49 @@ export async function GET(req: Request) {
          LIMIT 1`,
         [userId, tenantContext.tenantId, tenantContext.outletId]
       );
-      return rows[0] ?? null;
+      const profile = rows[0] ?? null;
+      if (!profile) return null;
+
+      const isOwner = profile.role === 'owner';
+      const outletsRes = isOwner
+        ? await client.query(
+            `SELECT id, name, subtitle, is_default, is_active
+             FROM core.outlets
+             WHERE is_active = true
+             ORDER BY is_default DESC, created_at ASC`
+          )
+        : await client.query(
+            `SELECT id, name, subtitle, is_default, is_active
+             FROM core.outlets
+             WHERE is_active = true AND ($1::uuid IS NULL OR id = $1)
+             ORDER BY is_default DESC, created_at ASC`,
+            [profile.membership_outlet_id ?? null]
+          );
+
+      return { profile, outlets: outletsRes.rows };
     });
 
-    if (!profile) {
+    if (!result) {
       return apiError('unauthorized', 'Sesi tidak valid.', 401);
     }
+
+    const { profile, outlets } = result;
 
     return NextResponse.json({
       id: profile.id,
       username: profile.username,
+      email: profile.email ?? null,
       full_name: profile.full_name,
       role: profile.role,
       tenant_id: profile.tenant_id,
       outlet_id: profile.outlet_id || tenantContext.outletId,
       tenant_name: profile.tenant_name,
       tenant_slug: profile.tenant_slug,
+      plan_tier: profile.plan_tier,
+      tenant_status: profile.tenant_status,
+      trial_ends_at: profile.trial_ends_at ?? null,
       outlet_name: profile.outlet_name,
+      outlets,
     });
   } catch (err) {
     console.error('auth/me GET error:', err);

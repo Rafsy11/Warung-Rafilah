@@ -13,6 +13,7 @@ from click.testing import CliRunner
 
 from cli_anything.fahinex.core import (
     auth as auth_ops,
+    outlets as outlet_ops,
     products as product_ops,
     reports as report_ops,
     sales as sales_ops,
@@ -144,12 +145,21 @@ def test_dry_run_never_calls_http_backend():
             payment_received=15000,
             dry_run=True,
         )
+        r7 = outlet_ops.create_outlet(
+            client,
+            name="Cabang Kemang",
+            receipt_paper_width=80,
+            split_payment_enabled=True,
+            dry_run=True,
+        )
         assert called is False
-        assert all(r["dry_run"] is True for r in (r1, r2, r3, r4, r5, r6))
+        assert all(r["dry_run"] is True for r in (r1, r2, r3, r4, r5, r6, r7))
         assert r1["payload"]["qtyChange"] == 10
         assert r2["path"] == "/api/products/bulk-delete"
         assert r5["payload"]["receipt_paper_width"] == 80
         assert r6["payload"]["payment_method"] == "TRANSFER"
+        assert r7["path"] == "/api/outlets"
+        assert r7["payload"]["name"] == "Cabang Kemang"
 
         with pytest.raises(ValueError, match="Unsupported payment_method"):
             sales_ops.checkout_sale(
@@ -234,11 +244,52 @@ def test_csv_exports_write_utf8_bom_and_neutralize_formulas():
         assert "Piutang" not in pnl_raw.decode("utf-8-sig")
 
 
+def test_outlet_switch_rotates_cookie_and_tenant_export_writes_json():
+    outlet_b_id = str(uuid.uuid4())
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/api/auth/switch-outlet" and req.method == "POST":
+            return httpx.Response(
+                200,
+                json={"ok": True, "outlet_id": outlet_b_id, "outlet_name": "Cabang Selatan"},
+                headers={"set-cookie": "pos_session=rotated-outlet-b-token; Path=/; HttpOnly"},
+            )
+        if req.url.path == "/api/tenant/export" and req.method == "GET":
+            return httpx.Response(
+                200,
+                json={
+                    "exported_at": "2026-12-17T09:00:00Z",
+                    "tenant": {"id": "t-1", "slug": "kopi-senja"},
+                    "outlets": [{"id": outlet_b_id, "name": "Cabang Selatan"}],
+                    "products": [{"id": "p-1", "name": "Espresso"}],
+                    "sales": [],
+                },
+            )
+        return httpx.Response(404)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        session, client = _make_client(tmp, handler)
+        session.set_auth("pos_session", "initial-token", {"id": "u1", "username": "owner", "role": "owner"})
+
+        switched = outlet_ops.switch_outlet(client, outlet_b_id)
+        assert switched["outlet_id"] == outlet_b_id
+        assert session.session_token == "rotated-outlet-b-token"
+        assert session.user["outlet_id"] == outlet_b_id
+
+        export_path = os.path.join(tmp, "tenant-export.json")
+        exported = outlet_ops.export_tenant_json(client, export_path)
+        assert exported["ok"] is True
+        assert exported["outlets"] == 1
+        assert exported["products"] == 1
+        loaded = json.loads(open(export_path, encoding="utf-8").read())
+        assert loaded["tenant"]["slug"] == "kopi-senja"
+
+
 def test_click_cli_runner_help_and_dry_run_json():
     runner = CliRunner()
     help_res = runner.invoke(cli, ["--help"])
     assert help_res.exit_code == 0
-    for group in ("ops", "auth", "product", "stock", "sales", "shift", "report", "settings"):
+    for group in ("ops", "auth", "product", "stock", "sales", "shift", "report", "outlet", "tenant", "settings"):
         assert group in help_res.output
     assert "customer" not in help_res.output
 
