@@ -8,6 +8,7 @@ import {
   BarChart3,
   Sun,
   Moon,
+  Monitor,
   LogOut,
   MessageSquareText,
   Keyboard,
@@ -24,6 +25,8 @@ import Link from 'next/link';
 import { clearMobileSnapshot } from '@/lib/mobile-snapshot';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
+import { useDeviceEnvironment } from '@/hooks/useDeviceEnvironment';
+import { resolveThemePreference, type ThemePreference } from '@/lib/device/environment';
 
 type AppShellProps = {
   children: React.ReactNode;
@@ -45,7 +48,7 @@ type AppShellProps = {
 
 function getEnabledMenuItems(menuEl: HTMLElement | null): HTMLElement[] {
   if (!menuEl) return [];
-  return Array.from(menuEl.querySelectorAll<HTMLElement>('[role="menuitem"]')).filter((item) => {
+  return Array.from(menuEl.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemcheckbox"]')).filter((item) => {
     const btn = item as HTMLButtonElement;
     return !btn.disabled && item.getAttribute('aria-disabled') !== 'true';
   });
@@ -70,14 +73,17 @@ export default function AppShell({
 }: AppShellProps) {
   const [time, setTime] = useState<string>('');
   const [theme, setTheme] = useState<'light' | 'dark'>('dark');
+  const [themePreference, setThemePreference] = useState<ThemePreference>('dark');
   const [showUtilityMenu, setShowUtilityMenu] = useState(false);
   const [showUserDropdown, setShowUserDropdown] = useState(false);
 
   const router = useRouter();
   const { showToast } = useToast();
   const { settings: storeSettings } = useStoreSettings();
+  const { environment, isPageVisible } = useDeviceEnvironment();
 
   const wasOnlineRef = useRef<boolean | null>(null);
+  const warnedBatteryRef = useRef(false);
   const utilityContainerRef = useRef<HTMLDivElement>(null);
   const utilityBtnRef = useRef<HTMLButtonElement>(null);
   const utilityMenuRef = useRef<HTMLDivElement>(null);
@@ -282,77 +288,137 @@ export default function AppShell({
   );
 
   useEffect(() => {
-    const isCurrentlyDark = document.documentElement.classList.contains('dark');
-    const savedTheme = localStorage.getItem('theme') as 'light' | 'dark' | null;
-    const resolvedTheme = savedTheme ?? (isCurrentlyDark ? 'dark' : 'dark');
-    const timer = setTimeout(() => {
-      setTheme(resolvedTheme);
-      document.documentElement.classList.toggle('dark', resolvedTheme === 'dark');
-      document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', resolvedTheme);
-    }, 0);
+    if (!activeSession) {
+      warnedBatteryRef.current = false;
+      return;
+    }
+    if (environment.batteryCritical && !warnedBatteryRef.current) {
+      warnedBatteryRef.current = true;
+      const pct = environment.batteryLevel !== null ? Math.round(environment.batteryLevel * 100) : 15;
+      showToast(`Baterai perangkat rendah (${pct}%). Sambungkan pengisi daya agar shift kasir tidak terputus.`, 'warning');
+    } else if (!environment.batteryCritical) {
+      warnedBatteryRef.current = false;
+    }
+  }, [activeSession, environment.batteryCritical, environment.batteryLevel, showToast]);
+
+  const applyThemePreference = useCallback((pref: ThemePreference, persist = true) => {
+    const systemPrefersDark =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const state = resolveThemePreference(pref, systemPrefersDark);
+    setThemePreference(state.preference);
+    setTheme(state.resolved);
+    if (persist) {
+      try {
+        localStorage.setItem('theme', state.preference);
+      } catch {
+        // ignore storage restrictions
+      }
+    }
+    document.documentElement.classList.toggle('dark', state.resolved === 'dark');
+    document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', state.colorSchemeMeta);
+  }, []);
+
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const syncFromStorage = () => {
+      let saved: string | null = null;
+      try {
+        saved = localStorage.getItem('theme');
+      } catch {
+        saved = null;
+      }
+      const state = resolveThemePreference(saved, media.matches);
+      setThemePreference(state.preference);
+      setTheme(state.resolved);
+      document.documentElement.classList.toggle('dark', state.resolved === 'dark');
+      document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', state.colorSchemeMeta);
+    };
+
+    const timer = setTimeout(syncFromStorage, 0);
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === 'theme') {
-        const next: 'light' | 'dark' = e.newValue === 'light' ? 'light' : 'dark';
-        setTheme(next);
-        document.documentElement.classList.toggle('dark', next === 'dark');
-        document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', next);
+      if (e.key === 'theme') syncFromStorage();
+    };
+    const handleSystemThemeChange = () => {
+      try {
+        if (localStorage.getItem('theme') === 'system') syncFromStorage();
+      } catch {
+        // ignore storage restrictions
       }
     };
     window.addEventListener('storage', handleStorage);
+    media.addEventListener('change', handleSystemThemeChange);
     return () => {
       clearTimeout(timer);
       window.removeEventListener('storage', handleStorage);
+      media.removeEventListener('change', handleSystemThemeChange);
     };
   }, []);
 
   const toggleTheme = useCallback(() => {
-    const nextTheme = theme === 'dark' ? 'light' : 'dark';
-    setTheme(nextTheme);
-    try {
-      localStorage.setItem('theme', nextTheme);
-    } catch { /* ignore storage restrictions */ }
-    document.documentElement.classList.toggle('dark', nextTheme === 'dark');
-    document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', nextTheme);
-  }, [theme]);
+    const nextTheme: ThemePreference = theme === 'dark' ? 'light' : 'dark';
+    applyThemePreference(nextTheme, true);
+  }, [theme, applyThemePreference]);
 
   useEffect(() => {
+    if (!isPageVisible) return;
+
+    const timeZone = environment.timeZone;
     const updateTime = () => {
       const now = new Date();
-      const timeString = now.toLocaleTimeString('en-US', { hour12: false });
-      const dateOptions: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric' };
-      const dateString = now.toLocaleDateString('en-GB', dateOptions);
-      setTime(`${timeString} | ${dateString}`);
+      try {
+        const timeString = now.toLocaleTimeString('en-US', { hour12: false, timeZone });
+        const dateString = now.toLocaleDateString('en-GB', {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+          timeZone,
+        });
+        setTime(`${timeString} | ${dateString}`);
+      } catch {
+        const timeString = now.toLocaleTimeString('en-US', { hour12: false });
+        const dateString = now.toLocaleDateString('en-GB', {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        });
+        setTime(`${timeString} | ${dateString}`);
+      }
     };
 
-    updateTime();
+    const kick = setTimeout(updateTime, 0);
     const interval = setInterval(updateTime, 1000);
-    return () => clearInterval(interval);
-  }, []);
+    return () => {
+      clearTimeout(kick);
+      clearInterval(interval);
+    };
+  }, [isPageVisible, environment.timeZone]);
 
   return (
     <div id="pos-main-layout" role="application" className="bg-background text-on-background h-[100dvh] w-[100dvw] overflow-hidden flex flex-col select-none">
 
       {/* Top Navigation Header */}
-      <header id="pos-header" role="banner" className="bg-surface-container flex justify-between items-center w-full px-3 sm:px-5 h-14 border-b border-outline-variant shrink-0 z-50 transition-colors duration-150">
-        <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+      <header id="pos-header" role="banner" className="print-hidden bg-surface-container flex justify-between items-center w-full px-3 sm:px-5 border-b border-outline-variant shrink-0 z-50 transition-colors duration-150">
+        <div className="flex items-center flex-wrap gap-2.5 sm:gap-4 max-w-full">
           {/* Fahinex Brand Lockup + Merchant Context */}
-          <div id="brand-identity" className="flex items-center gap-2.5 sm:gap-3 shrink-0">
-            <span className="hidden sm:inline-flex">
+          <div id="brand-identity" className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
+            <span className="pos-desktop-only inline-flex">
               <FahinexLogo variant="horizontal" tone="auto" size="sm" />
             </span>
-            <span className="inline-flex sm:hidden">
+            <span className="pos-compact-only inline-flex">
               <FahinexLogo variant="mark" tone="auto" size="sm" />
             </span>
 
-            <div className="h-5 w-px bg-outline-variant" aria-hidden="true" />
+            <div className="h-5 w-px bg-outline-variant shrink-0" aria-hidden="true" />
 
-            <h1 id="brand-title" className="font-heading text-xs sm:text-[13px] font-semibold tracking-[-0.01em] text-on-surface leading-snug whitespace-nowrap truncate max-w-[140px] sm:max-w-[200px]">
+            <h1 id="brand-title" className="font-heading text-xs sm:text-[0.8125rem] font-semibold tracking-[-0.01em] text-on-surface leading-snug whitespace-nowrap truncate max-w-[140px] sm:max-w-[180px]">
               {storeSettings.store_name}
             </h1>
           </div>
 
-          {/* Monochrome Mode Switcher Tabs (Desktop/Tablet >= 640px) */}
-          <nav id="pos-mode-navigation" aria-label="Mode Aplikasi Kasir" className="hidden sm:flex bg-surface-container-low border border-outline-variant rounded-lg p-0.5 gap-0.5">
+          {/* Monochrome Mode Switcher Tabs (Desktop/Tablet Split Shell) */}
+          <nav id="pos-mode-navigation" aria-label="Mode Aplikasi Kasir" className="pos-desktop-only flex bg-surface-container-low border border-outline-variant rounded-lg p-0.5 gap-0.5 shrink-0">
             <button
               id="btn-mode-warung"
               type="button"
@@ -366,7 +432,7 @@ export default function AppShell({
               }`}
             >
               {userRole === 'owner' && (
-                <kbd className="px-1.5 py-0.5 text-[11px] font-mono rounded bg-surface-dim text-on-surface-variant border border-outline-variant/60">
+                <kbd className="px-1.5 py-0.5 text-[0.6875rem] font-mono rounded bg-surface-dim text-on-surface-variant border border-outline-variant/60">
                   F1
                 </kbd>
               )}
@@ -385,7 +451,7 @@ export default function AppShell({
                     : 'text-on-surface-variant hover:text-on-surface'
                 }`}
               >
-                <kbd className="px-1.5 py-0.5 text-[11px] font-mono rounded bg-surface-dim text-on-surface-variant border border-outline-variant/60">
+                <kbd className="px-1.5 py-0.5 text-[0.6875rem] font-mono rounded bg-surface-dim text-on-surface-variant border border-outline-variant/60">
                   F2
                 </kbd>
                 Admin
@@ -398,9 +464,9 @@ export default function AppShell({
         <div
           id="header-tools-actions"
           data-header-menu-open={showUtilityMenu || showUserDropdown ? 'true' : undefined}
-          className="flex items-center gap-1.5 sm:gap-2 shrink-0"
+          className="flex items-center flex-wrap gap-1.5 sm:gap-2 shrink-0 max-w-full"
         >
-          <time id="pos-header-clock" className="hidden md:block font-mono text-on-surface-variant text-xs font-medium tabular-nums pr-2">
+          <time id="pos-header-clock" className="hidden xl:block font-mono text-on-surface-variant text-xs font-medium tabular-nums pr-2">
             {time}
           </time>
 
@@ -411,7 +477,7 @@ export default function AppShell({
               type="button"
               onClick={onToggleAi}
               aria-pressed={isAiOpen}
-              className={`hidden sm:flex px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer items-center gap-1.5 border ${
+              className={`pos-desktop-only flex px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer items-center justify-center gap-1.5 border ${
                 isAiOpen
                   ? 'bg-surface-container-highest text-on-surface border-outline font-semibold'
                   : 'bg-transparent text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high border-transparent'
@@ -425,7 +491,7 @@ export default function AppShell({
           )}
 
           {/* Consolidated Utility Menu (Alat) */}
-          <div ref={utilityContainerRef} id="utility-menu-container" className="hidden sm:flex relative">
+          <div ref={utilityContainerRef} id="utility-menu-container" className="pos-desktop-only flex relative">
             <button
               ref={utilityBtnRef}
               id="btn-utility-menu"
@@ -490,6 +556,30 @@ export default function AppShell({
                 </button>
 
                 <button
+                  id="btn-theme-system"
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={themePreference === 'system'}
+                  onClick={() => {
+                    applyThemePreference('system', true);
+                    closeMenus('utility');
+                  }}
+                  className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-left text-sm transition-colors cursor-pointer ${
+                    themePreference === 'system'
+                      ? 'bg-surface-container-high text-on-surface font-semibold'
+                      : 'text-on-surface hover:bg-surface-container-low'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Monitor size={15} className="text-on-surface-variant" aria-hidden="true" />
+                    <span>Ikuti Tema Sistem</span>
+                  </span>
+                  {themePreference === 'system' && (
+                    <span className="text-[0.6875rem] font-mono text-accent-text">Aktif</span>
+                  )}
+                </button>
+
+                <button
                   id="btn-reprint-receipt"
                   type="button"
                   role="menuitem"
@@ -504,7 +594,7 @@ export default function AppShell({
                     <Printer size={15} className="text-on-surface-variant" aria-hidden="true" />
                     <span>Cetak Struk</span>
                   </span>
-                  <kbd aria-hidden="true" className="px-1.5 py-0.5 text-[11px] font-mono rounded bg-surface-container-high text-on-surface-variant">
+                  <kbd aria-hidden="true" className="px-1.5 py-0.5 text-[0.6875rem] font-mono rounded bg-surface-container-high text-on-surface-variant">
                     F10
                   </kbd>
                 </button>
@@ -561,7 +651,7 @@ export default function AppShell({
                       <Calculator size={15} className="text-on-surface-variant" aria-hidden="true" />
                       <span>Kalkulator</span>
                     </span>
-                    <kbd aria-hidden="true" className="px-1.5 py-0.5 text-[11px] font-mono rounded bg-surface-container-high text-on-surface-variant">
+                    <kbd aria-hidden="true" className="px-1.5 py-0.5 text-[0.6875rem] font-mono rounded bg-surface-container-high text-on-surface-variant">
                       Alt+C
                     </kbd>
                   </button>
@@ -586,7 +676,7 @@ export default function AppShell({
                       <Keyboard size={15} className="text-on-surface-variant" aria-hidden="true" />
                       <span>Pintasan Keyboard</span>
                     </span>
-                    <kbd aria-hidden="true" className="px-1.5 py-0.5 text-[11px] font-mono rounded bg-surface-container-high text-on-surface-variant">
+                    <kbd aria-hidden="true" className="px-1.5 py-0.5 text-[0.6875rem] font-mono rounded bg-surface-container-high text-on-surface-variant">
                       F8
                     </kbd>
                   </button>
@@ -608,21 +698,21 @@ export default function AppShell({
             )}
           </div>
 
-          {/* Direct Control 2: Tutup Shift (Desktop/Tablet >= 640px; mobile uses BottomNav Menu) */}
+          {/* Direct Control 2: Tutup Shift (Desktop/Tablet Split Shell; compact uses BottomNav Menu) */}
           {activeSession && onCloseSession && (
             <button
               id="btn-close-shift"
               type="button"
               onClick={onCloseSession}
-              className="hidden sm:flex px-2.5 py-1.5 bg-transparent hover:bg-surface-container-high border border-outline-variant text-on-surface text-xs font-medium rounded-lg items-center gap-1.5 transition-colors cursor-pointer"
+              className="pos-desktop-only flex px-2.5 py-1.5 bg-transparent hover:bg-surface-container-high border border-outline-variant text-on-surface text-xs font-medium rounded-lg items-center gap-1.5 transition-colors cursor-pointer"
               title="Tutup Shift"
             >
               <LogOut size={14} className="text-on-surface-variant" aria-hidden="true" />
-              <span>Tutup Shift</span>
+              <span className="hidden lg:inline">Tutup Shift</span>
             </button>
           )}
 
-          <div className="hidden sm:block h-5 w-px bg-outline-variant mx-0.5" aria-hidden="true" />
+          <div className="pos-desktop-only block h-5 w-px bg-outline-variant mx-0.5" aria-hidden="true" />
 
           {/* Account Menu */}
           <div ref={userContainerRef} id="user-profile-menu" className="relative">
@@ -645,7 +735,7 @@ export default function AppShell({
               aria-expanded={showUserDropdown}
               aria-controls="user-dropdown-menu"
             >
-              <div className="w-6 h-6 rounded-full bg-surface-container-highest text-on-surface flex items-center justify-center font-semibold text-[11px]">
+              <div className="w-6 h-6 rounded-full bg-surface-container-highest text-on-surface flex items-center justify-center font-semibold text-[0.6875rem]">
                 {userRole === 'owner' ? 'OW' : 'CA'}
               </div>
               <span className="font-medium text-xs text-on-surface capitalize">{userRole || 'Cashier'}</span>
@@ -687,11 +777,11 @@ export default function AppShell({
       </header>
 
       {/* Main Content Workspace */}
-      <main id="pos-main-content" role="main" className="flex-1 min-h-0 flex overflow-hidden p-2 sm:p-3.5 pb-20 sm:pb-3.5 gap-2 sm:gap-3.5">
+      <main id="pos-main-content" role="main" className="flex-1 min-h-0 flex overflow-hidden p-2 md:p-3.5 gap-2 md:gap-3.5">
         {children}
       </main>
 
-      {/* Mobile Bottom Navigation (<640px) */}
+      {/* Compact Bottom Navigation (Phones Portrait & Touch Phone Landscape) */}
       <BottomNav
         mode={mode}
         onModeChange={onModeChange}
@@ -708,8 +798,8 @@ export default function AppShell({
         onLogout={handleLogout}
       />
 
-      {/* Footer Hotkey Status Bar (Desktop/Tablet >= 640px) */}
-      <footer id="pos-footer" role="contentinfo" aria-label="Status Pintasan Keyboard" className="hidden sm:flex bg-surface-container border-t border-outline-variant h-9 shrink-0 items-center justify-between px-4 z-50">
+      {/* Footer Hotkey Status Bar (Desktop/Tablet Split Shell) */}
+      <footer id="pos-footer" role="contentinfo" aria-label="Status Pintasan Keyboard" className="print-hidden pos-desktop-only flex bg-surface-container border-t border-outline-variant shrink-0 items-center justify-between px-4 z-50">
         <nav id="footer-shortcut-list" aria-label="Pintasan Tombol Cepat" className="flex items-center gap-5 text-on-surface-variant text-xs font-medium">
           <button
             id="btn-footer-f7"
@@ -721,7 +811,7 @@ export default function AppShell({
             }}
             className="hover:text-on-surface transition-colors flex items-center gap-1.5 cursor-pointer"
           >
-            <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-semibold text-on-surface text-[11px]">F7</kbd> Cari
+            <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-semibold text-on-surface text-[0.6875rem]">F7</kbd> Cari
           </button>
           {mode === 'warung' && (
             <button
@@ -730,7 +820,7 @@ export default function AppShell({
               onClick={() => window.dispatchEvent(new CustomEvent('hotkey-add-non-barcode'))}
               className="hover:text-on-surface transition-colors flex items-center gap-1.5 cursor-pointer"
             >
-              <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-semibold text-on-surface text-[11px]">Alt+N</kbd> Item Manual
+              <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-semibold text-on-surface text-[0.6875rem]">Alt+N</kbd> Item Manual
             </button>
           )}
           <button
@@ -740,7 +830,7 @@ export default function AppShell({
             disabled={!onReprint}
             className="hover:text-on-surface transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-30"
           >
-            <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-semibold text-on-surface text-[11px]">F10</kbd> Cetak Ulang
+            <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-semibold text-on-surface text-[0.6875rem]">F10</kbd> Cetak Ulang
           </button>
           <button
             id="btn-footer-esc"
@@ -749,10 +839,10 @@ export default function AppShell({
             disabled={!onCancel}
             className="hover:text-on-surface transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-30"
           >
-            <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-semibold text-on-surface text-[11px]">ESC</kbd> Batal
+            <kbd className="bg-surface-container-low border border-outline-variant px-1.5 py-0.5 rounded font-mono font-semibold text-on-surface text-[0.6875rem]">ESC</kbd> Batal
           </button>
         </nav>
-        <div id="app-version-indicator" className="font-mono text-[11px] text-on-surface-variant">
+        <div id="app-version-indicator" className="font-mono text-[0.6875rem] text-on-surface-variant">
           Fahinex POS · v2.4.0
         </div>
       </footer>
