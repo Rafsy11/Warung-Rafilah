@@ -230,13 +230,13 @@ export default function FinancialAccountingTab() {
       {loading && !data ? (
         <SkeletonCardGrid
           count={3}
-          columnsClassName="grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
+          columnsClassName="grid-cols-1 md:grid-cols-3"
           label="Menghitung buku kas dan laporan keuangan..."
         />
       ) : data ? (
         <>
-          {/* Top KPI Metrics — Flat Stripe-style strip */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 bg-surface-container border border-outline-variant rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-outline-variant">
+          {/* Top KPI Metrics — Flat Stripe-style strip (3 columns from 768px tablet up) */}
+          <div className="grid grid-cols-1 md:grid-cols-3 bg-surface-container border border-outline-variant rounded-xl divide-y md:divide-y-0 md:divide-x divide-outline-variant print-surface">
             {/* Omzet Penjualan */}
             <div className="p-4 flex flex-col justify-between gap-2">
               <span className="text-xs font-medium text-on-surface-variant">Omzet penjualan</span>

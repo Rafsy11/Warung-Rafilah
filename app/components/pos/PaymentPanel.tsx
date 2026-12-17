@@ -291,22 +291,7 @@ export default function PaymentPanel({
   }, [method, canPay, handlePay, grandTotal, paying, onPay]);
 
   const panelContent = (
-    <aside id="payment-panel-sidebar" aria-label="Panel Pembayaran dan Kasir" className="w-full sm:w-72 md:w-80 lg:w-96 shrink-0 flex flex-col h-full overflow-y-auto sm:overflow-hidden border border-outline-variant bg-surface-container-lowest p-3 sm:p-4 rounded-xl transition-colors duration-150">
-      {isMobileDrawer && (
-        <header className="sm:hidden flex items-center justify-between pb-3 border-b border-outline-variant/40 mb-2 shrink-0">
-
-          <h3 className="font-bold text-base text-on-surface flex items-center gap-2">
-            <Banknote size={20} className="text-primary" /> Pembayaran Kasir
-          </h3>
-          <button
-            onClick={onCloseMobileDrawer}
-            aria-label="Tutup pembayaran"
-            className="p-1.5 rounded-lg bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer"
-          >
-            <X size={20} />
-          </button>
-        </header>
-      )}
+    <aside id="payment-panel-sidebar" aria-label="Panel Pembayaran dan Kasir" className={`w-full shrink-0 flex flex-col ${isMobileDrawer ? '' : 'h-full overflow-hidden border border-outline-variant p-3 sm:p-4 rounded-xl'} bg-surface-container-lowest transition-colors duration-150`}>
       <div id="payment-panel-container" className="flex-1 flex flex-col gap-2.5 overflow-y-auto pr-0.5 no-scrollbar">
 
 
@@ -419,7 +404,7 @@ export default function PaymentPanel({
                         handleApplyPresetNominal(Number(d.discount_value));
                       }
                     }}
-                    className={`text-[11px] font-medium px-2 py-1 rounded-md border inline-flex items-center gap-1 ${
+                    className={`text-[0.6875rem] font-medium px-2 py-1 rounded-md border inline-flex items-center gap-1 ${
                       meetsMin
                         ? 'bg-primary-container text-on-primary-container border-signal-teal/30 hover:border-signal-teal cursor-pointer'
                         : 'bg-surface-container-low border-outline-variant text-on-surface-variant/50 cursor-not-allowed'
@@ -571,7 +556,7 @@ export default function PaymentPanel({
                       Rp {(qrisReceived - grandTotal).toLocaleString('id-ID')}
                     </span>
                   </div>
-                  <span className="text-[11px] text-on-success-container font-medium">
+                  <span className="text-[0.6875rem] text-on-success-container font-medium">
                     Serahkan Rp {(qrisReceived - grandTotal).toLocaleString('id-ID')} uang tunai dari laci kasir ke pelanggan.
                   </span>
                 </div>
@@ -593,6 +578,7 @@ export default function PaymentPanel({
                 value={received ? received.toLocaleString('id-ID') : ''}
                 aria-label="Uang tunai diterima"
                 inputMode="numeric"
+                enterKeyHint="done"
                 onChange={e => {
                   const raw = e.target.value.replace(/[^0-9]/g, '');
                   setReceived(Number(raw) || 0);
@@ -651,6 +637,9 @@ export default function PaymentPanel({
                 <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant text-xs font-medium">Rp</span>
                 <input
                   type="text"
+                  inputMode="numeric"
+                  enterKeyHint="done"
+                  aria-label="Nominal tunai gabungan"
                   value={splitCashAmount ? splitCashAmount.toLocaleString('id-ID') : ''}
                   onChange={e => {
                     const raw = e.target.value.replace(/[^0-9]/g, '');
@@ -681,7 +670,7 @@ export default function PaymentPanel({
               <div className="flex justify-between items-center bg-surface-dim border border-outline-variant rounded-lg p-2">
                 <div className="flex flex-col">
                   <span className="font-semibold text-on-surface text-xs">{selectedCustomer.name}</span>
-                  <span className="text-[11px] text-on-surface-variant font-mono">
+                  <span className="text-[0.6875rem] text-on-surface-variant font-mono">
                     Sisa limit: Rp {remainingLimit.toLocaleString('id-ID')}
                   </span>
                 </div>
@@ -730,9 +719,9 @@ export default function PaymentPanel({
                         >
                           <div className="flex flex-col">
                             <span className="font-semibold text-on-surface">{c.name}</span>
-                            <span className="text-[11px] text-on-surface-variant font-mono">{c.phone || '-'}</span>
+                            <span className="text-[0.6875rem] text-on-surface-variant font-mono">{c.phone || '-'}</span>
                           </div>
-                          <span className="font-mono text-[11px] text-accent-text">Limit: Rp {remaining.toLocaleString('id-ID')}</span>
+                          <span className="font-mono text-[0.6875rem] text-accent-text">Limit: Rp {remaining.toLocaleString('id-ID')}</span>
                         </div>
                       );
                     })}
@@ -780,7 +769,7 @@ export default function PaymentPanel({
               : 'Proses Bayar'}
           </span>
           {!paying && (
-            <kbd aria-hidden="true" className="hidden sm:inline-block px-1.5 py-0.5 text-[11px] font-mono rounded bg-black/15 text-current">
+            <kbd aria-hidden="true" className="hidden sm:inline-block px-1.5 py-0.5 text-[0.6875rem] font-mono rounded bg-black/15 text-current">
               ↵
             </kbd>
           )}

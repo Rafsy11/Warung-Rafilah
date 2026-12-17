@@ -267,7 +267,7 @@ export function StockAdjustTab({ onToast, onStockAdjusted }: StockAdjustTabProps
                         >
                           <div className="flex flex-col min-w-0">
                             <span className="font-semibold text-on-surface truncate">{p.name}</span>
-                            <span className="text-[11px] text-on-surface-variant font-mono">{p.barcode}</span>
+                            <span className="text-[0.6875rem] text-on-surface-variant font-mono">{p.barcode}</span>
                           </div>
                           <span className="text-right font-mono font-medium text-on-surface-variant tabular-nums shrink-0">
                             Stok: {Number(p.stock_qty).toLocaleString('id-ID')} {p.unit}
@@ -411,7 +411,7 @@ export function StockAdjustTab({ onToast, onStockAdjusted }: StockAdjustTabProps
           <div className="bg-surface-container rounded-xl border border-outline-variant p-5 flex flex-col gap-3.5">
             <div className="flex items-center justify-between gap-2 border-b border-outline-variant pb-3">
               <h3 className="text-sm font-semibold text-on-surface">Pratinjau Dampak Stok</h3>
-              <span className={`px-2 py-0.5 rounded text-[11px] font-medium border ${getMovementBadgeClass(adjustType)}`}>
+              <span className={`px-2 py-0.5 rounded text-[0.6875rem] font-medium border ${getMovementBadgeClass(adjustType)}`}>
                 {formatMovementLabel(adjustType)}
               </span>
             </div>
@@ -425,14 +425,14 @@ export function StockAdjustTab({ onToast, onStockAdjusted }: StockAdjustTabProps
 
                 <div className="grid grid-cols-3 bg-surface-dim border border-outline-variant rounded-lg divide-x divide-outline-variant">
                   <div className="p-3 flex flex-col gap-1">
-                    <span className="text-[11px] text-on-surface-variant">Stok saat ini</span>
+                    <span className="text-[0.6875rem] text-on-surface-variant">Stok saat ini</span>
                     <span className="font-mono text-base font-bold text-on-surface tabular-nums">
                       {currentStock.toLocaleString('id-ID')}
                     </span>
-                    <span className="text-[11px] text-on-surface-variant">{selectedProduct.unit}</span>
+                    <span className="text-[0.6875rem] text-on-surface-variant">{selectedProduct.unit}</span>
                   </div>
                   <div className="p-3 flex flex-col gap-1">
-                    <span className="text-[11px] text-on-surface-variant">Perubahan</span>
+                    <span className="text-[0.6875rem] text-on-surface-variant">Perubahan</span>
                     <span
                       className={`font-mono text-base font-bold tabular-nums ${
                         !hasValidQty
@@ -448,10 +448,10 @@ export function StockAdjustTab({ onToast, onStockAdjusted }: StockAdjustTabProps
                           ? `+${effectiveDelta.toLocaleString('id-ID')}`
                           : effectiveDelta.toLocaleString('id-ID')}
                     </span>
-                    <span className="text-[11px] text-on-surface-variant">{selectedProduct.unit}</span>
+                    <span className="text-[0.6875rem] text-on-surface-variant">{selectedProduct.unit}</span>
                   </div>
                   <div className="p-3 flex flex-col gap-1">
-                    <span className="text-[11px] text-on-surface-variant">Proyeksi akhir</span>
+                    <span className="text-[0.6875rem] text-on-surface-variant">Proyeksi akhir</span>
                     <span
                       className={`font-mono text-base font-bold tabular-nums flex items-center gap-1 ${
                         isUnderflow ? 'text-error' : 'text-on-surface'
@@ -460,7 +460,7 @@ export function StockAdjustTab({ onToast, onStockAdjusted }: StockAdjustTabProps
                       <ArrowRight size={13} className="text-on-surface-variant shrink-0" aria-hidden="true" />
                       {projectedStock.toLocaleString('id-ID')}
                     </span>
-                    <span className="text-[11px] text-on-surface-variant">{selectedProduct.unit}</span>
+                    <span className="text-[0.6875rem] text-on-surface-variant">{selectedProduct.unit}</span>
                   </div>
                 </div>
 
@@ -527,8 +527,8 @@ export function StockAdjustTab({ onToast, onStockAdjusted }: StockAdjustTabProps
                   <div key={m.id} className="px-3 py-2.5 flex items-center justify-between gap-3 text-xs">
                     <div className="min-w-0 flex-1">
                       <div className="font-semibold text-on-surface truncate">{m.product_name}</div>
-                      <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-on-surface-variant">
-                        <span className={`px-1.5 py-0.5 rounded border text-[11px] font-medium ${getMovementBadgeClass(m.movement_type)}`}>
+                      <div className="flex items-center gap-1.5 mt-0.5 text-[0.6875rem] text-on-surface-variant">
+                        <span className={`px-1.5 py-0.5 rounded border text-[0.6875rem] font-medium ${getMovementBadgeClass(m.movement_type)}`}>
                           {formatMovementLabel(m.movement_type)}
                         </span>
                         <span className="font-mono tabular-nums">
@@ -608,11 +608,11 @@ export function StockHistoryTab({ onToast }: StockHistoryTabProps) {
   }, [fetchMovements, fetchShrinkageSummary]);
 
   return (
-    <div className="flex-1 flex flex-col bg-surface-container rounded-xl border border-outline-variant p-4 overflow-hidden">
-      <div className="flex justify-between items-center mb-4 shrink-0">
-        <div className="flex items-center gap-2">
-          <History size={18} className="text-on-surface-variant" aria-hidden="true" />
-          <h2 className="text-base sm:text-lg font-heading font-semibold text-on-surface">
+    <div className="flex-1 flex flex-col bg-surface-container rounded-xl border border-outline-variant p-3.5 sm:p-4 lg:overflow-hidden">
+      <div className="flex justify-between items-center mb-3 sm:mb-4 shrink-0 gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <History size={18} className="text-on-surface-variant shrink-0" aria-hidden="true" />
+          <h2 className="text-base sm:text-lg font-heading font-semibold text-on-surface truncate">
             Riwayat Mutasi Stok
           </h2>
         </div>
@@ -623,14 +623,14 @@ export function StockHistoryTab({ onToast }: StockHistoryTabProps) {
             fetchShrinkageSummary();
           }}
           disabled={loadingMovements || loadingShrinkage}
-          className="bg-surface-container-high border border-outline-variant text-on-surface text-xs font-semibold rounded-lg px-3.5 py-2 hover:bg-surface-container-highest transition-colors disabled:opacity-40 cursor-pointer"
+          className="bg-surface-container-high border border-outline-variant text-on-surface text-xs font-semibold rounded-lg px-3.5 py-2 hover:bg-surface-container-highest transition-colors disabled:opacity-40 cursor-pointer shrink-0"
         >
           {loadingMovements || loadingShrinkage ? 'Memuat...' : 'Muat Ulang'}
         </button>
       </div>
 
       {/* Shrinkage Summary Strip (Flat Stripe-style) */}
-      <div className="grid grid-cols-1 md:grid-cols-3 bg-surface-container-low border border-outline-variant rounded-xl divide-y md:divide-y-0 md:divide-x divide-outline-variant mb-4 shrink-0">
+      <div className="grid grid-cols-1 sm:grid-cols-3 bg-surface-container-low border border-outline-variant rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-outline-variant mb-3 sm:mb-4 shrink-0 print-surface">
         {(['damaged', 'expired', 'stolen'] as const).map(type => {
           const item = shrinkageSummary.find(s => s.movement_type === type) || {
             total_qty: 0,
@@ -641,7 +641,7 @@ export function StockHistoryTab({ onToast }: StockHistoryTabProps) {
           const colorClass = !hasLoss ? 'text-on-surface' : type === 'expired' ? 'text-warning' : 'text-error';
 
           return (
-            <div key={type} className="px-4 py-3 flex flex-col gap-1">
+            <div key={type} className="px-3.5 py-2.5 sm:px-4 sm:py-3 flex flex-col gap-1">
               <span className="text-xs font-medium text-on-surface-variant">{label}</span>
               <div className="flex justify-between items-baseline mt-0.5 gap-2">
                 <span className="font-mono text-xs text-on-surface-variant tabular-nums">{Number(item.total_qty).toLocaleString('id-ID')} unit</span>
@@ -654,7 +654,7 @@ export function StockHistoryTab({ onToast }: StockHistoryTabProps) {
         })}
       </div>
 
-      <div tabIndex={0} role="region" aria-label="Tabel riwayat mutasi stok" className="flex-1 responsive-table-region border border-outline-variant rounded-lg bg-surface-dim">
+      <div className="lg:flex-1 lg:min-h-0 border border-outline-variant rounded-lg bg-surface-dim lg:overflow-hidden flex flex-col">
         {loadingMovements ? (
           <div className="flex items-center justify-center h-48 text-on-surface-variant text-xs">
             <Loader2 size={20} className="animate-spin mr-2" aria-hidden="true" /> Memuat riwayat mutasi...
@@ -664,29 +664,25 @@ export function StockHistoryTab({ onToast }: StockHistoryTabProps) {
             Belum ada catatan mutasi stok.
           </div>
         ) : (
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-surface-container border-b border-outline-variant text-xs font-medium text-on-surface-variant sticky top-0 z-10">
-                <th className="p-3 pl-4">Waktu</th>
-                <th className="p-3">Barcode</th>
-                <th className="p-3">Nama produk</th>
-                <th className="p-3 text-center">Tipe</th>
-                <th className="p-3 text-center">Perubahan</th>
-                <th className="p-3">Pencatat</th>
-                <th className="p-3">Catatan</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-outline-variant/40">
+          <>
+            {/* Mobile Stacked Cards (<768px) */}
+            <div className="md:hidden flex flex-col divide-y divide-outline-variant/40">
               {movements.map(m => (
-                <tr key={m.id} className="hover:bg-surface-container-high/50 transition-colors">
-                  <td className="p-3 pl-4 text-on-surface-variant text-[11px] font-mono leading-snug tabular-nums whitespace-nowrap">
-                    <div>{new Date(m.created_at).toLocaleDateString('id-ID')}</div>
-                    <div>{new Date(m.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</div>
-                  </td>
-                  <td className="p-3 font-mono text-[11px] text-on-surface-variant">{m.product_barcode}</td>
-                  <td className="p-3 font-semibold text-on-surface text-xs">{m.product_name}</td>
-                  <td className="p-3 text-center">
-                    <span className={`px-2 py-0.5 rounded text-[11px] font-medium border ${
+                <article key={m.id} className="fahinex-deferred-row p-3.5 flex flex-col gap-2 bg-surface-container-low/40">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm text-on-surface leading-snug">{m.product_name}</div>
+                      <div className="font-mono text-[0.6875rem] text-on-surface-variant mt-0.5 tabular-nums">
+                        {m.product_barcode} · {new Date(m.created_at).toLocaleDateString('id-ID')}{' '}
+                        {new Date(m.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+                      </div>
+                    </div>
+                    <span className={`font-semibold font-mono text-sm tabular-nums shrink-0 ${Number(m.qty_change) > 0 ? 'text-success' : 'text-error'}`}>
+                      {Number(m.qty_change) > 0 ? `+${Number(m.qty_change)}` : Number(m.qty_change)}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className={`px-2 py-0.5 rounded text-[0.6875rem] font-medium border ${
                       m.movement_type === 'sale'
                         ? 'bg-surface-container-high text-on-surface border-outline-variant'
                         : m.movement_type === 'restock'
@@ -706,27 +702,84 @@ export function StockHistoryTab({ onToast }: StockHistoryTabProps) {
                        m.movement_type === 'stolen' ? 'Hilang' :
                        m.movement_type === 'void_return' ? 'Batal' : 'Penyesuaian'}
                     </span>
-                  </td>
-                  <td className="p-3 text-center">
-                    <div className="flex flex-col items-center">
-                      <span className={`font-semibold font-mono tabular-nums ${Number(m.qty_change) > 0 ? 'text-success' : 'text-error'}`}>
-                        {Number(m.qty_change) > 0 ? `+${Number(m.qty_change)}` : Number(m.qty_change)}
-                      </span>
-                      {['damaged', 'expired', 'stolen'].includes(m.movement_type) && m.cost_price && (
-                        <span className="text-[11px] text-error font-medium leading-tight mt-0.5 tabular-nums">
-                          Rugi: Rp {(Math.abs(Number(m.qty_change)) * Number(m.cost_price)).toLocaleString('id-ID')}
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td className="p-3 text-on-surface-variant">{m.user_name || 'Kasir'}</td>
-                  <td className="p-3 text-on-surface-variant max-w-xs sm:max-w-md truncate" title={m.note || ''}>
-                    {m.note || '—'}
-                  </td>
-                </tr>
+                    <span className="text-on-surface-variant">Oleh: {m.user_name || 'Kasir'}</span>
+                  </div>
+                  {m.note && (
+                    <p className="text-xs text-on-surface-variant break-words border-t border-outline-variant/30 pt-1.5">
+                      {m.note}
+                    </p>
+                  )}
+                </article>
               ))}
-            </tbody>
-          </table>
+            </div>
+
+            {/* Tablet & Desktop Table (>=768px) */}
+            <div tabIndex={0} role="region" aria-label="Tabel riwayat mutasi stok" className="hidden md:block flex-1 responsive-table-region h-full">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-surface-container border-b border-outline-variant text-xs font-medium text-on-surface-variant sticky top-0 z-10">
+                    <th className="p-3 pl-4 whitespace-nowrap">Waktu</th>
+                    <th className="p-3 whitespace-nowrap">Barcode</th>
+                    <th className="p-3 min-w-[10rem]">Nama produk</th>
+                    <th className="p-3 text-center whitespace-nowrap">Tipe</th>
+                    <th className="p-3 text-center whitespace-nowrap">Perubahan</th>
+                    <th className="p-3 whitespace-nowrap">Pencatat</th>
+                    <th className="p-3 max-w-[14rem]">Catatan</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-outline-variant/40">
+                  {movements.map(m => (
+                    <tr key={m.id} className="fahinex-deferred-row hover:bg-surface-container-high/50 transition-colors">
+                      <td className="p-3 pl-4 text-on-surface-variant text-[0.6875rem] font-mono leading-snug tabular-nums whitespace-nowrap">
+                        <div>{new Date(m.created_at).toLocaleDateString('id-ID')}</div>
+                        <div>{new Date(m.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</div>
+                      </td>
+                      <td className="p-3 font-mono text-[0.6875rem] text-on-surface-variant whitespace-nowrap">{m.product_barcode}</td>
+                      <td className="p-3 font-semibold text-on-surface text-xs min-w-[10rem]">{m.product_name}</td>
+                      <td className="p-3 text-center whitespace-nowrap">
+                        <span className={`px-2 py-0.5 rounded text-[0.6875rem] font-medium border ${
+                          m.movement_type === 'sale'
+                            ? 'bg-surface-container-high text-on-surface border-outline-variant'
+                            : m.movement_type === 'restock'
+                              ? 'bg-success-container text-on-success-container border-success/25'
+                              : m.movement_type === 'damaged'
+                                ? 'bg-error-container text-on-error-container border-error/25'
+                                : m.movement_type === 'expired'
+                                  ? 'bg-warning-container text-on-warning-container border-warning/25'
+                                  : m.movement_type === 'stolen'
+                                    ? 'bg-error-container text-on-error-container border-error/25'
+                                    : 'bg-surface-container-high text-on-surface-variant border-outline-variant'
+                        }`}>
+                          {m.movement_type === 'sale' ? 'Penjualan' :
+                           m.movement_type === 'restock' ? 'Restok' :
+                           m.movement_type === 'damaged' ? 'Rusak' :
+                           m.movement_type === 'expired' ? 'Kedaluwarsa' :
+                           m.movement_type === 'stolen' ? 'Hilang' :
+                           m.movement_type === 'void_return' ? 'Batal' : 'Penyesuaian'}
+                        </span>
+                      </td>
+                      <td className="p-3 text-center whitespace-nowrap">
+                        <div className="flex flex-col items-center">
+                          <span className={`font-semibold font-mono tabular-nums ${Number(m.qty_change) > 0 ? 'text-success' : 'text-error'}`}>
+                            {Number(m.qty_change) > 0 ? `+${Number(m.qty_change)}` : Number(m.qty_change)}
+                          </span>
+                          {['damaged', 'expired', 'stolen'].includes(m.movement_type) && m.cost_price && (
+                            <span className="text-[0.6875rem] text-error font-medium leading-tight mt-0.5 tabular-nums">
+                              Rugi: Rp {(Math.abs(Number(m.qty_change)) * Number(m.cost_price)).toLocaleString('id-ID')}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="p-3 text-on-surface-variant whitespace-nowrap">{m.user_name || 'Kasir'}</td>
+                      <td className="p-3 text-on-surface-variant max-w-[14rem] whitespace-normal break-words" title={m.note || ''}>
+                        {m.note || '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </div>

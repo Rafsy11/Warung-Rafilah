@@ -770,7 +770,7 @@ export default function PosDashboard() {
           )}
         </ModalDialog>
 
-        <div className="flex-1 flex flex-col sm:flex-row gap-3.5 overflow-hidden relative">
+        <div className="pos-workspace-split flex-1 flex flex-col md:flex-row gap-3.5 overflow-hidden relative min-w-0">
           {mode === 'warung' ? (
         <>
           <CartTable
@@ -790,8 +790,8 @@ export default function PosDashboard() {
             } : undefined}
           />
 
-          {/* Desktop/Tablet Payment Panel (>=640px) */}
-          <div className="hidden sm:block shrink-0">
+          {/* Desktop/Tablet Split Payment Panel */}
+          <div className="pos-desktop-only pos-payment-desktop-slot">
             <PaymentPanel
               warungTotal={cartSubtotal}
               discount={discount}
@@ -803,7 +803,7 @@ export default function PosDashboard() {
             />
           </div>
 
-          {/* Mobile Payment Panel Drawer (<640px) */}
+          {/* Compact Payment Panel Drawer */}
           {isPaymentDrawerOpen && (
             <PaymentPanel
               warungTotal={cartSubtotal}
@@ -821,9 +821,9 @@ export default function PosDashboard() {
             />
           )}
 
-          {/* Mobile Sticky Checkout Action Bar (<640px) */}
+          {/* Compact Sticky Checkout Action Bar (Safe-Area & Virtual Keyboard Aware) */}
           {mode === 'warung' && cart.length > 0 && (
-            <div className="sm:hidden fixed bottom-16 left-0 right-0 z-30 p-3 px-4 bg-surface-container-lowest border-t border-outline-variant flex items-center justify-between gap-3">
+            <div className="pos-compact-only pos-mobile-checkout-bar fixed left-0 right-0 z-30 py-2.5 bg-surface-container-lowest border-t border-outline-variant flex items-center justify-between gap-3">
               <div className="flex flex-col min-w-0">
                 <span className="text-xs font-medium text-on-surface-variant">
                   {cart.reduce((s, i) => s + i.qty, 0)} item di keranjang

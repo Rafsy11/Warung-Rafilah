@@ -406,8 +406,8 @@ export default function ProductManagementTab({
   return (
     <>
       {/* ── Full-Width Product Table ─────────────────────────────────────── */}
-      <div className="flex-1 min-w-0 flex flex-col bg-surface-container-lowest rounded-xl border border-outline-variant p-3.5 sm:p-4 overflow-hidden">
-        <div className="flex flex-wrap justify-between items-center gap-2.5 mb-4 shrink-0">
+      <div className="flex-1 min-w-0 flex flex-col bg-surface-container-lowest rounded-xl border border-outline-variant p-3.5 sm:p-4 lg:overflow-hidden">
+        <div className="flex flex-wrap justify-between items-center gap-2.5 mb-3 sm:mb-4 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <h2 className="font-heading text-base sm:text-lg text-on-surface font-semibold">
               Daftar Produk &amp; Stok
@@ -429,8 +429,9 @@ export default function ProductManagementTab({
               id="btn-export-products-csv"
               type="button"
               onClick={handleExportProductsCsv}
-              className="bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-xs font-semibold rounded-lg px-3 py-2 flex items-center gap-1.5 transition-colors border border-outline-variant cursor-pointer"
+              className="bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-xs font-semibold rounded-lg px-3 py-2 min-w-[var(--target-size)] min-h-[var(--target-size)] flex items-center justify-center gap-1.5 transition-colors border border-outline-variant cursor-pointer"
               title="Ekspor katalog produk ke CSV"
+              aria-label="Ekspor katalog produk ke CSV"
             >
               <Download size={14} aria-hidden="true" />
               <span className="hidden sm:inline">Ekspor CSV</span>
@@ -444,8 +445,9 @@ export default function ProductManagementTab({
                 setCsvFileName('');
                 setCsvModalOpen(true);
               }}
-              className="bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-xs font-semibold rounded-lg px-3 py-2 flex items-center gap-1.5 transition-colors border border-outline-variant cursor-pointer"
+              className="bg-surface-container-high hover:bg-surface-container-highest text-on-surface text-xs font-semibold rounded-lg px-3 py-2 min-w-[var(--target-size)] min-h-[var(--target-size)] flex items-center justify-center gap-1.5 transition-colors border border-outline-variant cursor-pointer"
               title="Impor massal produk dari CSV"
+              aria-label="Impor massal produk dari CSV"
             >
               <Upload size={14} aria-hidden="true" />
               <span className="hidden sm:inline">Impor CSV</span>
@@ -462,25 +464,25 @@ export default function ProductManagementTab({
           </div>
         </div>
 
-        {/* ── Product Stats Strip (Flat Stripe-style, icon-free) ───────── */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 bg-surface-container border border-outline-variant rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-outline-variant mb-4 shrink-0">
-          <div id="stat-total-produk" className="px-4 py-3 flex flex-col gap-1 min-w-0">
-            <p className="text-xs font-medium text-on-surface-variant">Total SKU</p>
-            <p className="font-bold font-mono text-xl text-on-surface leading-tight tabular-nums">
+        {/* ── Product Stats Strip (Compact 3-col horizontal strip even on 360px) ───────── */}
+        <div className="grid grid-cols-3 bg-surface-container border border-outline-variant rounded-xl divide-x divide-outline-variant mb-3 sm:mb-4 shrink-0 print-surface">
+          <div id="stat-total-produk" className="px-2.5 sm:px-4 py-2.5 sm:py-3 flex flex-col gap-0.5 sm:gap-1 min-w-0">
+            <p className="text-[0.6875rem] sm:text-xs font-medium text-on-surface-variant truncate">Total SKU</p>
+            <p className="font-bold font-mono text-lg sm:text-xl text-on-surface leading-tight tabular-nums">
               {loading ? '—' : stats.total}
             </p>
           </div>
 
-          <div id="stat-stok-kritis" className="px-4 py-3 flex flex-col gap-1 min-w-0">
-            <p className="text-xs font-medium text-on-surface-variant">Stok kritis</p>
-            <p className={`font-bold font-mono text-xl leading-tight tabular-nums ${stats.lowStock > 0 ? 'text-warning' : 'text-on-surface'}`}>
+          <div id="stat-stok-kritis" className="px-2.5 sm:px-4 py-2.5 sm:py-3 flex flex-col gap-0.5 sm:gap-1 min-w-0">
+            <p className="text-[0.6875rem] sm:text-xs font-medium text-on-surface-variant truncate">Stok kritis</p>
+            <p className={`font-bold font-mono text-lg sm:text-xl leading-tight tabular-nums ${stats.lowStock > 0 ? 'text-warning' : 'text-on-surface'}`}>
               {loading ? '—' : stats.lowStock}
             </p>
           </div>
 
-          <div id="stat-hampir-exp" className="px-4 py-3 flex flex-col gap-1 min-w-0">
-            <p className="text-xs font-medium text-on-surface-variant">Hampir kedaluwarsa</p>
-            <p className={`font-bold font-mono text-xl leading-tight tabular-nums ${stats.expiringSoon > 0 ? 'text-error' : 'text-on-surface'}`}>
+          <div id="stat-hampir-exp" className="px-2.5 sm:px-4 py-2.5 sm:py-3 flex flex-col gap-0.5 sm:gap-1 min-w-0">
+            <p className="text-[0.6875rem] sm:text-xs font-medium text-on-surface-variant truncate">Hampir exp.</p>
+            <p className={`font-bold font-mono text-lg sm:text-xl leading-tight tabular-nums ${stats.expiringSoon > 0 ? 'text-error' : 'text-on-surface'}`}>
               {loading ? '—' : stats.expiringSoon}
             </p>
           </div>
@@ -488,30 +490,31 @@ export default function ProductManagementTab({
 
         {/* Search Bar */}
 
-        <form onSubmit={handleSearchSubmit} className="flex gap-2 mb-4 shrink-0">
-          <div className="relative flex-1">
+        <form onSubmit={handleSearchSubmit} className="flex gap-2 mb-3 sm:mb-4 shrink-0 max-w-2xl">
+          <div className="relative flex-1 min-w-0">
             <input
               id="admin-product-search-input"
               type="text"
-              placeholder="Cari produk berdasarkan nama atau barcode..."
+              enterKeyHint="search"
+              placeholder="Cari nama atau barcode..."
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-9 pr-9 text-on-surface text-sm focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/70"
+              className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-9 pr-12 text-on-surface text-sm focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/70"
             />
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant" aria-hidden="true" />
             <button
               type="button"
               onClick={() => setCameraScanTarget('search')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer md:hidden"
+              className="pos-camera-trigger absolute right-0.5 top-1/2 -translate-y-1/2 min-w-[var(--target-size)] min-h-[var(--target-size)] items-center justify-center text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer rounded-md"
               title="Scan Barcode via Kamera HP untuk Cari Produk"
               aria-label="Scan Barcode Kamera Admin"
             >
-              <Camera size={17} />
+              <Camera size={17} aria-hidden="true" />
             </button>
           </div>
           <button
             type="submit"
-            className="bg-surface-container-high border border-outline-variant text-on-surface text-xs font-semibold rounded-lg px-4 hover:bg-surface-container-highest transition-colors cursor-pointer"
+            className="bg-surface-container-high border border-outline-variant text-on-surface text-xs font-semibold rounded-lg px-4 hover:bg-surface-container-highest transition-colors cursor-pointer shrink-0"
           >
             Cari
           </button>
@@ -519,7 +522,7 @@ export default function ProductManagementTab({
 
 
         {/* Product Table */}
-        <div className="flex-1 min-h-0 overflow-y-auto border border-outline-variant rounded-lg bg-surface-dim">
+        <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto border border-outline-variant rounded-lg bg-surface-dim">
           {loading ? (
             <SkeletonTableRows rows={6} label="Memuat data produk..." />
           ) : products.length === 0 ? (
@@ -529,14 +532,14 @@ export default function ProductManagementTab({
           ) : (
             <>
 
-              {/* ── Mobile Product List Cards (<640px) ── */}
-              <div className="sm:hidden flex flex-col divide-y divide-outline-variant/40">
+              {/* ── Mobile & Landscape Phone Product List Cards (<768px) ── */}
+              <div className="md:hidden flex flex-col divide-y divide-outline-variant/40">
                 {products.map(prod => (
-                  <div key={prod.id} className="p-3.5 flex flex-col gap-2.5 bg-surface-container-low/40">
-                    <div className="flex justify-between items-start">
-                      <div className="flex flex-col min-w-0 pr-2">
+                  <div key={prod.id} className="fahinex-deferred-row p-3.5 flex flex-col gap-2.5 bg-surface-container-low/40">
+                    <div className="flex justify-between items-start gap-2">
+                      <div className="flex flex-col min-w-0">
                         <span className="font-semibold text-sm text-on-surface leading-tight">{prod.name}</span>
-                        <span className="font-mono text-[11px] text-on-surface-variant mt-0.5">
+                        <span className="font-mono text-[0.6875rem] text-on-surface-variant mt-0.5">
                           {prod.barcode} · <span className="font-medium capitalize">{prod.category || 'Umum'}</span>
                         </span>
                       </div>
@@ -545,7 +548,7 @@ export default function ProductManagementTab({
                           type="button"
                           onClick={() => handleOpenEditForm(prod)}
                           aria-label={`Edit ${prod.name}`}
-                          className="p-2 rounded-lg bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer"
+                          className="min-w-[var(--target-size)] min-h-[var(--target-size)] inline-flex items-center justify-center p-2 rounded-lg bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer"
                         >
                           <Edit2 size={15} aria-hidden="true" />
                         </button>
@@ -553,7 +556,7 @@ export default function ProductManagementTab({
                           type="button"
                           onClick={() => handleDeleteProduct(prod.id, prod.name)}
                           aria-label={`Nonaktifkan ${prod.name}`}
-                          className="p-2 rounded-lg bg-error-container/30 text-error hover:bg-error-container transition-colors cursor-pointer"
+                          className="min-w-[var(--target-size)] min-h-[var(--target-size)] inline-flex items-center justify-center p-2 rounded-lg bg-error-container/30 text-error hover:bg-error-container transition-colors cursor-pointer"
                         >
                           <Trash2 size={15} aria-hidden="true" />
                         </button>
@@ -569,7 +572,7 @@ export default function ProductManagementTab({
                         const pct = ((diff / lpc.old_sell_price) * 100).toFixed(0);
                         const isUp = diff > 0;
                         return (
-                          <span className={`text-[11px] px-1.5 py-0.5 rounded leading-none font-medium border ${
+                          <span className={`text-[0.6875rem] px-1.5 py-0.5 rounded leading-none font-medium border ${
                             isUp ? 'bg-error-container text-on-error-container border-error/25' : 'bg-success-container text-on-success-container border-success/25'
                           }`}>
                             {isUp ? '↑' : '↓'}{pct}%
@@ -588,8 +591,8 @@ export default function ProductManagementTab({
                 ))}
               </div>
 
-              {/* ── Desktop Product Table (>=640px) ── */}
-              <div tabIndex={0} role="region" aria-label="Tabel daftar produk dan stok" className="hidden sm:block responsive-table-region h-full">
+              {/* ── Desktop/Tablet Product Table (>=768px) ── */}
+              <div tabIndex={0} role="region" aria-label="Tabel daftar produk dan stok" className="hidden md:block responsive-table-region h-full">
                 <table className="w-full text-left border-collapse min-w-[680px]">
                   <thead>
                     <tr className="bg-surface-container border-b border-outline-variant text-xs font-medium text-on-surface-variant sticky top-0 z-10">
@@ -613,7 +616,7 @@ export default function ProductManagementTab({
                   </thead>
                   <tbody className="text-sm text-on-surface divide-y divide-outline-variant/40">
                     {products.map(prod => (
-                      <tr key={prod.id} className={`hover:bg-surface-container-high/50 transition-colors ${selectedProductIds.includes(prod.id) ? 'bg-surface-container-high' : ''}`}>
+                      <tr key={prod.id} className={`fahinex-deferred-row hover:bg-surface-container-high/50 transition-colors ${selectedProductIds.includes(prod.id) ? 'bg-surface-container-high' : ''}`}>
                         <td className="p-3 text-center w-12">
                           <input
                             type="checkbox"
@@ -629,12 +632,12 @@ export default function ProductManagementTab({
                       <div className="flex flex-col gap-1 text-left">
                         <span className="font-semibold text-on-surface">{prod.name}</span>
                         {prod.is_consignment && (
-                          <span className="text-[11px] bg-warning-container text-on-warning-container border border-warning/25 px-1.5 py-0.5 rounded w-fit leading-tight font-medium">
+                          <span className="text-[0.6875rem] bg-warning-container text-on-warning-container border border-warning/25 px-1.5 py-0.5 rounded w-fit leading-tight font-medium">
                             Titipan: {prod.consignment_supplier_name}
                           </span>
                         )}
                         {prod.nearest_expiry_date && (
-                          <span className={`text-[11px] px-1.5 py-0.5 rounded w-fit leading-tight font-medium border ${
+                          <span className={`text-[0.6875rem] px-1.5 py-0.5 rounded w-fit leading-tight font-medium border ${
                             new Date(prod.nearest_expiry_date) <= nowDate
                               ? 'bg-error-container text-on-error-container border-error/25'
                               : new Date(prod.nearest_expiry_date) <= sevenDaysLater
@@ -670,7 +673,7 @@ export default function ProductManagementTab({
                           })();
                           return (
                             <span
-                              className={`text-[11px] mt-1 px-1.5 py-0.5 rounded leading-none font-medium border ${
+                              className={`text-[0.6875rem] mt-1 px-1.5 py-0.5 rounded leading-none font-medium border ${
                                 isUp
                                   ? 'bg-error-container text-on-error-container border-error/25'
                                   : 'bg-success-container text-on-success-container border-success/25'
@@ -684,7 +687,7 @@ export default function ProductManagementTab({
                         {prod.pricing_tiers && prod.pricing_tiers.length > 0 && (
                           <div className="flex flex-col items-end gap-0.5 mt-1 max-w-[160px]">
                             {prod.pricing_tiers.map((t) => (
-                              <span key={t.id} className="text-[11px] bg-success-container text-on-success-container border border-success/25 px-1.5 py-0.5 rounded leading-tight shrink-0" title={`${t.name} (Min Qty: ${Number(t.min_qty)})`}>
+                              <span key={t.id} className="text-[0.6875rem] bg-success-container text-on-success-container border border-success/25 px-1.5 py-0.5 rounded leading-tight shrink-0" title={`${t.name} (Min Qty: ${Number(t.min_qty)})`}>
                                 {t.name}: Rp {Number(t.tier_price).toLocaleString('id-ID')} (≥{Number(t.min_qty)})
                               </span>
                             ))}
@@ -1161,7 +1164,7 @@ export default function ProductManagementTab({
                 <tbody className="divide-y divide-outline-variant/40">
                   {csvRows.slice(0, 15).map((r, idx) => (
                     <tr key={`${r.barcode}-${idx}`}>
-                      <td className="p-2 pl-3 font-mono text-[11px] text-on-surface-variant">{r.barcode}</td>
+                      <td className="p-2 pl-3 font-mono text-[0.6875rem] text-on-surface-variant">{r.barcode}</td>
                       <td className="p-2 font-semibold text-on-surface">{r.name}</td>
                       <td className="p-2 text-right font-mono tabular-nums">Rp {r.cost_price.toLocaleString('id-ID')}</td>
                       <td className="p-2 text-right font-mono font-semibold text-on-surface tabular-nums">Rp {r.sell_price.toLocaleString('id-ID')}</td>
@@ -1171,7 +1174,7 @@ export default function ProductManagementTab({
                 </tbody>
               </table>
               {csvRows.length > 15 && (
-                <p className="text-[11px] text-on-surface-variant px-3 py-2 border-t border-outline-variant/30">
+                <p className="text-[0.6875rem] text-on-surface-variant px-3 py-2 border-t border-outline-variant/30">
                   Menampilkan 15 dari {csvRows.length} baris valid.
                 </p>
               )}

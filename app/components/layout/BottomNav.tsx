@@ -75,7 +75,7 @@ export default function BottomNav({
             setShowMenu(false);
           }
         }}
-        className="app-sheet-dialog sm:hidden"
+        className="app-sheet-dialog"
       >
         <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] overflow-y-auto flex flex-col">
           <div className="w-9 h-1 rounded-full bg-outline-variant mx-auto mb-3" aria-hidden="true" />
@@ -101,7 +101,7 @@ export default function BottomNav({
                   className="flex flex-col items-center justify-center p-3 rounded-lg bg-surface-dim border border-outline-variant text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer"
                 >
                   <MessageSquareText size={18} className="mb-1 text-on-surface-variant" aria-hidden="true" />
-                  <span className="text-[11px] font-medium">Velo</span>
+                  <span className="text-[0.6875rem] font-medium">Velo</span>
                 </button>
               )}
 
@@ -112,7 +112,7 @@ export default function BottomNav({
                 className="flex flex-col items-center justify-center p-3 rounded-lg bg-surface-dim border border-outline-variant text-on-surface hover:bg-surface-container-high disabled:opacity-40 transition-colors cursor-pointer"
               >
                 <Printer size={18} className="mb-1 text-on-surface-variant" aria-hidden="true" />
-                <span className="text-[11px] font-medium">Cetak Struk</span>
+                <span className="text-[0.6875rem] font-medium">Cetak Struk</span>
               </button>
 
               {onOpenShiftHistory && (
@@ -122,7 +122,7 @@ export default function BottomNav({
                   className="flex flex-col items-center justify-center p-3 rounded-lg bg-surface-dim border border-outline-variant text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer"
                 >
                   <ReceiptText size={18} className="mb-1 text-on-surface-variant" aria-hidden="true" />
-                  <span className="text-[11px] font-medium">Riwayat</span>
+                  <span className="text-[0.6875rem] font-medium">Riwayat</span>
                 </button>
               )}
 
@@ -133,7 +133,7 @@ export default function BottomNav({
                   className="flex flex-col items-center justify-center p-3 rounded-lg bg-surface-dim border border-outline-variant text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer"
                 >
                   <BarChart3 size={18} className="mb-1 text-on-surface-variant" aria-hidden="true" />
-                  <span className="text-[11px] font-medium text-center leading-tight">Laporan Harian</span>
+                  <span className="text-[0.6875rem] font-medium text-center leading-tight">Laporan Harian</span>
                 </Link>
               )}
 
@@ -144,7 +144,7 @@ export default function BottomNav({
                   className="flex flex-col items-center justify-center p-3 rounded-lg bg-surface-dim border border-outline-variant text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer"
                 >
                   <Calculator size={18} className="mb-1 text-on-surface-variant" aria-hidden="true" />
-                  <span className="text-[11px] font-medium">Kalkulator</span>
+                  <span className="text-[0.6875rem] font-medium">Kalkulator</span>
                 </button>
               )}
 
@@ -155,7 +155,7 @@ export default function BottomNav({
                   className="flex flex-col items-center justify-center p-3 rounded-lg bg-surface-dim border border-outline-variant text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer"
                 >
                   <Keyboard size={18} className="mb-1 text-on-surface-variant" aria-hidden="true" />
-                  <span className="text-[11px] font-medium">Pintasan</span>
+                  <span className="text-[0.6875rem] font-medium">Pintasan</span>
                 </button>
               )}
 
@@ -165,7 +165,7 @@ export default function BottomNav({
                 className="flex flex-col items-center justify-center p-3 rounded-lg bg-surface-dim border border-outline-variant text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer"
               >
                 {theme === 'dark' ? <Sun size={18} className="mb-1 text-on-surface-variant" aria-hidden="true" /> : <Moon size={18} className="mb-1 text-on-surface-variant" aria-hidden="true" />}
-                <span className="text-[11px] font-medium">{theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}</span>
+                <span className="text-[0.6875rem] font-medium">{theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}</span>
               </button>
 
               <button
@@ -174,7 +174,7 @@ export default function BottomNav({
                 className="flex flex-col items-center justify-center p-3 rounded-lg bg-surface-dim border border-outline-variant text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer"
               >
                 <RefreshCw size={18} className="mb-1 text-on-surface-variant" aria-hidden="true" />
-                <span className="text-[11px] font-medium">Muat Ulang</span>
+                <span className="text-[0.6875rem] font-medium">Muat Ulang</span>
               </button>
 
               {activeSession && onCloseSession && (
@@ -184,7 +184,7 @@ export default function BottomNav({
                   className="flex flex-col items-center justify-center p-3 rounded-lg bg-surface-dim border border-error/30 text-error hover:bg-error-container transition-colors cursor-pointer"
                 >
                   <LogOut size={18} className="mb-1" aria-hidden="true" />
-                  <span className="text-[11px] font-medium">Tutup Shift</span>
+                  <span className="text-[0.6875rem] font-medium">Tutup Shift</span>
                 </button>
               )}
             </div>
@@ -208,15 +208,15 @@ export default function BottomNav({
         </div>
       </dialog>
 
-      {/* Fixed Bottom Navigation Bar (<640px / sm:hidden) */}
+      {/* Fixed Bottom Navigation Bar (Compact Shell: Phones Portrait & Touch Landscape) */}
       <nav
         id="mobile-bottom-nav"
         aria-label="Navigasi Mobile"
-        className="fixed bottom-0 inset-x-0 h-16 bg-surface-container-lowest border-t border-outline-variant flex items-center justify-around z-40 sm:hidden px-2"
+        className="pos-compact-only fixed bottom-0 inset-x-0 bg-surface-container-lowest border-t border-outline-variant flex items-center justify-around z-40 px-2"
       >
         <Link href="/mobile" className="flex flex-col items-center justify-center flex-1 min-h-11 text-on-surface-variant hover:text-on-surface">
           <House size={19} aria-hidden="true" />
-          <span className="text-[11px] mt-0.5 font-medium">Beranda</span>
+          <span className="text-[0.6875rem] mt-0.5 font-medium">Beranda</span>
         </Link>
 
         {/* Mode Kasir / Warung */}
@@ -232,7 +232,7 @@ export default function BottomNav({
           }`}
         >
           <Store size={19} aria-hidden="true" />
-          <span className="text-[11px] mt-0.5">Kasir</span>
+          <span className="text-[0.6875rem] mt-0.5">Kasir</span>
         </button>
 
         {/* Mode Admin (Owner Only) */}
@@ -249,7 +249,7 @@ export default function BottomNav({
             }`}
           >
             <Shield size={19} aria-hidden="true" />
-            <span className="text-[11px] mt-0.5">Admin</span>
+            <span className="text-[0.6875rem] mt-0.5">Admin</span>
           </button>
         )}
 
@@ -266,7 +266,7 @@ export default function BottomNav({
           }`}
         >
           <Menu size={19} aria-hidden="true" />
-          <span className="text-[11px] mt-0.5">Menu</span>
+          <span className="text-[0.6875rem] mt-0.5">Menu</span>
         </button>
       </nav>
     </>

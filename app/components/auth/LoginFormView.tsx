@@ -278,7 +278,7 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
             aria-label={isDark ? 'Gunakan mode terang' : 'Gunakan mode gelap'}
             aria-pressed={!isDark}
             title={isDark ? 'Mode Terang' : 'Mode Gelap'}
-            className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high/60 transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center min-w-[max(2.25rem,var(--target-size))] min-h-[max(2.25rem,var(--target-size))] rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high/60 transition-colors cursor-pointer"
           >
             {isDark ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
           </button>
@@ -390,7 +390,7 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
                     onClick={() => setShowPwd(v => !v)}
                     aria-pressed={showPwd}
                     aria-label={showPwd ? 'Sembunyikan password' : 'Tampilkan password'}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-9 h-9 text-on-surface-variant hover:text-on-surface rounded-md transition-colors cursor-pointer"
+                    className="absolute right-1 top-1/2 -translate-y-1/2 inline-flex items-center justify-center min-w-[max(2.25rem,var(--target-size))] min-h-[max(2.25rem,var(--target-size))] text-on-surface-variant hover:text-on-surface rounded-md transition-colors cursor-pointer"
                   >
                     {showPwd ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
                   </button>

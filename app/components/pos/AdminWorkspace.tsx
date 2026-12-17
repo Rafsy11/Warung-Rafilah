@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import {
   Package,
@@ -19,13 +19,22 @@ import {
   Percent,
   TrendingUp,
   Settings,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 import type { PricingTier } from '@/types/api';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
+import {
+  readAdminSidebarCollapsed,
+  writeAdminSidebarCollapsed,
+} from '@/lib/pos/admin-sidebar';
 import ModalDialog from '@/components/ui/ModalDialog';
 import { SkeletonWorkspaceTab } from '@/components/ui/Skeleton';
 
 const PRODUCTS_FETCH_LIMIT = 1000;
+const SIDEBAR_TOOLTIP_OFFSET_PX = 10;
+const SIDEBAR_TOOLTIP_HIDE_DELAY_MS = 90;
+const DESKTOP_SIDEBAR_MEDIA_QUERY = '(min-width: 1024px)';
 
 function TabLoader({ label }: { label: string }) {
   return <SkeletonWorkspaceTab label={label} />;
@@ -153,12 +162,123 @@ export default function AdminWorkspace({
   initialTab = 'products',
 }: AdminWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [tooltip, setTooltip] = useState<{
+    label: string;
+    shortcut?: string;
+    top: number;
+    left: number;
+  } | null>(null);
+  const tooltipRef = useRef<HTMLDivElement>(null);
+  const tooltipHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useDeferredEffect(() => {
     if (initialTab) {
       setActiveTab(initialTab);
     }
   }, [initialTab]);
+
+  useDeferredEffect(() => {
+    setSidebarCollapsed(readAdminSidebarCollapsed());
+  }, []);
+
+  const clearTooltipHideTimer = useCallback(() => {
+    if (tooltipHideTimerRef.current !== null) {
+      clearTimeout(tooltipHideTimerRef.current);
+      tooltipHideTimerRef.current = null;
+    }
+  }, []);
+
+  const hideTooltipNow = useCallback(() => {
+    clearTooltipHideTimer();
+    const el = tooltipRef.current;
+    if (el && typeof el.hidePopover === 'function') {
+      try {
+        if (el.matches(':popover-open')) {
+          el.hidePopover();
+        }
+      } catch {
+        // ignore unsupported popover selector errors
+      }
+    }
+    setTooltip(null);
+  }, [clearTooltipHideTimer]);
+
+  const scheduleHideTooltip = useCallback(() => {
+    clearTooltipHideTimer();
+    tooltipHideTimerRef.current = setTimeout(() => {
+      tooltipHideTimerRef.current = null;
+      hideTooltipNow();
+    }, SIDEBAR_TOOLTIP_HIDE_DELAY_MS);
+  }, [clearTooltipHideTimer, hideTooltipNow]);
+
+  const showTooltipFor = useCallback(
+    (target: HTMLElement, label: string, shortcut?: string, onlyWhenCollapsed = true) => {
+      if (onlyWhenCollapsed && !sidebarCollapsed) return;
+      if (typeof window === 'undefined' || !window.matchMedia(DESKTOP_SIDEBAR_MEDIA_QUERY).matches) {
+        return;
+      }
+      clearTooltipHideTimer();
+      const rect = target.getBoundingClientRect();
+      setTooltip({
+        label,
+        shortcut,
+        top: Math.round(rect.top + rect.height / 2),
+        left: Math.round(rect.right + SIDEBAR_TOOLTIP_OFFSET_PX),
+      });
+    },
+    [sidebarCollapsed, clearTooltipHideTimer]
+  );
+
+  const toggleSidebar = useCallback(() => {
+    hideTooltipNow();
+    setSidebarCollapsed(prev => {
+      const next = !prev;
+      writeAdminSidebarCollapsed(next);
+      return next;
+    });
+  }, [hideTooltipNow]);
+
+  useEffect(() => {
+    const el = tooltipRef.current;
+    if (!el || typeof el.showPopover !== 'function' || typeof el.hidePopover !== 'function') {
+      return;
+    }
+    try {
+      if (tooltip) {
+        if (!el.matches(':popover-open')) {
+          el.showPopover();
+        }
+      } else if (el.matches(':popover-open')) {
+        el.hidePopover();
+      }
+    } catch {
+      // ignore popover state mismatch
+    }
+  }, [tooltip]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.repeat) return;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        toggleSidebar();
+      } else if (e.key === 'Escape') {
+        hideTooltipNow();
+      }
+    };
+    const onCloseHeaderMenus = () => hideTooltipNow();
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('pos-close-header-menus', onCloseHeaderMenus);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pos-close-header-menus', onCloseHeaderMenus);
+    };
+  }, [toggleSidebar, hideTooltipNow]);
+
+  useEffect(() => {
+    return () => clearTooltipHideTimer();
+  }, [clearTooltipHideTimer]);
 
   // Shared product catalog state (used by ProductManagementTab & ProductConversionTab)
   const [products, setProducts] = useState<Product[]>([]);
@@ -310,18 +430,30 @@ export default function AdminWorkspace({
       id={item.buttonId}
       type="button"
       aria-current={activeTab === item.id ? 'page' : undefined}
+      aria-label={sidebarCollapsed ? item.label : undefined}
+      onMouseEnter={e => showTooltipFor(e.currentTarget, item.label)}
+      onMouseLeave={scheduleHideTooltip}
+      onFocus={e => showTooltipFor(e.currentTarget, item.label)}
+      onBlur={hideTooltipNow}
       onClick={(e) => {
+        hideTooltipNow();
         setActiveTab(item.id);
         e.currentTarget.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
       }}
-      className={`fahinex-tab-btn text-xs sm:text-[13px] px-3 md:px-3.5 py-2 rounded-lg flex items-center gap-2.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap lg:whitespace-normal lg:w-full text-left border ${
+      className={`fahinex-tab-btn text-xs sm:text-[0.8125rem] px-3 md:px-3.5 py-2 rounded-lg flex items-center gap-2.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap lg:whitespace-normal lg:w-full text-left border ${
+        sidebarCollapsed ? 'lg:justify-center lg:px-0' : ''
+      } ${
         activeTab === item.id
           ? 'bg-surface-container-high text-on-surface border-outline-variant font-semibold'
           : 'border-transparent text-on-surface-variant hover:bg-surface-container-high/50 hover:text-on-surface'
       }`}
     >
-      {item.icon}
-      {item.label}
+      <span className="shrink-0 flex items-center justify-center" aria-hidden="true">
+        {item.icon}
+      </span>
+      <span className={sidebarCollapsed ? 'lg:hidden' : 'truncate'}>
+        {item.label}
+      </span>
     </button>
   );
 
@@ -331,36 +463,146 @@ export default function AdminWorkspace({
       aria-label="Operasional & Manajemen Toko Admin"
       className="flex-1 flex flex-col lg:flex-row gap-3.5 overflow-y-auto lg:overflow-hidden h-full w-full min-w-0"
     >
-      {/* Side Navbar — 3 Focused UMKM Domains (Mobile horizontal edge-fade scroller) */}
-      <nav
-        id="admin-sidebar-nav"
-        aria-label="Navigasi Menu Admin"
-        className="w-full lg:w-56 xl:w-60 bg-surface-container-lowest border border-outline-variant rounded-xl p-1.5 lg:p-2 gap-1 flex flex-row lg:flex-col shrink-0 overflow-x-auto lg:overflow-y-auto no-scrollbar lg:h-full fahinex-tab-scroller fahinex-tab-scroller--mobile-fade"
-      >
-        <span className="hidden lg:block font-semibold text-xs text-on-surface-variant px-3 pt-2 pb-1 select-none shrink-0">
-          Katalog &amp; Stok
-        </span>
-        {catalogNav.map(renderNavButton)}
+      {/* Collapsible Desktop Sidebar + Mobile Horizontal Scroller */}
+      <div className="relative flex flex-col lg:flex-row shrink-0 w-full lg:w-auto lg:h-full">
+        <nav
+          id="admin-sidebar-nav"
+          data-collapsed={sidebarCollapsed ? 'true' : 'false'}
+          aria-label="Navigasi Menu Admin"
+          onScroll={hideTooltipNow}
+          className={`w-full ${
+            sidebarCollapsed ? 'lg:w-14' : 'lg:w-56 xl:w-60'
+          } bg-surface-container-lowest border border-outline-variant rounded-xl p-1.5 lg:p-2 gap-1 flex flex-row lg:flex-col shrink-0 overflow-x-auto lg:overflow-y-auto no-scrollbar lg:h-full fahinex-tab-scroller fahinex-tab-scroller--mobile-fade`}
+        >
+          {/* Group 1 Header + Inline Collapse/Expand Toggle (0px added height when expanded) */}
+          <div
+            className={`hidden lg:flex items-center shrink-0 ${
+              sidebarCollapsed ? 'justify-center' : 'justify-between px-3 pt-1.5 pb-1'
+            }`}
+          >
+            {!sidebarCollapsed && (
+              <span className="font-semibold text-xs text-on-surface-variant select-none truncate">
+                Katalog &amp; Stok
+              </span>
+            )}
+            <button
+              id="btn-admin-sidebar-toggle"
+              type="button"
+              aria-expanded={!sidebarCollapsed}
+              aria-controls="admin-sidebar-nav"
+              aria-label={
+                sidebarCollapsed
+                  ? 'Perluas sidebar menu admin (Ctrl+B)'
+                  : 'Ciutkan sidebar menu admin (Ctrl+B)'
+              }
+              onClick={toggleSidebar}
+              onMouseEnter={e =>
+                showTooltipFor(
+                  e.currentTarget,
+                  sidebarCollapsed ? 'Perluas sidebar' : 'Ciutkan sidebar',
+                  'Ctrl+B',
+                  false
+                )
+              }
+              onMouseLeave={scheduleHideTooltip}
+              onFocus={e =>
+                showTooltipFor(
+                  e.currentTarget,
+                  sidebarCollapsed ? 'Perluas sidebar' : 'Ciutkan sidebar',
+                  'Ctrl+B',
+                  false
+                )
+              }
+              onBlur={hideTooltipNow}
+              className="admin-sidebar-toggle inline-flex items-center justify-center rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer shrink-0 border border-transparent hover:border-outline-variant"
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen size={16} aria-hidden="true" />
+              ) : (
+                <PanelLeftClose size={15} aria-hidden="true" />
+              )}
+            </button>
+          </div>
+          {sidebarCollapsed && (
+            <div
+              role="separator"
+              aria-hidden="true"
+              className="hidden lg:block h-px w-6 mx-auto my-1 bg-outline-variant/70 shrink-0"
+            />
+          )}
+          {catalogNav.map(renderNavButton)}
 
-        <span className="hidden lg:block font-semibold text-xs text-on-surface-variant px-3 pt-3.5 pb-1 select-none shrink-0">
-          Pelanggan &amp; Supplier
-        </span>
-        {partnerNav.map(renderNavButton)}
+          {sidebarCollapsed ? (
+            <div
+              role="separator"
+              aria-hidden="true"
+              className="hidden lg:block h-px w-6 mx-auto my-2 bg-outline-variant/70 shrink-0"
+            />
+          ) : (
+            <span className="hidden lg:block font-semibold text-xs text-on-surface-variant px-3 pt-3.5 pb-1 select-none shrink-0 truncate">
+              Pelanggan &amp; Supplier
+            </span>
+          )}
+          {partnerNav.map(renderNavButton)}
 
-        <span className="hidden lg:block font-semibold text-xs text-on-surface-variant px-3 pt-3.5 pb-1 select-none shrink-0">
-          Keuangan &amp; Tim
-        </span>
-        {financeTeamNav.map(renderNavButton)}
+          {sidebarCollapsed ? (
+            <div
+              role="separator"
+              aria-hidden="true"
+              className="hidden lg:block h-px w-6 mx-auto my-2 bg-outline-variant/70 shrink-0"
+            />
+          ) : (
+            <span className="hidden lg:block font-semibold text-xs text-on-surface-variant px-3 pt-3.5 pb-1 select-none shrink-0 truncate">
+              Keuangan &amp; Tim
+            </span>
+          )}
+          {financeTeamNav.map(renderNavButton)}
 
-        <div className="shrink-0 flex lg:flex-col lg:mt-auto lg:pt-2 lg:border-t lg:border-outline-variant">
-          {renderNavButton(settingsNavItem)}
+          <div className="shrink-0 flex lg:flex-col lg:mt-auto lg:pt-2 lg:border-t lg:border-outline-variant">
+            {renderNavButton(settingsNavItem)}
+          </div>
+        </nav>
+
+        {/* Pointer-convenience right-edge rail trigger (desktop only) */}
+        <button
+          id="btn-admin-sidebar-rail"
+          type="button"
+          tabIndex={-1}
+          aria-hidden="true"
+          data-collapsed={sidebarCollapsed ? 'true' : 'false'}
+          onClick={toggleSidebar}
+          title={sidebarCollapsed ? 'Perluas sidebar (Ctrl+B)' : 'Ciutkan sidebar (Ctrl+B)'}
+          className="fahinex-sidebar-rail hidden lg:block"
+        />
+
+        {/* Shared Top-Layer Popover Tooltip (never clipped by overflow-y: auto) */}
+        <div
+          id="admin-sidebar-tooltip"
+          ref={tooltipRef}
+          popover="manual"
+          role="tooltip"
+          onMouseEnter={clearTooltipHideTimer}
+          onMouseLeave={scheduleHideTooltip}
+          style={tooltip ? { top: `${tooltip.top}px`, left: `${tooltip.left}px` } : undefined}
+          className="fahinex-sidebar-tooltip select-none"
+        >
+          {tooltip && (
+            <>
+              <span>{tooltip.label}</span>
+              {tooltip.shortcut && (
+                <kbd className="px-1.5 py-0.5 rounded bg-surface-dim border border-outline-variant font-mono text-[0.6875rem] font-semibold text-on-surface-variant">
+                  {tooltip.shortcut}
+                </kbd>
+              )}
+            </>
+          )}
         </div>
-      </nav>
+      </div>
 
       {/* Lazy-Loaded Tab Contents */}
       <div
         id="admin-main-content-area"
-        className="flex-1 min-w-0 flex flex-col lg:flex-row gap-3.5 overflow-y-auto lg:overflow-hidden h-full"
+        className="flex-1 min-w-0 flex flex-col lg:flex-row gap-3.5 lg:overflow-hidden lg:h-full max-w-[1440px] w-full"
       >
         {activeTab === 'settings' && <StoreSettingsTab onToast={onToast} />}
 

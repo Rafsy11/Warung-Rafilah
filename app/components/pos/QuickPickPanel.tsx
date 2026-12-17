@@ -88,7 +88,7 @@ export default function QuickPickPanel({ onSelectProduct, cartItems = [] }: Quic
               type="button"
               aria-pressed={category === cat}
               onClick={() => setCategory(cat)}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
+              className={`px-2.5 py-1 rounded-lg text-[0.6875rem] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
                 category === cat
                   ? 'bg-surface-container-highest text-on-surface border-outline font-semibold'
                   : 'bg-surface-container-low text-on-surface-variant border-outline-variant hover:text-on-surface'
@@ -104,7 +104,7 @@ export default function QuickPickPanel({ onSelectProduct, cartItems = [] }: Quic
           disabled={loading}
           title="Muat ulang katalog cepat"
           aria-label="Muat ulang katalog cepat"
-          className="p-1.5 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer shrink-0 disabled:opacity-40"
+          className="inline-flex items-center justify-center min-w-[var(--target-size)] min-h-[var(--target-size)] p-1.5 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer shrink-0 disabled:opacity-40"
         >
           <RefreshCw size={13} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
         </button>
@@ -120,7 +120,7 @@ export default function QuickPickPanel({ onSelectProduct, cartItems = [] }: Quic
           Belum ada produk di kategori ini.
         </div>
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5 max-h-40 overflow-y-auto pr-0.5">
+        <div className="quick-pick-grid max-h-40 overflow-y-auto pr-0.5">
           {filtered.map(product => {
             const stockInfo = resolveProductStock(product);
             const inCartQty = inCartById.get(product.id) ?? 0;
@@ -152,17 +152,17 @@ export default function QuickPickPanel({ onSelectProduct, cartItems = [] }: Quic
                     {product.name}
                   </span>
                   {inCartQty > 0 && (
-                    <span className="px-1.5 py-0.5 rounded bg-surface-container-highest text-on-surface font-mono text-[11px] font-semibold shrink-0">
+                    <span className="px-1.5 py-0.5 rounded bg-surface-container-highest text-on-surface font-mono text-[0.6875rem] font-semibold shrink-0">
                       {inCartQty}x
                     </span>
                   )}
                 </div>
-                <div className="flex items-center justify-between gap-1">
-                  <span className={`font-mono text-xs font-semibold ${unavailable ? 'text-on-surface-variant' : 'text-on-surface'}`}>
+                <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                  <span className={`font-mono text-xs font-semibold whitespace-nowrap ${unavailable ? 'text-on-surface-variant' : 'text-on-surface'}`}>
                     Rp {Number(product.sell_price).toLocaleString('id-ID')}
                   </span>
                   <span
-                    className={`font-mono text-[11px] ${
+                    className={`font-mono text-[0.6875rem] whitespace-nowrap ${
                       outOfStock
                         ? 'text-error font-semibold'
                         : atMax

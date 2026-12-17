@@ -365,65 +365,73 @@ export default function ReportsPage() {
     <div className="bg-background text-on-background min-h-[100dvh] w-full flex flex-col text-sm select-none">
 
       {/* Header */}
-      <header className="bg-surface-container flex flex-wrap items-center gap-2.5 sm:gap-4 px-3 sm:px-6 py-2.5 min-h-14 border-b border-outline-variant shrink-0 z-50 print-hidden">
-        <button
-          type="button"
-          onClick={() => router.push('/')}
-          className="p-2 hover:bg-surface-container-highest rounded-lg text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer"
-          aria-label="Kembali ke Kasir"
-        >
-          <ArrowLeft size={18} />
-        </button>
-        <div className="flex items-center gap-2.5 min-w-0">
-          <FahinexLogo variant="mark" tone="auto" size="xs" />
-          <div className="h-5 w-px bg-outline-variant" aria-hidden="true" />
-          <h1 className="font-heading text-base sm:text-lg font-semibold text-on-surface truncate">Laporan Detail · {storeSettings.store_name}</h1>
-        </div>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <input
-            type="date"
-            aria-label="Pilih tanggal laporan"
-            value={date}
-            max={todayISO()}
-            onChange={e => setDate(e.target.value)}
-            className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-1.5 text-on-surface font-mono text-xs font-medium focus:border-primary outline-none transition-colors"
-          />
-          <button
-            type="button"
-            onClick={() => reload(date)}
-            disabled={isLoading}
-            className="p-2 hover:bg-surface-container-highest rounded-lg text-on-surface-variant hover:text-on-surface transition-colors disabled:opacity-40 cursor-pointer"
-            aria-label="Muat ulang data laporan"
-            title="Muat ulang"
-          >
-            <RefreshCw size={16} className={isLoading ? 'animate-spin' : ''} />
-          </button>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="p-2 hover:bg-surface-container-highest rounded-lg text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer"
-            aria-label={dark ? 'Gunakan mode terang' : 'Gunakan mode gelap'}
-            title={dark ? 'Mode Terang' : 'Mode Gelap'}
-          >
-            {dark ? <Sun size={16} /> : <Moon size={16} />}
-          </button>
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="bg-surface-container-low hover:bg-surface-container-high text-on-surface border border-outline-variant text-xs font-semibold rounded-lg px-3 py-2 flex items-center gap-1.5 transition-colors cursor-pointer"
-            title="Cetak laporan"
-          >
-            <Printer size={14} aria-hidden="true" />
-            <span className="hidden sm:inline">Cetak</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleExportCSV}
-            className="bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold rounded-lg px-3.5 py-2 flex items-center gap-1.5 transition-colors cursor-pointer"
-          >
-            <Download size={14} aria-hidden="true" />
-            <span>Ekspor CSV</span>
-          </button>
+      <header className="bg-surface-container border-b border-outline-variant shrink-0 z-50 print-hidden">
+        <div className="max-w-5xl mx-auto w-full flex flex-wrap items-center justify-between gap-2 px-3 sm:px-6 py-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => router.push('/')}
+              className="min-w-[var(--target-size)] min-h-[var(--target-size)] inline-flex items-center justify-center p-2 hover:bg-surface-container-highest rounded-lg text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer shrink-0"
+              aria-label="Kembali ke Kasir"
+            >
+              <ArrowLeft size={18} aria-hidden="true" />
+            </button>
+            <FahinexLogo variant="mark" tone="auto" size="xs" />
+            <div className="h-5 w-px bg-outline-variant shrink-0" aria-hidden="true" />
+            <h1 className="font-heading text-sm sm:text-lg font-semibold text-on-surface truncate">
+              Laporan · {storeSettings.store_name}
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar max-w-full">
+            <input
+              type="date"
+              aria-label="Pilih tanggal laporan"
+              value={date}
+              max={todayISO()}
+              onChange={e => setDate(e.target.value)}
+              className="bg-surface-dim border border-outline-variant rounded-lg px-2.5 py-1.5 text-on-surface font-mono text-xs font-medium focus:border-primary outline-none transition-colors shrink-0"
+            />
+            <button
+              type="button"
+              onClick={() => reload(date)}
+              disabled={isLoading}
+              className="min-w-[var(--target-size)] min-h-[var(--target-size)] inline-flex items-center justify-center p-2 hover:bg-surface-container-highest rounded-lg text-on-surface-variant hover:text-on-surface transition-colors disabled:opacity-40 cursor-pointer shrink-0"
+              aria-label="Muat ulang data laporan"
+              title="Muat ulang"
+            >
+              <RefreshCw size={16} className={isLoading ? 'animate-spin' : ''} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="min-w-[var(--target-size)] min-h-[var(--target-size)] inline-flex items-center justify-center p-2 hover:bg-surface-container-highest rounded-lg text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer shrink-0"
+              aria-label={dark ? 'Gunakan mode terang' : 'Gunakan mode gelap'}
+              title={dark ? 'Mode Terang' : 'Mode Gelap'}
+            >
+              {dark ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              aria-label="Cetak laporan"
+              className="min-w-[var(--target-size)] min-h-[var(--target-size)] bg-surface-container-low hover:bg-surface-container-high text-on-surface border border-outline-variant text-xs font-semibold rounded-lg px-2.5 sm:px-3 py-2 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+              title="Cetak laporan"
+            >
+              <Printer size={14} aria-hidden="true" />
+              <span className="hidden sm:inline">Cetak</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportCSV}
+              aria-label="Ekspor laporan CSV"
+              className="min-h-[var(--target-size)] bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold rounded-lg px-3 sm:px-3.5 py-2 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+            >
+              <Download size={14} aria-hidden="true" />
+              <span className="hidden sm:inline">Ekspor CSV</span>
+              <span className="sm:hidden">CSV</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -434,40 +442,42 @@ export default function ReportsPage() {
       </div>
 
       {/* Accessible Tab Switcher (Modern Web Guidance: role=tablist + non-color indicator + edge fade) */}
-      <div
-        role="tablist"
-        aria-label="Kategori Laporan"
-        className="bg-surface-container-lowest border-b border-outline-variant px-3 sm:px-6 pt-1.5 shrink-0 flex gap-1.5 overflow-x-auto no-scrollbar fahinex-tab-scroller fahinex-tab-scroller--always-fade print-hidden"
-      >
-        {(
-          [
-            { id: 'financial', label: 'Ringkasan Finansial' },
-            { id: 'profit', label: 'Laba Produk' },
-            { id: 'net-profit', label: 'Laba Rugi Bersih' },
-          ] as Array<{ id: 'financial' | 'profit' | 'net-profit'; label: string }>
-        ).map(tab => {
-          const selected = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              id={`reports-tab-${tab.id}`}
-              type="button"
-              role="tab"
-              aria-selected={selected}
-              onClick={e => {
-                setActiveTab(tab.id);
-                e.currentTarget.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
-              }}
-              className={`fahinex-tab-btn text-xs sm:text-[13px] px-3.5 py-2.5 rounded-t-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                selected
-                  ? 'text-on-surface font-semibold bg-surface-container-low/70'
-                  : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high/40 font-medium'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
+      <div className="bg-surface-container-lowest border-b border-outline-variant shrink-0 print-hidden">
+        <div
+          role="tablist"
+          aria-label="Kategori Laporan"
+          className="max-w-5xl mx-auto w-full px-3 sm:px-6 pt-1.5 flex gap-1.5 overflow-x-auto no-scrollbar fahinex-tab-scroller fahinex-tab-scroller--always-fade"
+        >
+          {(
+            [
+              { id: 'financial', label: 'Ringkasan Finansial' },
+              { id: 'profit', label: 'Laba Produk' },
+              { id: 'net-profit', label: 'Laba Rugi Bersih' },
+            ] as Array<{ id: 'financial' | 'profit' | 'net-profit'; label: string }>
+          ).map(tab => {
+            const selected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                id={`reports-tab-${tab.id}`}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={e => {
+                  setActiveTab(tab.id);
+                  e.currentTarget.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+                }}
+                className={`fahinex-tab-btn text-xs sm:text-[0.8125rem] px-3.5 py-2.5 rounded-t-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  selected
+                    ? 'text-on-surface font-semibold bg-surface-container-low/70'
+                    : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high/40 font-medium'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <main className="flex-1 p-3.5 sm:p-6 overflow-y-auto flex flex-col gap-5 sm:gap-6 max-w-5xl mx-auto w-full">
@@ -559,14 +569,14 @@ export default function ReportsPage() {
                           <tbody className="divide-y divide-outline-variant/40 bg-surface-dim">
                             {transactions.map(tx => (
                               <tr key={tx.id} className="hover:bg-surface-container-high/50 transition-colors">
-                                <td className="p-3 pl-4 font-mono text-[11px] text-on-surface-variant">{tx.transaction_code}</td>
+                                <td className="p-3 pl-4 font-mono text-[0.6875rem] text-on-surface-variant">{tx.transaction_code}</td>
                                 <td className="p-3 text-right font-mono font-semibold tabular-nums">{formatRp(tx.total_amount)}</td>
                                 <td className="p-3 text-center">
-                                  <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-surface-container-high text-on-surface border border-outline-variant">
+                                  <span className="px-2 py-0.5 rounded-full text-[0.6875rem] font-medium bg-surface-container-high text-on-surface border border-outline-variant">
                                     {formatPaymentMethod(tx.payment_method)}
                                   </span>
                                 </td>
-                                <td className="p-3 text-right text-on-surface-variant text-[11px] font-mono tabular-nums">
+                                <td className="p-3 text-right text-on-surface-variant text-[0.6875rem] font-mono tabular-nums">
                                   {new Date(tx.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
                                 </td>
                               </tr>
@@ -598,7 +608,7 @@ export default function ReportsPage() {
                             <span className="text-on-surface-variant text-xs ml-2">({Number(p.stock_qty)} {p.unit})</span>
                           </div>
                         </div>
-                        <span className={`px-2 py-0.5 rounded text-[11px] font-medium border ${
+                        <span className={`px-2 py-0.5 rounded text-[0.6875rem] font-medium border ${
                           p.days_until_expiry <= 0
                             ? 'bg-error-container text-on-error-container border-error/25'
                             : 'bg-warning-container text-on-warning-container border-warning/25'
@@ -649,7 +659,7 @@ export default function ReportsPage() {
                       const marginPct = omzet > 0 ? ((untung / omzet) * 100).toFixed(1) : '0.0';
                       return (
                         <tr key={p.barcode} className="hover:bg-surface-container-high/40 transition-colors">
-                          <td className="p-3 pl-4 font-mono text-[11px] text-on-surface-variant">{p.barcode}</td>
+                          <td className="p-3 pl-4 font-mono text-[0.6875rem] text-on-surface-variant">{p.barcode}</td>
                           <td className="p-3 font-semibold text-on-surface">{p.name}</td>
                           <td className="p-3 capitalize text-on-surface-variant">{p.category}</td>
                           <td className="p-3 text-center font-mono font-bold">{Number(p.total_qty)} {p.unit}</td>
@@ -657,7 +667,7 @@ export default function ReportsPage() {
                           <td className="p-3 text-right font-bold text-success font-mono">{formatRp(p.total_margin)}</td>
                           <td className="p-3">
                             <div className="flex flex-col items-center gap-1 min-w-20">
-                              <span className="bg-success-container text-on-success-container border border-success/25 px-2 py-0.5 rounded text-[11px] font-bold font-mono">
+                              <span className="bg-success-container text-on-success-container border border-success/25 px-2 py-0.5 rounded text-[0.6875rem] font-bold font-mono">
                                 {marginPct}%
                               </span>
                               <div className="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden" aria-hidden="true">
@@ -755,7 +765,7 @@ export default function ReportsPage() {
                       {netProfit.shrinkage_details.map((d, i) => (
                         <div key={i} className="flex items-center justify-between bg-surface-dim border border-outline-variant/60 rounded-lg px-3 py-2 text-sm">
                           <div className="flex items-center gap-2">
-                            <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium border ${
+                            <span className={`px-1.5 py-0.5 rounded text-[0.6875rem] font-medium border ${
                               d.type === 'expired' ? 'bg-warning-container text-on-warning-container border-warning/25'
                               : d.type === 'stolen' ? 'bg-error-container text-on-error-container border-error/25'
                               : 'bg-warning-container text-on-warning-container border-warning/25'
