@@ -4,7 +4,7 @@ import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import type { CashSession, Discount, OutletSummary } from '@/types/api';
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import AppShell from '@/components/layout/AppShell';
-import { Banknote, AlertTriangle, X } from 'lucide-react';
+import { Banknote, AlertTriangle, X, CloudOff, RefreshCw, Trash2 } from 'lucide-react';
 
 import dynamic from 'next/dynamic';
 import CartTable from '@/components/pos/CartTable';
@@ -31,7 +31,24 @@ import {
   updateCartQuantity,
   type ProductStockSnapshot,
 } from '@/lib/pos/cart-stock';
-import { clearProductCache, refreshProductCache, setProductCacheScope } from '@/lib/cache/product-cache';
+import {
+  clearProductCache,
+  getProductByBarcodeLocal,
+  refreshProductCache,
+  setProductCacheScope,
+} from '@/lib/cache/product-cache';
+import {
+  buildOfflineScopeKey,
+  generateOfflineReceiptCode,
+  idbDeleteOfflineSale,
+  idbListOfflineSales,
+  idbLoadDiscounts,
+  idbSaveDiscounts,
+  idbSaveOfflineSale,
+  isNetworkCheckoutError,
+  replayOutboxSequentially,
+  type OfflineSaleOutboxEntry,
+} from '@/lib/cache/offline-db';
 import { buildPosStorageKey } from '@/lib/pos/storage-keys';
 import {
   holdCart,
@@ -110,20 +127,35 @@ export default function PosDashboard() {
   const [adminInitialTab, setAdminInitialTab] = useState<'products' | 'settings'>('products');
   const [hasCatalogProducts, setHasCatalogProducts] = useState(true);
   const [refreshingKasir, setRefreshingKasir] = useState(false);
+  const [isOffline, setIsOffline] = useState(false);
+  const [offlineOutbox, setOfflineOutbox] = useState<OfflineSaleOutboxEntry[]>([]);
+  const [syncingOutbox, setSyncingOutbox] = useState(false);
+  const [showOutboxModal, setShowOutboxModal] = useState(false);
+  const outboxSyncBusyRef = useRef(false);
+  const inFlightCashStatusRef = useRef<Promise<void> | null>(null);
+  const inFlightExpiringRef = useRef<Promise<void> | null>(null);
   const [pendingPrintReceipt, setPendingPrintReceipt] = useState<{
     receipt: WarungReceiptData;
     kickDrawerOnSkip: boolean;
   } | null>(null);
 
   const fetchActiveDiscounts = useCallback(async () => {
+    const scopeKey = buildOfflineScopeKey(tenantIdRef.current, outletIdRef.current);
     try {
       const res = await fetch('/api/discounts?active=true');
       if (res.ok) {
         const data = await res.json();
-        setActiveDiscounts(data.items || []);
+        const items: Discount[] = data.items || [];
+        setActiveDiscounts(items);
+        void idbSaveDiscounts(scopeKey, items);
+        return;
       }
     } catch (err) {
-      console.error('Error fetching active discounts:', err);
+      console.warn('Error fetching active discounts, falling back to offline cache:', err);
+    }
+    const cached = await idbLoadDiscounts(scopeKey);
+    if (cached.length > 0) {
+      setActiveDiscounts(cached);
     }
   }, []);
 
@@ -194,44 +226,58 @@ export default function PosDashboard() {
   const expiryPromptedScopeRef = useRef('');
 
   const fetchExpiringAlertItems = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/products/expiring-soon?days=${EXPIRY_ALERT_WINDOW_DAYS}`, {
-        cache: 'no-store',
-      });
-      if (!res.ok) return;
-      const data = await res.json();
-      setExpiringItems(Array.isArray(data.items) ? (data.items as ExpiringProductItem[]) : []);
-    } catch {
-      // Non-blocking alert fetch
-    }
+    if (inFlightExpiringRef.current) return inFlightExpiringRef.current;
+    const task = (async () => {
+      try {
+        const res = await fetch(`/api/products/expiring-soon?days=${EXPIRY_ALERT_WINDOW_DAYS}`, {
+          cache: 'no-store',
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        setExpiringItems(Array.isArray(data.items) ? (data.items as ExpiringProductItem[]) : []);
+      } catch {
+        // Non-blocking alert fetch
+      } finally {
+        inFlightExpiringRef.current = null;
+      }
+    })();
+    inFlightExpiringRef.current = task;
+    return task;
   }, []);
 
 
   const fetchCashStatus = useCallback(async () => {
-    try {
-      const res = await fetch('/api/cashier-sessions/cash-status');
-      if (res.ok) {
-        const data = await res.json();
-        if (data.active_session) {
-          // If status changes from previous status, automatically un-dismiss the banner
-          setCashStatus(prev => {
-            if (prev?.status !== data.status) {
-              setCashAlertDismissed(false);
-            }
-            return {
-              status: data.status,
-              alerts: data.alerts,
-              recommendations: data.recommendations,
-              current_cash: data.current_cash,
-            };
-          });
-        } else {
-          setCashStatus(null);
+    if (inFlightCashStatusRef.current) return inFlightCashStatusRef.current;
+    const task = (async () => {
+      try {
+        const res = await fetch('/api/cashier-sessions/cash-status');
+        if (res.ok) {
+          const data = await res.json();
+          if (data.active_session) {
+            // If status changes from previous status, automatically un-dismiss the banner
+            setCashStatus(prev => {
+              if (prev?.status !== data.status) {
+                setCashAlertDismissed(false);
+              }
+              return {
+                status: data.status,
+                alerts: data.alerts,
+                recommendations: data.recommendations,
+                current_cash: data.current_cash,
+              };
+            });
+          } else {
+            setCashStatus(null);
+          }
         }
+      } catch (err) {
+        console.error('Error fetching cash drawer status:', err);
+      } finally {
+        inFlightCashStatusRef.current = null;
       }
-    } catch (err) {
-      console.error('Error fetching cash drawer status:', err);
-    }
+    })();
+    inFlightCashStatusRef.current = task;
+    return task;
   }, []);
 
   // Mode change handler with localStorage persistence
@@ -243,8 +289,11 @@ export default function PosDashboard() {
     } catch { /* ignore */ }
   }, [userRole]);
 
-  // Fetch current user details on load to get the role
+  // Fetch current user details on load to get the role (guarded against StrictMode duplicate bootstrap)
+  const bootstrapDoneRef = useRef(false);
   useEffect(() => {
+    if (bootstrapDoneRef.current) return;
+    bootstrapDoneRef.current = true;
     fetch('/api/auth/me')
       .then(res => res.json())
       .then(data => {
@@ -640,8 +689,40 @@ export default function PosDashboard() {
     }
   }, [applyCart, showToast]);
 
-  // ── Barcode scan → product lookup (Warung only) ──────────────────────────────
+  // ── Barcode scan → product lookup (Warung only, with IndexedDB offline fallback) ──
   const handleScan = useCallback(async (barcode: string) => {
+    const applyLocalProduct = (localProd: ReturnType<typeof getProductByBarcodeLocal>): boolean => {
+      if (!localProd) return false;
+      const result = addScannedProductToCart(cartRef.current, {
+        id: localProd.id,
+        barcode: localProd.barcode,
+        name: localProd.name,
+        price: localProd.sell_price,
+        stock_qty: localProd.stock_qty,
+        auto_convert_stock: localProd.auto_convert_stock,
+        effective_stock: localProd.effective_stock,
+      });
+      if (result.cart !== cartRef.current) {
+        applyCart(result.cart);
+      }
+      if (result.status === 'out_of_stock') {
+        showToast(`Stok "${result.productName}" sedang habis (0).`, 'warning');
+      } else if (result.status === 'max_reached') {
+        showToast(
+          `Stok "${result.productName}" hanya tersedia ${result.availableStock} unit (maksimal tercapai).`,
+          'warning'
+        );
+      }
+      return true;
+    };
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      if (!applyLocalProduct(getProductByBarcodeLocal(barcode))) {
+        showToast(`Mode offline: barcode "${barcode}" tidak ditemukan di katalog lokal.`, 'warning');
+      }
+      return;
+    }
+
     try {
       const res = await fetch(`/api/products/lookup?barcode=${encodeURIComponent(barcode)}`);
       if (res.status === 404) {
@@ -668,7 +749,11 @@ export default function PosDashboard() {
         );
       }
     } catch {
-      showToast('Koneksi bermasalah. Periksa server.', 'error');
+      if (applyLocalProduct(getProductByBarcodeLocal(barcode))) {
+        showToast('Offline: produk diambil dari katalog lokal perangkat.', 'info');
+      } else {
+        showToast('Koneksi bermasalah dan produk tidak ada di katalog lokal.', 'error');
+      }
     }
   }, [applyCart, showToast]);
 
@@ -807,7 +892,149 @@ export default function PosDashboard() {
     }
   }, [userId, tenantId, outletId, cart, discount]);
 
-  // ── Warung checkout ──────────────────────────────────────────────────────────
+  // ── Offline Outbox Loader & Auto-Replay ─────────────────────────────────────
+  const reloadOfflineOutbox = useCallback(async () => {
+    const scopeKey = buildOfflineScopeKey(tenantIdRef.current, outletIdRef.current);
+    const list = await idbListOfflineSales(scopeKey);
+    setOfflineOutbox(list);
+    return list;
+  }, []);
+
+  const syncOfflineOutbox = useCallback(async (options?: { notifyEmpty?: boolean }) => {
+    if (outboxSyncBusyRef.current) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      if (options?.notifyEmpty) {
+        showToast('Perangkat masih offline. Sinkronisasi akan berjalan otomatis saat terhubung.', 'warning');
+      }
+      return;
+    }
+
+    const scopeKey = buildOfflineScopeKey(tenantIdRef.current, outletIdRef.current);
+    const currentEntries = await idbListOfflineSales(scopeKey);
+    const queuedCount = currentEntries.filter(e => e.status === 'queued' || e.status === 'syncing').length;
+    if (queuedCount === 0) {
+      setOfflineOutbox(currentEntries);
+      if (options?.notifyEmpty) {
+        showToast('Tidak ada antrean transaksi offline yang menunggu sinkronisasi.', 'info');
+      }
+      return;
+    }
+
+    outboxSyncBusyRef.current = true;
+    setSyncingOutbox(true);
+    try {
+      const summary = await replayOutboxSequentially(
+        currentEntries,
+        async entry => {
+          try {
+            const res = await fetch('/api/sales', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(entry.payload),
+            });
+            const body = await res.json().catch(() => ({}));
+            return { ok: res.ok, status: res.status, body };
+          } catch (err) {
+            return { ok: false, status: 0, networkError: isNetworkCheckoutError(err) };
+          }
+        },
+        {
+          onSynced: async entry => {
+            await idbDeleteOfflineSale(entry.checkout_key);
+          },
+          onConflict: async (entry, code, message) => {
+            await idbSaveOfflineSale({
+              ...entry,
+              status: 'conflict',
+              attempts: entry.attempts + 1,
+              conflict_code: code,
+              last_error: message,
+            });
+          },
+          onRetry: async (entry, message) => {
+            await idbSaveOfflineSale({
+              ...entry,
+              status: 'queued',
+              attempts: entry.attempts + 1,
+              last_error: message,
+            });
+          },
+        }
+      );
+
+      const remaining = await reloadOfflineOutbox();
+      if (summary.syncedKeys.length > 0) {
+        showToast(
+          `${summary.syncedKeys.length} transaksi offline berhasil disinkronkan ke server.`,
+          'success'
+        );
+        void refreshProductCache(true);
+        void fetchCashStatus();
+      }
+      if (summary.conflictKeys.length > 0) {
+        showToast(
+          `${summary.conflictKeys.length} transaksi offline mengalami konflik stok/harga. Buka Antrean Offline untuk meninjau.`,
+          'warning'
+        );
+        setShowOutboxModal(true);
+      } else if (remaining.length === 0) {
+        setShowOutboxModal(false);
+      }
+    } finally {
+      outboxSyncBusyRef.current = false;
+      setSyncingOutbox(false);
+    }
+  }, [reloadOfflineOutbox, showToast, fetchCashStatus]);
+
+  const handleRetryConflictEntry = useCallback(async (checkoutKey: string) => {
+    const scopeKey = buildOfflineScopeKey(tenantIdRef.current, outletIdRef.current);
+    const entries = await idbListOfflineSales(scopeKey);
+    const target = entries.find(e => e.checkout_key === checkoutKey);
+    if (!target) return;
+    await idbSaveOfflineSale({
+      ...target,
+      status: 'queued',
+      conflict_code: undefined,
+      last_error: undefined,
+    });
+    await reloadOfflineOutbox();
+    await syncOfflineOutbox({ notifyEmpty: true });
+  }, [reloadOfflineOutbox, syncOfflineOutbox]);
+
+  const handleDiscardOutboxEntry = useCallback(async (checkoutKey: string) => {
+    await idbDeleteOfflineSale(checkoutKey);
+    const remaining = await reloadOfflineOutbox();
+    if (remaining.length === 0) setShowOutboxModal(false);
+    showToast('Transaksi dihapus dari antrean offline.', 'info');
+  }, [reloadOfflineOutbox, showToast]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const initTimer = setTimeout(() => setIsOffline(!navigator.onLine), 0);
+    const onOnline = () => {
+      setIsOffline(false);
+      void syncOfflineOutbox();
+    };
+    const onOffline = () => setIsOffline(true);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      clearTimeout(initTimer);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [syncOfflineOutbox]);
+
+  useDeferredEffect(() => {
+    if (!tenantId && !outletId) return;
+    void reloadOfflineOutbox().then(list => {
+      if (list.some(e => e.status === 'queued') && typeof navigator !== 'undefined' && navigator.onLine) {
+        void syncOfflineOutbox();
+      }
+    });
+  }, [tenantId, outletId, reloadOfflineOutbox, syncOfflineOutbox]);
+
+  // ── Warung checkout (with Offline-First CASH Outbox fallback) ───────────────
   const handleCheckout = useCallback(async (
     method: PaymentMethod,
     received: number,
@@ -815,6 +1042,10 @@ export default function PosDashboard() {
     splitQris?: number
   ) => {
     if (cart.length === 0 || paying || checkoutBusy.current || pendingQrisSale) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false && method !== 'CASH') {
+      showToast('Mode offline hanya mendukung pembayaran Tunai. Hubungkan internet untuk QRIS, Transfer, atau Gabungan.', 'warning');
+      return;
+    }
     checkoutBusy.current = true;
     setPaying(true);
     try {
@@ -880,11 +1111,94 @@ export default function PosDashboard() {
       } catch {
         /* Proceed without localStorage journal when unavailable */
       }
-      const res = await fetch('/api/sales', {
-        method:  'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify(payload),
-      });
+
+      const enqueueOfflineCashSale = async () => {
+        const scopeKey = buildOfflineScopeKey(tenantIdRef.current, outletIdRef.current);
+        const offlineCode = generateOfflineReceiptCode();
+        const receiptItems = cart.map(i => ({
+          name: i.name,
+          qty: i.qty,
+          unit_price: i.price,
+          subtotal: i.subtotal,
+        }));
+        const entry: OfflineSaleOutboxEntry = {
+          checkout_key: payload.checkout_key,
+          scopeKey,
+          offline_receipt_code: offlineCode,
+          created_at: new Date().toISOString(),
+          status: 'queued',
+          attempts: 0,
+          payload: {
+            checkout_key: payload.checkout_key,
+            total_amount: payload.total_amount,
+            discount: payload.discount,
+            payment_method: 'CASH',
+            payment_received: payload.payment_received,
+            change_given: payload.change_given,
+            items: payload.items,
+          },
+          receipt_snapshot: {
+            cashier: userNameRef.current || 'Kasir',
+            items: receiptItems,
+            total: finalTotal,
+            discount,
+            payment_received: payload.payment_received,
+            change: change_given,
+          },
+        };
+        await idbSaveOfflineSale(entry);
+        await reloadOfflineOutbox();
+        try { localStorage.removeItem(journalKey); } catch { /* ignore */ }
+
+        const offlineReceipt: WarungReceiptData = {
+          type: 'warung',
+          transaction_code: offlineCode,
+          cashier: entry.receipt_snapshot.cashier,
+          items: receiptItems,
+          total: finalTotal,
+          discount,
+          payment_method: 'CASH',
+          payment_received: payload.payment_received,
+          change: change_given,
+          timestamp: new Date(),
+          offline_pending: true,
+        };
+        lastReceiptRef.current = offlineReceipt;
+        try { localStorage.setItem(receiptStorageKey, JSON.stringify(offlineReceipt)); } catch { /* ignore */ }
+        if (storeSettings.auto_print_receipt) {
+          printReceipt(offlineReceipt, effectivePrintSettings);
+        } else {
+          setPendingPrintReceipt({
+            receipt: offlineReceipt,
+            kickDrawerOnSkip: true,
+          });
+        }
+        applyCart([]);
+        showToast(
+          `Transaksi Tunai (${offlineCode}) disimpan di antrean offline. Sinkronisasi otomatis berjalan saat online.`,
+          'warning'
+        );
+      };
+
+      if (typeof navigator !== 'undefined' && navigator.onLine === false && method === 'CASH') {
+        await enqueueOfflineCashSale();
+        return;
+      }
+
+      let res: Response;
+      try {
+        res = await fetch('/api/sales', {
+          method:  'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body:    JSON.stringify(payload),
+        });
+      } catch (networkErr) {
+        if (method === 'CASH' && isNetworkCheckoutError(networkErr)) {
+          await enqueueOfflineCashSale();
+          return;
+        }
+        throw networkErr;
+      }
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         if (res.status === 400 || res.status === 403 || res.status === 409) {
@@ -956,7 +1270,7 @@ export default function PosDashboard() {
       checkoutBusy.current = false;
       setPaying(false);
     }
-  }, [cart, paying, showToast, discount, pendingQrisSale, userId, tenantId, outletId, fetchCashStatus, storeSettings.auto_print_receipt, effectivePrintSettings, applyCart]);
+  }, [cart, paying, showToast, discount, pendingQrisSale, userId, tenantId, outletId, fetchCashStatus, storeSettings.auto_print_receipt, effectivePrintSettings, applyCart, reloadOfflineOutbox]);
 
   const handleReprint = useCallback(() => {
     if (lastReceiptRef.current) {
@@ -1108,6 +1422,51 @@ export default function PosDashboard() {
           />
         )}
 
+        {mode === 'warung' && (isOffline || offlineOutbox.length > 0) && (
+          <div
+            id="offline-outbox-banner"
+            role="status"
+            className={`px-3.5 py-2 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs shrink-0 ${
+              offlineOutbox.some(e => e.status === 'conflict')
+                ? 'bg-error-container/70 text-on-error-container border-error/30'
+                : 'bg-warning-container/70 text-on-warning-container border-warning/30'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <CloudOff size={15} className="shrink-0" aria-hidden="true" />
+              <span className="font-medium truncate">
+                {isOffline
+                  ? `Mode offline aktif.${offlineOutbox.length > 0 ? ` ${offlineOutbox.length} transaksi tunai menunggu sinkronisasi.` : ' Transaksi Tunai akan disimpan lokal.'}`
+                  : offlineOutbox.some(e => e.status === 'conflict')
+                  ? `${offlineOutbox.filter(e => e.status === 'conflict').length} transaksi offline perlu penyelesaian konflik.`
+                  : `${offlineOutbox.length} transaksi offline menunggu sinkronisasi ke server.`}
+              </span>
+            </div>
+            {offlineOutbox.length > 0 && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                {!isOffline && offlineOutbox.some(e => e.status === 'queued') && (
+                  <button
+                    type="button"
+                    disabled={syncingOutbox}
+                    onClick={() => void syncOfflineOutbox({ notifyEmpty: true })}
+                    className="px-2.5 py-1 rounded-lg bg-surface-container-lowest/90 hover:bg-surface-container-lowest text-on-surface border border-outline-variant text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw size={12} className={syncingOutbox ? 'animate-spin' : ''} aria-hidden="true" />
+                    <span>Sinkronkan</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowOutboxModal(true)}
+                  className="px-2.5 py-1 rounded-lg bg-surface-container-lowest/90 hover:bg-surface-container-lowest text-on-surface border border-outline-variant text-xs font-semibold cursor-pointer"
+                >
+                  Lihat Antrean ({offlineOutbox.length})
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         {cashStatus && cashStatus.status !== 'healthy' && cashStatus.alerts.length > 0 && !cashAlertDismissed && (
           <div className="pos-operational-notice" role="status">
             <AlertTriangle size={17} aria-hidden="true" />
@@ -1196,6 +1555,7 @@ export default function PosDashboard() {
               grandTotal={grandTotal}
               onPay={handleCheckout}
               paying={paying}
+              isOffline={isOffline}
               activeDiscounts={activeDiscounts}
             />
           </div>
@@ -1212,6 +1572,7 @@ export default function PosDashboard() {
                 handleCheckout(method, received, splitCash, splitQris);
               }}
               paying={paying}
+              isOffline={isOffline}
               activeDiscounts={activeDiscounts}
               isMobileDrawer
               onCloseMobileDrawer={() => setIsPaymentDrawerOpen(false)}
@@ -1383,6 +1744,114 @@ export default function PosDashboard() {
             : undefined
         }
       />
+
+      {/* Offline Cash Outbox & Conflict Resolution Modal */}
+      <ModalDialog
+        id="offline-outbox-dialog"
+        open={showOutboxModal}
+        onClose={() => setShowOutboxModal(false)}
+        title={`Antrean Transaksi Offline (${offlineOutbox.length})`}
+        subtitle="Transaksi tunai yang dicatat saat perangkat offline. Sinkronisasi berjalan otomatis saat koneksi pulih."
+        icon={<CloudOff size={18} aria-hidden="true" />}
+        maxWidth="36rem"
+        footer={
+          <>
+            {!isOffline && offlineOutbox.some(e => e.status === 'queued') && (
+              <button
+                type="button"
+                disabled={syncingOutbox}
+                onClick={() => void syncOfflineOutbox({ notifyEmpty: true })}
+                className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw size={13} className={syncingOutbox ? 'animate-spin' : ''} aria-hidden="true" />
+                <span>Sinkronkan Semua</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowOutboxModal(false)}
+              className="px-4 py-2 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface text-xs font-semibold cursor-pointer"
+            >
+              Tutup
+            </button>
+          </>
+        }
+      >
+        {offlineOutbox.length === 0 ? (
+          <p className="text-sm text-on-surface-variant text-center py-6">
+            Seluruh transaksi offline telah tersinkronkan ke server.
+          </p>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {offlineOutbox.map(entry => {
+              const isConflict = entry.status === 'conflict';
+              return (
+                <div
+                  key={entry.checkout_key}
+                  className={`p-3.5 rounded-xl border flex flex-col gap-2 ${
+                    isConflict
+                      ? 'bg-error-container/30 border-error/30'
+                      : 'bg-surface-dim border-outline-variant'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono text-xs font-bold text-on-surface">
+                          {entry.offline_receipt_code}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[0.625rem] font-semibold border ${
+                            isConflict
+                              ? 'bg-error-container text-on-error-container border-error/30'
+                              : 'bg-warning-container text-on-warning-container border-warning/30'
+                          }`}
+                        >
+                          {isConflict ? 'Konflik Stok / Harga' : 'Menunggu Sinkron'}
+                        </span>
+                      </div>
+                      <p className="text-[0.6875rem] text-on-surface-variant mt-0.5">
+                        {entry.receipt_snapshot.items.map(i => `${i.name} (${i.qty}x)`).join(', ')}
+                      </p>
+                    </div>
+                    <span className="font-mono text-xs font-bold text-on-surface tabular-nums shrink-0">
+                      Rp {entry.receipt_snapshot.total.toLocaleString('id-ID')}
+                    </span>
+                  </div>
+
+                  {entry.last_error && (
+                    <p role="alert" className="text-xs text-error font-medium">
+                      {entry.last_error}
+                    </p>
+                  )}
+
+                  <div className="flex items-center justify-end gap-2 pt-1">
+                    {!isOffline && (
+                      <button
+                        type="button"
+                        disabled={syncingOutbox}
+                        onClick={() => void handleRetryConflictEntry(entry.checkout_key)}
+                        className="px-3 py-1.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-xs font-semibold text-on-surface inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw size={12} aria-hidden="true" />
+                        <span>Coba Sinkron Ulang</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void handleDiscardOutboxEntry(entry.checkout_key)}
+                      className="px-3 py-1.5 rounded-lg bg-error-container/60 hover:bg-error-container text-on-error-container border border-error/25 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 size={12} aria-hidden="true" />
+                      <span>Hapus dari Antrean</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </ModalDialog>
 
       {/* Non-blocking Print Receipt Confirmation Dialog */}
       <ConfirmDialog

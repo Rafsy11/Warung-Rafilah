@@ -12,7 +12,9 @@ import pytest
 from click.testing import CliRunner
 
 from cli_anything.fahinex.core import (
+    ai as ai_ops,
     auth as auth_ops,
+    discounts as discount_ops,
     outlets as outlet_ops,
     products as product_ops,
     reports as report_ops,
@@ -290,7 +292,7 @@ def test_click_cli_runner_help_and_dry_run_json():
     runner = CliRunner()
     help_res = runner.invoke(cli, ["--help"])
     assert help_res.exit_code == 0
-    for group in ("ops", "auth", "product", "stock", "sales", "shift", "report", "outlet", "tenant", "staff", "settings"):
+    for group in ("ops", "auth", "product", "stock", "sales", "shift", "report", "outlet", "tenant", "discount", "ai", "staff", "settings"):
         assert group in help_res.output
     assert "customer" not in help_res.output
 
@@ -508,3 +510,104 @@ def test_staff_branch_assignment_warehouse_role_and_session_policy():
             "session_duration_hours": 12,
             "remember_me_enabled": False,
         }
+
+
+def test_full_refine_commands_discounts_ai_checkout_convert_and_csv_import():
+    prod_id = str(uuid.uuid4())
+    dest_id = str(uuid.uuid4())
+    disc_id = str(uuid.uuid4())
+    called = False
+
+    def handler(_req: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return httpx.Response(500)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        _, client = _make_client(tmp, handler)
+        runner = CliRunner()
+        sess = os.path.join(tmp, "sess.json")
+
+        # 1. Discounts validation & dry-run
+        with pytest.raises(ValueError, match="100%"):
+            discount_ops.create_discount(
+                client, name="Bad", discount_type="global", value_type="percentage", discount_value=150, dry_run=True
+            )
+        d_dry = discount_ops.create_discount(
+            client, name="Jumat Berkah", discount_type="global", value_type="percentage", discount_value=10, dry_run=True
+        )
+        assert d_dry["dry_run"] is True
+        assert d_dry["payload"]["discount_value"] == 10
+
+        # 2. Velo AI confirmation guard & dry-run
+        with pytest.raises(ValueError, match="confirm-token"):
+            ai_ops.ask_velo(client, "restok kopi 10", confirmed=True, dry_run=True)
+        ai_dry = ai_ops.ask_velo(
+            client, "jam tutup shift terakhir?", confirmed=True, confirmation_token="hmac-tok-1", dry_run=True
+        )
+        assert ai_dry["payload"]["confirmationToken"] == "hmac-tok-1"
+
+        # 3. Local CSV import dry-run parsing
+        csv_file = os.path.join(tmp, "import.csv")
+        with open(csv_file, "w", encoding="utf-8", newline="") as f:
+            f.write("barcode,name,category,unit,cost_price,sell_price,stock_qty\n")
+            f.write("8999001,Kopi Susu Gula Aren,Minuman,cup,9000,15000,25\n")
+        imp_dry = product_ops.import_products_csv(client, csv_file, dry_run=True)
+        assert imp_dry["dry_run"] is True
+        assert imp_dry["rows_count"] == 1
+        assert imp_dry["payload"]["rows"][0]["barcode"] == "8999001"
+
+        # 4. Click CLI dry-run invocations for refined commands
+        r_checkout = runner.invoke(
+            cli,
+            [
+                "--json", "--session", sess, "sales", "checkout",
+                "--item", f"{prod_id}:2:5000",
+                "--manual", "Es Batu:1:2000",
+                "--method", "CASH",
+                "--received", "15000",
+                "--dry-run",
+            ],
+        )
+        assert r_checkout.exit_code == 0, r_checkout.output
+        co_data = json.loads(r_checkout.output)
+        assert co_data["payload"]["total_amount"] == 12000.0
+        assert co_data["payload"]["change_given"] == 3000.0
+        assert len(co_data["payload"]["items"]) == 2
+
+        r_conv = runner.invoke(
+            cli,
+            [
+                "--json", "--session", sess, "stock", "convert",
+                "--source-id", prod_id, "--dest-id", dest_id,
+                "--source-qty", "2", "--ratio", "24", "--dry-run",
+            ],
+        )
+        assert r_conv.exit_code == 0, r_conv.output
+        assert json.loads(r_conv.output)["payload"]["ratio"] == 24.0
+
+        r_disc = runner.invoke(
+            cli,
+            [
+                "--json", "--session", sess, "discount", "update", disc_id,
+                "--inactive", "--dry-run",
+            ],
+        )
+        assert r_disc.exit_code == 0, r_disc.output
+        assert json.loads(r_disc.output)["method"] == "PUT"
+        assert json.loads(r_disc.output)["payload"]["is_active"] is False
+
+        r_ai = runner.invoke(
+            cli,
+            ["--json", "--session", sess, "ai", "ask", "jam tutup shift terakhir?", "--dry-run"],
+        )
+        assert r_ai.exit_code == 0, r_ai.output
+        assert json.loads(r_ai.output)["path"] == "/api/ai/command"
+
+        r_upd = runner.invoke(
+            cli,
+            ["--json", "--session", sess, "product", "update", prod_id, "--sell-price", "18000", "--dry-run"],
+        )
+        assert r_upd.exit_code == 0, r_upd.output
+        assert json.loads(r_upd.output)["payload"]["sell_price"] == 18000.0
+        assert called is False

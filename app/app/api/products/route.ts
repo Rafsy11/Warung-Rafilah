@@ -61,7 +61,8 @@ export async function GET(req: Request) {
 
     let query = `
       SELECT p.id, p.barcode, p.name, p.category, p.unit, ${costColumns} p.sell_price, p.stock_qty, p.reorder_threshold,
-             p.is_consignment, p.consignment_supplier_name, p.nearest_expiry_date,
+             p.is_consignment, p.consignment_supplier_name,
+             TO_CHAR(p.nearest_expiry_date, 'YYYY-MM-DD') AS nearest_expiry_date,
              COALESCE(ac.auto_convert_stock, 0)::int AS auto_convert_stock,
              (GREATEST(FLOOR(p.stock_qty)::int, 0) + COALESCE(ac.auto_convert_stock, 0))::int AS effective_stock,
              COALESCE(

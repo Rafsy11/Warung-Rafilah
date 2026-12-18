@@ -65,6 +65,14 @@ export function generateEscPosCommands(
   const ts = new Date(data.timestamp);
   const dateStr = `${ts.toLocaleDateString('id-ID')} ${ts.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}`;
 
+  if (data.offline_pending) {
+    text += `${ESC}a\x01`;
+    text += `${ESC}E\x01`;
+    text += `[OFFLINE - MENUNGGU SINKRON]\n`;
+    text += `${ESC}E\x00`;
+    text += '-'.repeat(width) + '\n';
+  }
+
   text += `${ESC}a\x00`;
   const codeMax = Math.max(12, width - 4);
   text += `No: ${stripControlBytes(data.transaction_code, codeMax)}\n`;

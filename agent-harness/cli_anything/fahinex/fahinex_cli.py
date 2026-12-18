@@ -12,7 +12,9 @@ import click
 
 from cli_anything.fahinex import __version__
 from cli_anything.fahinex.core import (
+    ai as ai_ops,
     auth as auth_ops,
+    discounts as discount_ops,
     outlets as outlet_ops,
     products as product_ops,
     reports as report_ops,
@@ -340,6 +342,97 @@ def product_create(
         _handle_error(ctx, err)
 
 
+@product.command("update")
+@click.argument("product_id")
+@click.option("--name", default=None)
+@click.option("--category", default=None)
+@click.option("--unit", default=None)
+@click.option("--cost-price", type=float, default=None)
+@click.option("--sell-price", type=float, default=None)
+@click.option("--stock-qty", type=float, default=None)
+@click.option("--reorder-threshold", type=float, default=None)
+@click.option("--expiry-date", default=None, help="Nearest expiry YYYY-MM-DD.")
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def product_update(
+    ctx: CliContext,
+    product_id: str,
+    name: str | None,
+    category: str | None,
+    unit: str | None,
+    cost_price: float | None,
+    sell_price: float | None,
+    stock_qty: float | None,
+    reorder_threshold: float | None,
+    expiry_date: str | None,
+    dry_run: bool,
+) -> None:
+    """Update fields on an existing product by UUID (owner-only)."""
+    patch: dict[str, Any] = {}
+    if name is not None:
+        patch["name"] = name.strip()
+    if category is not None:
+        patch["category"] = category.strip()
+    if unit is not None:
+        patch["unit"] = unit.strip()
+    if cost_price is not None:
+        patch["cost_price"] = cost_price
+    if sell_price is not None:
+        patch["sell_price"] = sell_price
+    if stock_qty is not None:
+        patch["stock_qty"] = stock_qty
+    if reorder_threshold is not None:
+        patch["reorder_threshold"] = reorder_threshold
+    if expiry_date is not None:
+        patch["nearest_expiry_date"] = expiry_date.strip() or None
+    if not patch:
+        _handle_error(ctx, ValueError("Sertakan minimal satu field untuk diperbarui."))
+    try:
+        data = product_ops.update_product(ctx.client, product_id, patch, dry_run=dry_run)
+        _emit(ctx, data, title="Perbarui Produk")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@product.command("tiers")
+@click.argument("product_id")
+@click.pass_obj
+def product_tiers(ctx: CliContext, product_id: str) -> None:
+    """List wholesale pricing tiers for a product UUID."""
+    try:
+        data = product_ops.list_pricing_tiers(ctx.client, product_id)
+        items = data.get("tiers") or []
+        rows = [[str(t.get("name", "")), str(t.get("min_qty", "")), str(t.get("tier_price", ""))] for t in items]
+        _emit_table(ctx, data, ["Nama Tier", "Min Qty", "Harga Tier"], rows, title="Harga Grosir Produk")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@product.command("price-history")
+@click.argument("product_id")
+@click.pass_obj
+def product_price_history(ctx: CliContext, product_id: str) -> None:
+    """Inspect historical price changes for a product UUID (owner-only)."""
+    try:
+        data = product_ops.price_history(ctx.client, product_id)
+        _emit(ctx, data, title="Riwayat Perubahan Harga")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@product.command("import-csv")
+@click.argument("csv_path")
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def product_import_csv(ctx: CliContext, csv_path: str, dry_run: bool) -> None:
+    """Batch-upsert products from a local CSV file (max 500 rows, owner-only)."""
+    try:
+        data = product_ops.import_products_csv(ctx.client, csv_path, dry_run=dry_run)
+        _emit(ctx, data, title="Impor Katalog CSV")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
 @product.command("delete")
 @click.argument("product_id")
 @click.option("--dry-run", is_flag=True, default=False)
@@ -471,6 +564,39 @@ def stock_movements(ctx: CliContext) -> None:
         _handle_error(ctx, err)
 
 
+@stock.command("convert")
+@click.option("--source-id", required=True, help="Bulk source product UUID.")
+@click.option("--dest-id", required=True, help="Retail destination product UUID.")
+@click.option("--source-qty", type=float, required=True, help="Quantity of source units to unpack.")
+@click.option("--ratio", type=float, required=True, help="Retail units produced per 1 source unit.")
+@click.option("--note", default="", help="Optional conversion note.")
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def stock_convert(
+    ctx: CliContext,
+    source_id: str,
+    dest_id: str,
+    source_qty: float,
+    ratio: float,
+    note: str,
+    dry_run: bool,
+) -> None:
+    """Unpack bulk stock into retail units (owner-only)."""
+    try:
+        data = stock_ops.convert_stock(
+            ctx.client,
+            source_product_id=source_id,
+            dest_product_id=dest_id,
+            source_qty=source_qty,
+            ratio=ratio,
+            note=note,
+            dry_run=dry_run,
+        )
+        _emit(ctx, data, title="Konversi Stok")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
 @stock.command("shrinkage")
 @click.pass_obj
 def stock_shrinkage(ctx: CliContext) -> None:
@@ -544,6 +670,94 @@ def sales_performance(ctx: CliContext, date: str | None) -> None:
             for i in items
         ]
         _emit_table(ctx, data, ["Produk", "Terjual", "Omset", "Margin"], rows, title="Kinerja Produk")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+def _parse_checkout_items(
+    catalog_specs: tuple[str, ...],
+    manual_specs: tuple[str, ...],
+) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for raw in catalog_specs:
+        parts = [p.strip() for p in raw.split(":")]
+        if len(parts) != 3:
+            raise ValueError(f"Format --item harus '<product_uuid>:<qty>:<unit_price>', diterima: '{raw}'")
+        pid, qty_s, price_s = parts
+        qty = int(qty_s)
+        unit_price = float(price_s)
+        if qty <= 0 or unit_price < 0:
+            raise ValueError(f"Kuantitas & harga --item harus valid: '{raw}'")
+        items.append(
+            {
+                "product_id": pid,
+                "is_manual": False,
+                "quantity": qty,
+                "unit_price": unit_price,
+                "subtotal": round(qty * unit_price, 2),
+            }
+        )
+    for raw in manual_specs:
+        parts = [p.strip() for p in raw.split(":")]
+        if len(parts) != 3:
+            raise ValueError(f"Format --manual harus '<nama>:<qty>:<unit_price>', diterima: '{raw}'")
+        name, qty_s, price_s = parts
+        qty = int(qty_s)
+        unit_price = float(price_s)
+        if not name or qty <= 0 or unit_price < 0:
+            raise ValueError(f"Format --manual tidak valid: '{raw}'")
+        items.append(
+            {
+                "is_manual": True,
+                "custom_name": name,
+                "quantity": qty,
+                "unit_price": unit_price,
+                "subtotal": round(qty * unit_price, 2),
+            }
+        )
+    if not items:
+        raise ValueError("Sertakan minimal satu --item atau --manual untuk checkout.")
+    return items
+
+
+@sales.command("checkout")
+@click.option("--item", "catalog_items", multiple=True, help="Catalog item as '<product_uuid>:<qty>:<unit_price>'.")
+@click.option("--manual", "manual_items", multiple=True, help="Manual item as '<name>:<qty>:<unit_price>'.")
+@click.option("--method", type=click.Choice(["CASH", "QRIS", "TRANSFER", "SPLIT"], case_sensitive=False), default="CASH")
+@click.option("--received", type=float, required=True, help="Payment received amount (IDR).")
+@click.option("--discount", type=float, default=0.0, help="Transaction discount (IDR).")
+@click.option("--split-cash", type=float, default=None, help="Cash portion for SPLIT payment.")
+@click.option("--split-qris", type=float, default=None, help="QRIS portion for SPLIT payment.")
+@click.option("--checkout-key", default=None, help="Optional idempotent UUID checkout key.")
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def sales_checkout(
+    ctx: CliContext,
+    catalog_items: tuple[str, ...],
+    manual_items: tuple[str, ...],
+    method: str,
+    received: float,
+    discount: float,
+    split_cash: float | None,
+    split_qris: float | None,
+    checkout_key: str | None,
+    dry_run: bool,
+) -> None:
+    """Create a retail POS sale transaction (requires open cashier shift)."""
+    try:
+        items = _parse_checkout_items(catalog_items, manual_items)
+        data = sales_ops.checkout_sale(
+            ctx.client,
+            items=items,
+            payment_method=method.upper(),
+            payment_received=received,
+            discount=discount,
+            split_cash_amount=split_cash,
+            split_qris_amount=split_qris,
+            checkout_key=checkout_key,
+            dry_run=dry_run,
+        )
+        _emit(ctx, data, title="Checkout Transaksi Kasir")
     except Exception as err:  # noqa: BLE001
         _handle_error(ctx, err)
 
@@ -825,6 +1039,165 @@ def tenant_export(ctx: CliContext, output_path: str) -> None:
     try:
         data = outlet_ops.export_tenant_json(ctx.client, output_path)
         _emit(ctx, data, title="Ekspor Snapshot Data Tenant")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+# ── DISCOUNT GROUP ────────────────────────────────────────────────────────────
+
+@cli.group()
+def discount() -> None:
+    """Promotional global and per-product discount management."""
+
+
+@discount.command("list")
+@click.option("--active-only", is_flag=True, default=False, help="Return only active discounts.")
+@click.pass_obj
+def discount_list(ctx: CliContext, active_only: bool) -> None:
+    """List discount rules."""
+    try:
+        data = discount_ops.list_discounts(ctx.client, active_only=active_only)
+        items = data.get("items") or []
+        rows = [
+            [
+                str(d.get("id", "")),
+                str(d.get("name", "")),
+                str(d.get("discount_type", "")),
+                f"{d.get('discount_value', '')}{'%' if d.get('value_type') == 'percentage' else ' IDR'}",
+                "Aktif" if d.get("is_active") else "Nonaktif",
+            ]
+            for d in items
+        ]
+        _emit_table(ctx, data, ["ID", "Nama Promo", "Tipe", "Nilai", "Status"], rows, title="Daftar Diskon")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@discount.command("create")
+@click.option("--name", required=True)
+@click.option("--type", "discount_type", type=click.Choice(discount_ops.VALID_DISCOUNT_TYPES), default="global")
+@click.option("--value-type", type=click.Choice(discount_ops.VALID_VALUE_TYPES), default="percentage")
+@click.option("--value", "discount_value", type=float, required=True)
+@click.option("--product-id", default=None, help="Product UUID (required when --type product).")
+@click.option("--min-purchase", type=float, default=0.0)
+@click.option("--inactive", is_flag=True, default=False)
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def discount_create(
+    ctx: CliContext,
+    name: str,
+    discount_type: str,
+    value_type: str,
+    discount_value: float,
+    product_id: str | None,
+    min_purchase: float,
+    inactive: bool,
+    dry_run: bool,
+) -> None:
+    """Create a global or product discount (owner-only)."""
+    try:
+        data = discount_ops.create_discount(
+            ctx.client,
+            name=name,
+            discount_type=discount_type,
+            value_type=value_type,
+            discount_value=discount_value,
+            product_id=product_id,
+            min_purchase_amount=min_purchase,
+            is_active=not inactive,
+            dry_run=dry_run,
+        )
+        _emit(ctx, data, title="Buat Diskon")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@discount.command("update")
+@click.argument("discount_id")
+@click.option("--name", default=None)
+@click.option("--value", "discount_value", type=float, default=None)
+@click.option("--min-purchase", type=float, default=None)
+@click.option("--active/--inactive", "is_active", default=None)
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def discount_update(
+    ctx: CliContext,
+    discount_id: str,
+    name: str | None,
+    discount_value: float | None,
+    min_purchase: float | None,
+    is_active: bool | None,
+    dry_run: bool,
+) -> None:
+    """Update an existing discount rule (owner-only)."""
+    patch: dict[str, Any] = {}
+    if name is not None:
+        patch["name"] = name.strip()
+    if discount_value is not None:
+        patch["discount_value"] = discount_value
+    if min_purchase is not None:
+        patch["min_purchase_amount"] = min_purchase
+    if is_active is not None:
+        patch["is_active"] = is_active
+    try:
+        data = discount_ops.update_discount(ctx.client, discount_id, patch, dry_run=dry_run)
+        _emit(ctx, data, title="Perbarui Diskon")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@discount.command("delete")
+@click.argument("discount_id")
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def discount_delete(ctx: CliContext, discount_id: str, dry_run: bool) -> None:
+    """Delete a discount rule by UUID (owner-only)."""
+    try:
+        data = discount_ops.delete_discount(ctx.client, discount_id, dry_run=dry_run)
+        _emit(ctx, data, title="Hapus Diskon")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+# ── AI (VELO) GROUP ───────────────────────────────────────────────────────────
+
+@cli.group()
+def ai() -> None:
+    """Velo AI operational command assistant (owner-only, 2-step HMAC confirmation)."""
+
+
+@ai.command("ask")
+@click.argument("prompt")
+@click.option("--confirmed", is_flag=True, default=False, help="Commit a previously proposed mutation using --confirm-token.")
+@click.option("--confirm-token", default=None, help="Signed HMAC confirmation token returned by Velo AI.")
+@click.option("--product-id", default=None, help="Optional clarification product UUID.")
+@click.option("--action", default=None, help="Optional clarification action (RESTOCK / REDUCE).")
+@click.option("--quantity", type=float, default=None, help="Optional clarification quantity.")
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def ai_ask(
+    ctx: CliContext,
+    prompt: str,
+    confirmed: bool,
+    confirm_token: str | None,
+    product_id: str | None,
+    action: str | None,
+    quantity: float | None,
+    dry_run: bool,
+) -> None:
+    """Query Velo AI or commit a confirmed stock/price command (owner-only)."""
+    try:
+        data = ai_ops.ask_velo(
+            ctx.client,
+            prompt,
+            confirmed=confirmed,
+            confirmation_token=confirm_token,
+            product_id=product_id,
+            action=action,
+            quantity=quantity,
+            dry_run=dry_run,
+        )
+        _emit(ctx, data, title="Velo AI")
     except Exception as err:  # noqa: BLE001
         _handle_error(ctx, err)
 

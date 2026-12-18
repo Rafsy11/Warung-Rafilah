@@ -481,6 +481,22 @@ export default function StoreSettingsTab({
     }
   };
 
+  const isServerSettingsDirty =
+    storeName.trim() !== settings.store_name ||
+    storeSubtitle.trim() !== settings.store_subtitle ||
+    storeAddress.trim() !== settings.store_address ||
+    storePhone.trim() !== settings.store_phone ||
+    qrisNmid.trim() !== settings.qris_nmid ||
+    qrisImageData !== settings.qris_image_data ||
+    receiptFooter.trim() !== settings.receipt_footer ||
+    printMode !== settings.print_mode ||
+    receiptPaperWidth !== settings.receipt_paper_width ||
+    autoPrintReceipt !== settings.auto_print_receipt ||
+    splitPaymentEnabled !== settings.split_payment_enabled ||
+    transferPaymentEnabled !== settings.transfer_payment_enabled ||
+    sessionDurationHours !== settings.session_duration_hours ||
+    rememberMeEnabled !== settings.remember_me_enabled;
+
   return (
     <section
       id="store-settings-tab"
@@ -494,7 +510,7 @@ export default function StoreSettingsTab({
               Pengaturan Toko &amp; Operasional
             </h2>
             <p className="text-xs text-on-surface-variant mt-0.5">
-              Identitas usaha, metode pembayaran kasir, QRIS merchant, dan printer struk.
+              Identitas usaha, metode bayar, QRIS, printer, durasi sesi login, cabang, dan privasi data.
             </p>
           </div>
           {loading && <Loader2 size={16} className="animate-spin text-on-surface-variant shrink-0 mt-1" />}
@@ -987,6 +1003,7 @@ export default function StoreSettingsTab({
                 </label>
                 <select
                   id="device-print-mode-override"
+                  name="device_print_mode_override"
                   value={devicePrefs.print_mode_override}
                   onChange={e => updateLocalDevicePref({ print_mode_override: e.target.value as PrintModeOverride })}
                   className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-xs text-on-surface focus:border-primary outline-none transition-colors"
@@ -1006,6 +1023,7 @@ export default function StoreSettingsTab({
                 </label>
                 <select
                   id="device-paper-width-override"
+                  name="device_paper_width_override"
                   value={String(devicePrefs.paper_width_override)}
                   onChange={e => {
                     const val = e.target.value === 'inherit' ? 'inherit' : (Number(e.target.value) as PaperWidthOverride);
@@ -1034,6 +1052,7 @@ export default function StoreSettingsTab({
               </span>
               <input
                 id="device-keep-screen-awake"
+                name="device_keep_screen_awake"
                 type="checkbox"
                 role="switch"
                 aria-checked={devicePrefs.keep_screen_awake}
@@ -1180,11 +1199,22 @@ export default function StoreSettingsTab({
             </div>
           </fieldset>
 
-          <div className="flex justify-end pt-1">
+          <div
+            className={`flex items-center justify-between gap-3 pt-2 ${
+              isServerSettingsDirty
+                ? 'sticky bottom-0 z-20 -mx-2 px-3 py-3 rounded-xl bg-surface-container/95 backdrop-blur-sm border border-outline-variant shadow-lg'
+                : 'justify-end'
+            }`}
+          >
+            {isServerSettingsDirty && (
+              <span className="text-xs font-medium text-on-surface-variant">
+                Ada perubahan pengaturan yang belum disimpan.
+              </span>
+            )}
             <button
               type="submit"
               disabled={saving}
-              className="min-h-[44px] px-6 py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-on-primary font-semibold text-sm transition-colors cursor-pointer flex items-center gap-2 disabled:opacity-50"
+              className="min-h-[44px] px-6 py-2.5 rounded-lg bg-primary hover:bg-primary-hover text-on-primary font-semibold text-sm transition-colors cursor-pointer flex items-center gap-2 disabled:opacity-50 ml-auto"
             >
               {saving ? (
                 <>
@@ -1241,6 +1271,7 @@ export default function StoreSettingsTab({
             </label>
             <input
               id="new-outlet-name"
+              name="new_outlet_name"
               type="text"
               required
               minLength={2}

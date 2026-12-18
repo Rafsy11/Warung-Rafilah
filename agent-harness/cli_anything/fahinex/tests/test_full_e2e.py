@@ -361,6 +361,47 @@ class TestCLISubprocessE2E:
                 assert json.loads(res.stdout)["format"] == "xlsx"
                 assert open(path, "rb").read().startswith(b"PK\x03\x04")
 
+            # 6f. Refined commands subprocess dry-run verification (checkout, discount, ai, stock convert, staff)
+            co_sub = self._run(
+                [
+                    *base_args,
+                    "sales",
+                    "checkout",
+                    "--manual",
+                    "Kopi Hitam:2:6000",
+                    "--method",
+                    "CASH",
+                    "--received",
+                    "15000",
+                    "--dry-run",
+                ]
+            )
+            assert co_sub.returncode == 0, co_sub.stderr
+            assert json.loads(co_sub.stdout)["payload"]["change_given"] == 3000.0
+
+            disc_sub = self._run(
+                [
+                    *base_args,
+                    "discount",
+                    "create",
+                    "--name",
+                    "Promo Akhir Pekan",
+                    "--type",
+                    "global",
+                    "--value-type",
+                    "percentage",
+                    "--value",
+                    "10",
+                    "--dry-run",
+                ]
+            )
+            assert disc_sub.returncode == 0, disc_sub.stderr
+            assert json.loads(disc_sub.stdout)["payload"]["name"] == "Promo Akhir Pekan"
+
+            ai_sub = self._run([*base_args, "ai", "ask", "jam tutup shift terakhir?", "--dry-run"])
+            assert ai_sub.returncode == 0, ai_sub.stderr
+            assert json.loads(ai_sub.stdout)["path"] == "/api/ai/command"
+
             # 7. Logout revokes session
             logout = self._run([*base_args, "auth", "logout"])
             assert logout.returncode == 0

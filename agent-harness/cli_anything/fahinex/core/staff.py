@@ -39,7 +39,7 @@ def create_staff(
     }
     if dry_run:
         return {"dry_run": True, "method": "POST", "path": "/api/staff", "payload": payload}
-    data = client.post("/api/staff", json_body=payload)
+    data, _ = client.post("/api/staff", json_body=payload)
     client.session.record_action(f"staff create {payload['username']}")
     return data
 

@@ -32,16 +32,26 @@ export interface ExpiryAlertModalProps {
 }
 
 function formatExpiryDateId(rawDate: string): string {
-  const isoPart = rawDate.slice(0, 10);
-  const [year, month, day] = isoPart.split('-').map(Number);
-  if (!year || !month || !day) return isoPart;
-  const dt = new Date(Date.UTC(year, month - 1, day));
+  const trimmed = rawDate.trim();
+  // Pure calendar date (YYYY-MM-DD): render directly without timezone shift
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const [year, month, day] = trimmed.split('-').map(Number);
+    const dt = new Date(Date.UTC(year, month - 1, day));
+    return new Intl.DateTimeFormat('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(dt);
+  }
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return trimmed.slice(0, 10);
   return new Intl.DateTimeFormat('id-ID', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
-    timeZone: 'UTC',
-  }).format(dt);
+    timeZone: 'Asia/Jakarta',
+  }).format(parsed);
 }
 
 /**

@@ -73,7 +73,6 @@ export default function ProductManagementTab({
   const hasMountedSearchRef = useRef(false);
   const searchListboxId = useId();
   const [nowDate] = useState(() => new Date());
-  const [sevenDaysLater] = useState(() => new Date(Date.now() + EXPIRING_WINDOW_DAYS * MS_PER_DAY));
   const todayIso = jakartaDate(nowDate);
 
   const [saving, setSaving] = useState(false);
@@ -137,7 +136,7 @@ export default function ProductManagementTab({
   const expiringAlertItems = useMemo<ExpiringProductItem[]>(() => {
     const items: ExpiringProductItem[] = [];
     for (const p of catalogPool) {
-      if (!p.nearest_expiry_date) continue;
+      if (!p.nearest_expiry_date || Number(p.stock_qty) <= 0) continue;
       const daysUntil = diffCalendarDays(p.nearest_expiry_date, todayIso);
       if (daysUntil <= EXPIRING_WINDOW_DAYS) {
         items.push({
@@ -1088,17 +1087,32 @@ export default function ProductManagementTab({
                             Titipan: {prod.consignment_supplier_name}
                           </span>
                         )}
-                        {prod.nearest_expiry_date && (
-                          <span className={`text-[0.6875rem] px-1.5 py-0.5 rounded w-fit leading-tight font-medium border ${
-                            new Date(prod.nearest_expiry_date) <= nowDate
-                              ? 'bg-error-container text-on-error-container border-error/25'
-                              : new Date(prod.nearest_expiry_date) <= sevenDaysLater
-                              ? 'bg-warning-container text-on-warning-container border-warning/25'
-                              : 'bg-surface-container-high text-on-surface-variant border-outline-variant'
-                          }`}>
-                            Kedaluwarsa: {new Date(prod.nearest_expiry_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
-                          </span>
-                        )}
+                        {prod.nearest_expiry_date && (() => {
+                          const expiryIso = prod.nearest_expiry_date.slice(0, 10);
+                          const todayWib = jakartaDate();
+                          const daysLeft = diffCalendarDays(expiryIso, todayWib);
+                          const [ey, em, ed] = expiryIso.split('-').map(Number);
+                          const expiryLabel =
+                            ey && em && ed
+                              ? new Intl.DateTimeFormat('id-ID', {
+                                  day: '2-digit',
+                                  month: 'short',
+                                  year: 'numeric',
+                                  timeZone: 'UTC',
+                                }).format(new Date(Date.UTC(ey, em - 1, ed)))
+                              : expiryIso;
+                          return (
+                            <span className={`text-[0.6875rem] px-1.5 py-0.5 rounded w-fit leading-tight font-medium border ${
+                              daysLeft <= 0
+                                ? 'bg-error-container text-on-error-container border-error/25'
+                                : daysLeft <= EXPIRING_WINDOW_DAYS
+                                ? 'bg-warning-container text-on-warning-container border-warning/25'
+                                : 'bg-surface-container-high text-on-surface-variant border-outline-variant'
+                            }`}>
+                              Kedaluwarsa: {expiryLabel}
+                            </span>
+                          );
+                        })()}
                       </div>
                     </td>
                     <td className="p-3 text-xs text-on-surface-variant">{normalizeCategoryDisplay(prod.category)}</td>

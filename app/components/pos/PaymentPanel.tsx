@@ -16,6 +16,7 @@ type PaymentPanelProps = {
   grandTotal:  number;
   onPay:       (method: PaymentMethod, received: number, splitCash?: number, splitQris?: number) => void;
   paying:      boolean;
+  isOffline?:  boolean;
   activeDiscounts?: Discount[];
   isMobileDrawer?: boolean;
   onCloseMobileDrawer?: () => void;
@@ -44,6 +45,7 @@ export default function PaymentPanel({
   grandTotal,
   onPay,
   paying,
+  isOffline = false,
   activeDiscounts,
   isMobileDrawer,
   onCloseMobileDrawer,
@@ -61,12 +63,16 @@ export default function PaymentPanel({
 
   const [discountInputVal, setDiscountInputVal] = useState('');
 
-  // Auto-reset active payment method if store owner disables it in Settings
+  // Auto-reset active payment method if store owner disables it in Settings or network goes offline
   useDeferredEffect(() => {
-    if ((method === 'SPLIT' && !splitEnabled) || (method === 'TRANSFER' && !transferEnabled)) {
+    if (
+      (isOffline && method !== 'CASH') ||
+      (method === 'SPLIT' && !splitEnabled) ||
+      (method === 'TRANSFER' && !transferEnabled)
+    ) {
       setMethod('CASH');
     }
-  }, [method, splitEnabled, transferEnabled]);
+  }, [isOffline, method, splitEnabled, transferEnabled]);
 
   // Sync discountInputVal with discount prop
   useDeferredEffect(() => {
@@ -100,10 +106,10 @@ export default function PaymentPanel({
   const change   = received - grandTotal;
 
   const canPay   = grandTotal > 0 && !paying && (
-    method === 'QRIS' ||
-    (method === 'TRANSFER' && transferEnabled) ||
+    (!isOffline && method === 'QRIS') ||
+    (!isOffline && method === 'TRANSFER' && transferEnabled) ||
     (method === 'CASH' && received >= grandTotal) ||
-    (method === 'SPLIT' && splitEnabled && splitCashAmount > 0 && splitQrisAmount > 0 && (splitCashAmount + splitQrisAmount) === grandTotal)
+    (!isOffline && method === 'SPLIT' && splitEnabled && splitCashAmount > 0 && splitQrisAmount > 0 && (splitCashAmount + splitQrisAmount) === grandTotal)
   );
   const presets  = useMemo(() => quickCashOptions(grandTotal), [grandTotal]);
 
@@ -377,24 +383,40 @@ export default function PaymentPanel({
 
         {/* ── Payment Method ───────────────────────────────────────────────── */}
         <div className="pos-payment-group flex flex-col gap-1.5 shrink-0">
-          <div className="text-xs font-medium text-on-surface-variant">Metode pembayaran</div>
+          <div className="flex items-center justify-between gap-2 text-xs font-medium text-on-surface-variant">
+            <span>Metode pembayaran</span>
+            {isOffline && (
+              <span className="px-1.5 py-0.5 rounded bg-warning-container text-on-warning-container border border-warning/30 text-[0.625rem] font-semibold">
+                Mode Offline · Tunai saja
+              </span>
+            )}
+          </div>
           <div className={`grid gap-1.5 ${availableMethods.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
-            {availableMethods.map(item => (
-              <button
-                key={item.id}
-                type="button"
-                aria-pressed={method === item.id}
-                onClick={() => setMethod(item.id)}
-                className={`border rounded-lg py-1.5 px-2 flex items-center justify-center gap-1.5 text-xs transition-colors cursor-pointer ${
-                  method === item.id
-                    ? 'bg-surface-container-high text-on-surface border-outline font-semibold'
-                    : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-medium'
-                }`}
-              >
-                {item.icon}
-                <span className="truncate">{item.label}</span>
-              </button>
-            ))}
+            {availableMethods.map(item => {
+              const disabledOffline = isOffline && item.id !== 'CASH';
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  disabled={disabledOffline}
+                  aria-pressed={method === item.id}
+                  title={disabledOffline ? 'Memerlukan koneksi internet' : undefined}
+                  onClick={() => {
+                    if (!disabledOffline) setMethod(item.id);
+                  }}
+                  className={`border rounded-lg py-1.5 px-2 flex items-center justify-center gap-1.5 text-xs transition-colors ${
+                    disabledOffline
+                      ? 'bg-surface-dim border-outline-variant/60 text-on-surface-variant/45 opacity-55 cursor-not-allowed'
+                      : method === item.id
+                      ? 'bg-surface-container-high text-on-surface border-outline font-semibold cursor-pointer'
+                      : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-medium cursor-pointer'
+                  }`}
+                >
+                  {item.icon}
+                  <span className="truncate">{item.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 

@@ -76,6 +76,7 @@ export default function ModalDialog({
   children,
 }: ModalDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const closingRef = useRef(false);
   const titleId = useId();
 
@@ -113,6 +114,21 @@ export default function ModalDialog({
       closingRef.current = false;
       if (!dialog.open) {
         dialog.showModal();
+        // Focus explicit [autofocus] target or first editable form control in dialog body
+        // instead of leaving initial keyboard focus on the header close button.
+        requestAnimationFrame(() => {
+          const bodyEl = bodyRef.current;
+          if (!bodyEl || !dialog.open) return;
+          const explicitTarget = dialog.querySelector<HTMLElement>('[autofocus]');
+          if (explicitTarget && !explicitTarget.hasAttribute('disabled')) {
+            explicitTarget.focus();
+            return;
+          }
+          const firstField = bodyEl.querySelector<HTMLElement>(
+            'input:not([type="hidden"]):not([disabled]):not([readonly]), select:not([disabled]), textarea:not([disabled])'
+          );
+          firstField?.focus();
+        });
       }
     } else if (dialog.open) {
       void requestAnimatedClose();
@@ -215,7 +231,7 @@ export default function ModalDialog({
         </button>
       </header>
 
-      <div className={bodyClassName}>
+      <div ref={bodyRef} className={bodyClassName}>
         {open ? children : null}
       </div>
 

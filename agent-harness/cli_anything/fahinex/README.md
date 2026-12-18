@@ -44,7 +44,11 @@ cli-anything-fahinex --json report export-financial-xlsx ./laporan-keuangan.xlsx
 cli-anything-fahinex --json report export-daily-xlsx ./laporan-harian.xlsx --date 2026-05-31
 
 # Preview mutating actions safely with --dry-run
+cli-anything-fahinex --json sales checkout --manual "Kopi Hitam:2:6000" --method CASH --received 15000 --dry-run
+cli-anything-fahinex --json discount create --name "Promo Akhir Pekan" --type global --value-type percentage --value 10 --dry-run
 cli-anything-fahinex --json stock adjust --product-id <UUID> --type restock --qty 10 --dry-run
+cli-anything-fahinex --json stock convert --source-id <SRC_UUID> --dest-id <DST_UUID> --source-qty 1 --ratio 24 --dry-run
+cli-anything-fahinex --json ai ask "jam tutup shift terakhir?" --dry-run
 cli-anything-fahinex --json settings update --split-payment --transfer-payment --paper-width 80 --session-hours 12 --no-remember-me --dry-run
 cli-anything-fahinex --json staff create --username gudang1 --full-name "Staf Gudang" --role warehouse --pin 123456 --outlet-id <OUTLET_UUID> --dry-run
 cli-anything-fahinex --json outlet create --name "Cabang Selatan" --paper-width 80 --dry-run

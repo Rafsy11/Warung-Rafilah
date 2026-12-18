@@ -120,7 +120,7 @@ export default function AppShell({
 
     const handleOffline = () => {
       if (wasOnlineRef.current !== false) {
-        showToast('Koneksi jaringan terputus. Pastikan server kasir lokal tetap aktif.', 'warning');
+        showToast('Koneksi terputus. Mode offline aktif — transaksi Tunai tetap dicatat lokal.', 'warning');
       }
       wasOnlineRef.current = false;
     };
@@ -384,7 +384,7 @@ export default function AppShell({
       const now = new Date();
       try {
         const timeString = now.toLocaleTimeString('en-US', { hour12: false, timeZone });
-        const dateString = now.toLocaleDateString('en-GB', {
+        const dateString = now.toLocaleDateString('id-ID', {
           day: 'numeric',
           month: 'short',
           year: 'numeric',
@@ -393,7 +393,7 @@ export default function AppShell({
         setTime(`${timeString} | ${dateString}`);
       } catch {
         const timeString = now.toLocaleTimeString('en-US', { hour12: false });
-        const dateString = now.toLocaleDateString('en-GB', {
+        const dateString = now.toLocaleDateString('id-ID', {
           day: 'numeric',
           month: 'short',
           year: 'numeric',

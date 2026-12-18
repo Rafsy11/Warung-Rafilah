@@ -232,10 +232,10 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
       <header className="flex flex-wrap items-center justify-between gap-3 mb-4 shrink-0 border-b border-outline-variant pb-3.5">
         <div>
           <h2 id="staff-management-heading" className="font-heading text-base sm:text-lg font-semibold text-on-surface">
-            Karyawan &amp; Akses Kasir
+            Karyawan &amp; Akses
           </h2>
           <p className="text-xs text-on-surface-variant mt-0.5">
-            Tambah akun kasir baru, reset PIN, atau nonaktifkan akses pegawai secara instan.
+            Tambah akun kasir, staf gudang, atau pemilik, atur penempatan cabang, dan kelola akses secara instan.
           </p>
         </div>
 
@@ -404,7 +404,7 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
         onClose={() => { if (!saving) setFormOpen(false); }}
         dismissible={!saving}
         title={editing ? `Edit Karyawan: ${editing.username}` : 'Tambah Akun Karyawan'}
-        subtitle={editing ? 'Kosongkan PIN jika tidak ingin mengubah password.' : 'Buat kredensial masuk untuk kasir atau pemilik baru.'}
+        subtitle={editing ? 'Kosongkan PIN jika tidak ingin mengubah password.' : 'Buat kredensial masuk untuk kasir, staf gudang, atau pemilik baru.'}
         icon={editing ? <KeyRound size={18} aria-hidden="true" /> : <UserCog size={18} aria-hidden="true" />}
         maxWidth="28rem"
         footer={

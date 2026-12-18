@@ -120,6 +120,72 @@ def procurement_list(client: FahinexClient) -> dict[str, Any]:
     return client.get("/api/products/procurement-list")
 
 
+def list_pricing_tiers(client: FahinexClient, product_id: str) -> dict[str, Any]:
+    """List wholesale pricing tiers for a product via GET /api/products/[id]/tiers."""
+    return client.get(f"/api/products/{product_id}/tiers")
+
+
+def price_history(client: FahinexClient, product_id: str) -> dict[str, Any]:
+    """Fetch sell/cost price change history for a product via GET /api/products/[id]/price-history (owner-only)."""
+    return client.get(f"/api/products/{product_id}/price-history")
+
+
+def import_products_csv(
+    client: FahinexClient,
+    csv_path: str,
+    *,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Parse a local CSV file (max 500 rows) and batch-upsert via POST /api/products/import-csv (owner-only)."""
+    abs_path = os.path.abspath(csv_path)
+    if not os.path.isfile(abs_path):
+        raise ValueError(f"File CSV tidak ditemukan: {abs_path}")
+
+    rows: list[dict[str, Any]] = []
+    with open(abs_path, encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f)
+        for raw in reader:
+            norm = {str(k or "").strip().lower(): str(v or "").strip() for k, v in raw.items()}
+            barcode = norm.get("barcode", "")
+            name = norm.get("name") or norm.get("nama") or norm.get("nama_barang") or ""
+            sell_raw = norm.get("sell_price") or norm.get("harga_jual") or "0"
+            cost_raw = norm.get("cost_price") or norm.get("harga_modal") or "0"
+            stock_raw = norm.get("stock_qty") or norm.get("stok") or "0"
+            reorder_raw = norm.get("reorder_threshold") or norm.get("batas_min") or "5"
+            if not barcode or not name:
+                continue
+            rows.append(
+                {
+                    "barcode": barcode,
+                    "name": name,
+                    "category": norm.get("category") or norm.get("kategori") or "Umum",
+                    "unit": norm.get("unit") or norm.get("satuan") or "pcs",
+                    "cost_price": float(cost_raw or 0),
+                    "sell_price": float(sell_raw or 0),
+                    "stock_qty": float(stock_raw or 0),
+                    "reorder_threshold": float(reorder_raw or 5),
+                }
+            )
+
+    if not rows:
+        raise ValueError("File CSV tidak memiliki baris produk valid (wajib kolom barcode, name, sell_price).")
+    if len(rows) > 500:
+        raise ValueError(f"Maksimal 500 baris per batch impor CSV (ditemukan {len(rows)}).")
+
+    payload = {"rows": rows}
+    if dry_run:
+        return {
+            "dry_run": True,
+            "method": "POST",
+            "path": "/api/products/import-csv",
+            "rows_count": len(rows),
+            "payload": payload,
+        }
+    data, _ = client.post("/api/products/import-csv", json_body=payload)
+    client.session.record_action(f"product import-csv count={len(rows)}")
+    return data
+
+
 def export_products_csv(
     client: FahinexClient,
     output_path: str,

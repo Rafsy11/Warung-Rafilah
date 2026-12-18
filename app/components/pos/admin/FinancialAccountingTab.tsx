@@ -185,6 +185,8 @@ export default function FinancialAccountingTab() {
           <div className="fahinex-input-group flex items-center gap-1.5 bg-surface-container-low px-2.5 py-1.5 rounded-lg border border-outline-variant text-xs">
             <span className="text-[0.6875rem] font-medium text-on-surface-variant hidden sm:inline">Dari</span>
             <input
+              id="report-start-date"
+              name="startDate"
               type="date"
               aria-label="Tanggal mulai"
               value={startDate}
@@ -208,6 +210,8 @@ export default function FinancialAccountingTab() {
             />
             <span className="text-on-surface-variant text-xs">–</span>
             <input
+              id="report-end-date"
+              name="endDate"
               type="date"
               aria-label="Tanggal selesai"
               value={endDate}

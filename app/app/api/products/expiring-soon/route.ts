@@ -24,12 +24,14 @@ export async function GET(req: NextRequest) {
   try {
     const { rows } = await tenantQuery(
       tenantCtx,
-      `SELECT id, barcode, name, category, unit, stock_qty, nearest_expiry_date,
-              (nearest_expiry_date - CURRENT_DATE) as days_until_expiry
+      `SELECT id, barcode, name, category, unit, stock_qty,
+              TO_CHAR(nearest_expiry_date, 'YYYY-MM-DD') AS nearest_expiry_date,
+              (nearest_expiry_date - (NOW() AT TIME ZONE 'Asia/Jakarta')::date)::int AS days_until_expiry
        FROM warung.products
        WHERE is_active = true
+         AND stock_qty > 0
          AND nearest_expiry_date IS NOT NULL
-         AND nearest_expiry_date <= CURRENT_DATE + $1::int
+         AND nearest_expiry_date <= (NOW() AT TIME ZONE 'Asia/Jakarta')::date + $1::int
        ORDER BY nearest_expiry_date ASC`,
       [days],
       { readOnly: true }

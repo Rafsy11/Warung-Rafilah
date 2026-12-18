@@ -164,6 +164,10 @@ class FahinexClient:
         data, _ = self.request("PUT", path, json_body=json_body)
         return data
 
+    def put(self, path: str, *, json_body: Any = None) -> dict[str, Any]:
+        data, _ = self.request("PUT", path, json_body=json_body)
+        return data
+
     def delete(self, path: str, *, json_body: Any = None) -> dict[str, Any]:
         data, _ = self.request("DELETE", path, json_body=json_body)
         return data

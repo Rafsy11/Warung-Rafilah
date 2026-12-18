@@ -23,6 +23,7 @@ export interface WarungReceiptData {
   split_qris_amount?: number;
   change: number;
   timestamp: Date | string;
+  offline_pending?: boolean;
 }
 
 export type ReceiptData = WarungReceiptData;
@@ -112,7 +113,12 @@ export function buildPrintableReceiptHtml(
       `;
     }
 
+    const offlineBannerHtml = data.offline_pending
+      ? `<div class="offline-banner">[OFFLINE - MENUNGGU SINKRONISASI]</div>`
+      : '';
+
     bodyRows = `
+      ${offlineBannerHtml}
       <div class="meta">
         <div class="row"><span>Tgl</span><span class="nowrap">${escapeHtml(dateStr)} ${escapeHtml(timeStr)}</span></div>
         <div class="row"><span>Kasir</span><span class="meta-val">${escapeHtml(data.cashier)}</span></div>
@@ -155,6 +161,7 @@ export function buildPrintableReceiptHtml(
     .nowrap { white-space: nowrap; }
     .meta-val { text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .meta-code { white-space: nowrap; font-size: ${data.transaction_code.length > 20 ? 9 : baseFontSizePx}px; letter-spacing: -0.02em; }
+    .offline-banner { text-align: center; font-weight: 800; font-size: 10px; border: 1px dashed #000; padding: 3px 4px; margin-bottom: 6px; }
     .item { margin-bottom: 4px; }
     .item-name { font-weight: 600; word-break: break-word; }
     .total { font-size: 12px; font-weight: 800; margin: 2px 0; }
