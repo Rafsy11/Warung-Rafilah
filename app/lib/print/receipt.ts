@@ -8,7 +8,18 @@ import {
   type ReceiptPaperWidth,
   type StoreSettings,
 } from '@/lib/store-settings-types';
+import type { EffectivePrintSettings } from '@/lib/device/device-preferences';
+import {
+  isTauriDesktop,
+  openCashDrawerNative,
+  printRawEscPosNative,
+  type NativePrinterOverride,
+} from '@/lib/desktop/tauri-bridge';
 import { printViaBluetooth } from '@/lib/print/bluetooth';
+import { generateEscPosCommands } from '@/lib/print/escpos';
+
+const PAPER_WIDTH_58_COLS = 32;
+const PAPER_WIDTH_80_COLS = 48;
 
 export interface WarungReceiptData {
   type: 'warung';
@@ -24,6 +35,14 @@ export interface WarungReceiptData {
   change: number;
   timestamp: Date | string;
   offline_pending?: boolean;
+  customer_id?: string | null;
+  customer_name?: string | null;
+  customer_phone?: string | null;
+  loyalty_reward_discount?: number;
+  loyalty_stamps_earned?: number;
+  loyalty_stamps_redeemed?: number;
+  loyalty_stamp_balance?: number;
+  loyalty_stamps_target?: number;
 }
 
 export type ReceiptData = WarungReceiptData;
@@ -81,10 +100,12 @@ export function buildPrintableReceiptHtml(
       `)
       .join('');
 
+    const totalDiscount = (data.discount || 0) + (data.loyalty_reward_discount || 0);
     const discountHtml =
-      data.discount && data.discount > 0
-        ? `<div class="row"><span>Subtotal</span><span>${fmtRp(data.total + data.discount)}</span></div>
-           <div class="row"><span>Diskon</span><span>-${fmtRp(data.discount)}</span></div>`
+      totalDiscount > 0
+        ? `<div class="row"><span>Subtotal</span><span>${fmtRp(data.total + totalDiscount)}</span></div>
+           ${data.discount && data.discount > 0 ? `<div class="row"><span>Diskon</span><span>-${fmtRp(data.discount)}</span></div>` : ''}
+           ${data.loyalty_reward_discount && data.loyalty_reward_discount > 0 ? `<div class="row"><span>Reward Stempel</span><span>-${fmtRp(data.loyalty_reward_discount)}</span></div>` : ''}`
         : '';
 
     const method = data.payment_method.toUpperCase();
@@ -117,12 +138,22 @@ export function buildPrintableReceiptHtml(
       ? `<div class="offline-banner">[OFFLINE - MENUNGGU SINKRONISASI]</div>`
       : '';
 
+    const memberMetaHtml = data.customer_name
+      ? `<div class="row"><span>Member</span><span class="meta-val">${escapeHtml(data.customer_name)}</span></div>`
+      : '';
+
+    const loyaltyFooterHtml =
+      typeof data.loyalty_stamp_balance === 'number' && typeof data.loyalty_stamps_target === 'number'
+        ? `<hr /><div class="row"><span>Stempel Member</span><span class="bold">${data.loyalty_stamp_balance}/${data.loyalty_stamps_target}</span></div>`
+        : '';
+
     bodyRows = `
       ${offlineBannerHtml}
       <div class="meta">
         <div class="row"><span>Tgl</span><span class="nowrap">${escapeHtml(dateStr)} ${escapeHtml(timeStr)}</span></div>
         <div class="row"><span>Kasir</span><span class="meta-val">${escapeHtml(data.cashier)}</span></div>
         <div class="row"><span>No</span><span class="meta-code">${escapeHtml(data.transaction_code)}</span></div>
+        ${memberMetaHtml}
       </div>
       <hr />
       <div class="items">${itemsHtml}</div>
@@ -131,6 +162,7 @@ export function buildPrintableReceiptHtml(
       <div class="row total"><span>TOTAL</span><span>${fmtRp(data.total)}</span></div>
       <hr />
       ${paymentHtml}
+      ${loyaltyFooterHtml}
     `;
   }
 
@@ -213,16 +245,53 @@ function printViaBrowserIframe(data: ReceiptData, store?: Partial<StoreSettings>
 }
 
 /**
- * Dispatches a receipt to the configured printer transport (`browser`, `bluetooth`, or `cups`).
+ * Triggers the native Tauri RJ-11 cash drawer pulse when running inside the desktop shell.
+ *
+ * @param overrideConfig - Optional unsaved printer configuration override for testing.
+ * @returns `true` if the native drawer kick succeeded, otherwise `false`.
+ * @example
+ * await openCashDrawerIfSupported();
+ */
+export async function openCashDrawerIfSupported(
+  overrideConfig?: NativePrinterOverride
+): Promise<boolean> {
+  if (!isTauriDesktop()) return false;
+  try {
+    const result = await openCashDrawerNative(overrideConfig);
+    return result.ok;
+  } catch (err) {
+    console.warn('Native cash drawer kick failed:', err);
+    return false;
+  }
+}
+
+/**
+ * Dispatches a receipt to the configured printer transport (`browser`, `bluetooth`, `cups`, or `native_desktop`).
  *
  * @param data - Typed receipt data (warung or agent).
- * @param store - Current StoreSettings determining printer mode and branding.
+ * @param store - Current StoreSettings or EffectivePrintSettings determining printer mode and branding.
  * @example
- * printReceipt(receiptData, storeSettings);
+ * printReceipt(receiptData, effectivePrintSettings);
  */
-export function printReceipt(data: ReceiptData, store?: Partial<StoreSettings>): void {
+export function printReceipt(data: ReceiptData, store?: Partial<EffectivePrintSettings>): void {
   const mode = store?.print_mode || DEFAULT_STORE_SETTINGS.print_mode;
   const paperWidth: ReceiptPaperWidth = store?.receipt_paper_width === 80 ? 80 : 58;
+  const storeSettings = store as Partial<StoreSettings> | undefined;
+
+  if (mode === 'native_desktop') {
+    if (!isTauriDesktop()) {
+      console.warn('Native desktop print selected outside Tauri, falling back to browser print.');
+      printViaBrowserIframe(data, storeSettings);
+      return;
+    }
+    const charWidth = paperWidth === 80 ? PAPER_WIDTH_80_COLS : PAPER_WIDTH_58_COLS;
+    const payload = generateEscPosCommands(data, charWidth, storeSettings, { kickCashDrawer: true });
+    void printRawEscPosNative(payload).catch(err => {
+      console.warn('Native desktop print failed, falling back to browser print:', err);
+      printViaBrowserIframe(data, storeSettings);
+    });
+    return;
+  }
 
   if (mode === 'cups') {
     fetch('/api/print', {
@@ -242,12 +311,12 @@ export function printReceipt(data: ReceiptData, store?: Partial<StoreSettings>):
   }
 
   if (mode === 'bluetooth') {
-    void printViaBluetooth(data, store).catch(err => {
+    void printViaBluetooth(data, storeSettings).catch(err => {
       console.warn('Bluetooth print failed, falling back to browser print:', err);
-      printViaBrowserIframe(data, store);
+      printViaBrowserIframe(data, storeSettings);
     });
     return;
   }
 
-  printViaBrowserIframe(data, store);
+  printViaBrowserIframe(data, storeSettings);
 }

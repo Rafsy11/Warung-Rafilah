@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireRole, resolveTenantContext } from '@/lib/rbac';
 import { withTenantRead } from '@/lib/transaction';
 import { apiError, parseUuidParam } from '@/lib/api/response';
+import { DEFAULT_LOYALTY_PROGRAM } from '@/lib/loyalty/whatsapp-receipt';
 
 /**
  * GET /api/sales/[id]
@@ -38,6 +39,13 @@ export async function GET(
            s.transaction_code,
            s.subtotal::float AS subtotal,
            COALESCE(s.discount, 0)::float AS discount,
+           COALESCE(s.loyalty_reward_discount, 0)::float AS loyalty_reward_discount,
+           COALESCE(s.loyalty_stamps_earned, 0)::int AS loyalty_stamps_earned,
+           COALESCE(s.loyalty_stamps_redeemed, 0)::int AS loyalty_stamps_redeemed,
+           s.customer_id,
+           c.name AS customer_name,
+           c.phone AS customer_phone,
+           c.stamp_balance AS customer_stamp_balance,
            s.total_amount::float AS total_amount,
            s.payment_method,
            COALESCE(s.payment_received, 0)::float AS payment_received,
@@ -49,6 +57,7 @@ export async function GET(
            COALESCE(u.full_name, u.username, 'Kasir') AS cashier_name
          FROM warung.sales s
          LEFT JOIN core.users u ON u.id = s.cashier_id
+         LEFT JOIN warung.customers c ON c.id = s.customer_id
          WHERE s.id = $1${scopeClause}
          LIMIT 1`,
         saleParams
@@ -57,6 +66,11 @@ export async function GET(
       if (saleRes.rows.length === 0) {
         return null;
       }
+
+      const progRes = await client.query(
+        'SELECT stamps_target FROM warung.loyalty_programs LIMIT 1'
+      );
+      const stampsTarget = Number(progRes.rows[0]?.stamps_target ?? DEFAULT_LOYALTY_PROGRAM.stamps_target);
 
       const itemsRes = await client.query(
         `SELECT
@@ -71,7 +85,7 @@ export async function GET(
         [id]
       );
 
-      return { sale: saleRes.rows[0], itemRows: itemsRes.rows };
+      return { sale: saleRes.rows[0], itemRows: itemsRes.rows, stampsTarget };
     });
 
     if (!result) {
@@ -99,6 +113,21 @@ export async function GET(
         split_qris_amount: s.split_qris_amount || undefined,
         change: s.change_given,
         timestamp: s.created_at,
+        ...(s.customer_id
+          ? {
+              customer_id: s.customer_id,
+              customer_name: s.customer_name,
+              customer_phone: s.customer_phone,
+              loyalty_reward_discount: Number(s.loyalty_reward_discount || 0),
+              loyalty_stamps_earned: Number(s.loyalty_stamps_earned || 0),
+              loyalty_stamps_redeemed: Number(s.loyalty_stamps_redeemed || 0),
+              loyalty_stamp_balance:
+                s.customer_stamp_balance !== null && s.customer_stamp_balance !== undefined
+                  ? Number(s.customer_stamp_balance)
+                  : undefined,
+              loyalty_stamps_target: result.stampsTarget,
+            }
+          : {}),
       },
     });
   } catch (err) {

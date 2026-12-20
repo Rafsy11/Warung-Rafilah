@@ -362,7 +362,7 @@ export default function ProductConversionTab({
         <form onSubmit={handleSubmitConversion} className="flex flex-col gap-4">
           {/* Source Product Search */}
           <div className="flex flex-col gap-1.5 relative">
-            <label className="text-xs font-medium text-on-surface-variant">
+            <label htmlFor="conv-source-search" className="text-xs font-medium text-on-surface-variant">
               Produk asal (bungkus / dus) *
             </label>
             {selectedSourceProduct ? (
@@ -385,6 +385,8 @@ export default function ProductConversionTab({
             ) : (
               <>
                 <input
+                  id="conv-source-search"
+                  name="conversion_source_search"
                   type="text"
                   placeholder="Cari produk asal..."
                   value={sourceSearch}
@@ -419,7 +421,7 @@ export default function ProductConversionTab({
 
           {/* Destination Product Search */}
           <div className="flex flex-col gap-1.5 relative">
-            <label className="text-xs font-medium text-on-surface-variant">
+            <label htmlFor="conv-dest-search" className="text-xs font-medium text-on-surface-variant">
               Produk tujuan (batangan / satuan) *
             </label>
             {selectedDestProduct ? (
@@ -442,6 +444,8 @@ export default function ProductConversionTab({
             ) : (
               <>
                 <input
+                  id="conv-dest-search"
+                  name="conversion_dest_search"
                   type="text"
                   placeholder="Cari produk tujuan..."
                   value={destSearch}
@@ -477,8 +481,10 @@ export default function ProductConversionTab({
           {/* Conversion Values */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-medium text-on-surface-variant">Jumlah bungkus *</label>
+              <label htmlFor="conv-source-qty" className="text-xs font-medium text-on-surface-variant">Jumlah bungkus *</label>
               <input
+                id="conv-source-qty"
+                name="conversion_source_qty"
                 type="number"
                 min="1"
                 value={convertSourceQty}
@@ -489,8 +495,10 @@ export default function ProductConversionTab({
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <label className="text-xs font-medium text-on-surface-variant">Rasio (isi per kemasan) *</label>
+              <label htmlFor="conv-ratio" className="text-xs font-medium text-on-surface-variant">Rasio (isi per kemasan) *</label>
               <input
+                id="conv-ratio"
+                name="conversion_ratio"
                 type="number"
                 min="1"
                 placeholder="Misal: 12"
@@ -505,8 +513,10 @@ export default function ProductConversionTab({
 
           {/* Notes */}
           <div className="flex flex-col gap-1.5">
-            <label className="text-xs font-medium text-on-surface-variant">Catatan opsional</label>
+            <label htmlFor="conv-note" className="text-xs font-medium text-on-surface-variant">Catatan opsional</label>
             <input
+              id="conv-note"
+              name="conversion_note"
               type="text"
               placeholder="Misal: Buka bungkus baru"
               value={convertNote}
@@ -562,7 +572,7 @@ export default function ProductConversionTab({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {/* Source Product */}
             <div className="flex flex-col gap-1.5 relative text-left">
-              <label className="text-xs font-medium text-on-surface-variant">Produk kemasan besar *</label>
+              <label htmlFor="map-source-search" className="text-xs font-medium text-on-surface-variant">Produk kemasan besar *</label>
               {mapSourceProduct ? (
                 <div className="flex justify-between items-center bg-surface-container border border-outline-variant rounded-lg px-2.5 py-2 text-xs">
                   <span className="font-semibold text-on-surface truncate">{mapSourceProduct.name}</span>
@@ -571,6 +581,8 @@ export default function ProductConversionTab({
               ) : (
                 <>
                   <input
+                    id="map-source-search"
+                    name="map_source_search"
                     type="text"
                     placeholder="Misal: Rokok Bungkus"
                     value={mapSourceSearch}
@@ -602,7 +614,7 @@ export default function ProductConversionTab({
 
             {/* Dest Product */}
             <div className="flex flex-col gap-1.5 relative text-left">
-              <label className="text-xs font-medium text-on-surface-variant">Produk satuan eceran *</label>
+              <label htmlFor="map-dest-search" className="text-xs font-medium text-on-surface-variant">Produk satuan eceran *</label>
               {mapDestProduct ? (
                 <div className="flex justify-between items-center bg-surface-container border border-outline-variant rounded-lg px-2.5 py-2 text-xs">
                   <span className="font-semibold text-on-surface truncate">{mapDestProduct.name}</span>
@@ -611,6 +623,8 @@ export default function ProductConversionTab({
               ) : (
                 <>
                   <input
+                    id="map-dest-search"
+                    name="map_dest_search"
                     type="text"
                     placeholder="Misal: Rokok Batangan"
                     value={mapDestSearch}
@@ -643,8 +657,10 @@ export default function ProductConversionTab({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
             <div className="flex flex-col gap-1.5 sm:col-span-2 text-left">
-              <label className="text-xs font-medium text-on-surface-variant">Rasio konversi (1 kemasan = N satuan) *</label>
+              <label htmlFor="map-conversion-ratio" className="text-xs font-medium text-on-surface-variant">Rasio konversi (1 kemasan = N satuan) *</label>
               <input
+                id="map-conversion-ratio"
+                name="map_conversion_ratio"
                 type="number"
                 min="1"
                 placeholder="Misal: 12"
@@ -714,6 +730,8 @@ export default function ProductConversionTab({
                     <td className="p-2.5">
                       <div className="flex items-center justify-center gap-1.5">
                         <input
+                          id={`quick-convert-qty-${m.id}`}
+                          name={`quick_convert_qty_${m.id}`}
                           type="number"
                           min="1"
                           aria-label={`Jumlah pecah ${m.source_name}`}

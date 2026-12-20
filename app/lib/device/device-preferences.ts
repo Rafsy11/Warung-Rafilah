@@ -6,7 +6,11 @@ import {
   type StoreSettings,
 } from '@/lib/store-settings-types';
 
-export type PrintModeOverride = 'inherit' | PrintMode;
+export type PrintModeOverride = 'inherit' | PrintMode | 'native_desktop';
+export type EffectivePrintMode = PrintMode | 'native_desktop';
+export type EffectivePrintSettings = Omit<StoreSettings, 'print_mode'> & {
+  print_mode: EffectivePrintMode;
+};
 export type PaperWidthOverride = 'inherit' | ReceiptPaperWidth;
 export type CameraPlatform = 'ios' | 'android' | 'desktop';
 
@@ -69,8 +73,8 @@ export function normalizeDevicePreferences(raw: unknown): DevicePrintPreferences
 
   const rawPrintMode = input.print_mode_override;
   const printModeOverride: PrintModeOverride =
-    rawPrintMode === 'inherit'
-      ? 'inherit'
+    rawPrintMode === 'inherit' || rawPrintMode === 'native_desktop'
+      ? rawPrintMode
       : typeof rawPrintMode === 'string' && VALID_PRINT_MODES.includes(rawPrintMode as PrintMode)
         ? (rawPrintMode as PrintMode)
         : DEFAULT_DEVICE_PREFERENCES.print_mode_override;
@@ -158,7 +162,7 @@ export function writeDevicePreferences(
 export function resolveEffectivePrintSettings(
   storeSettings: StoreSettings,
   devicePrefs: DevicePrintPreferences
-): StoreSettings {
+): EffectivePrintSettings {
   return {
     ...storeSettings,
     print_mode:

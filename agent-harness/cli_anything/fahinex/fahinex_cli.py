@@ -14,7 +14,10 @@ from cli_anything.fahinex import __version__
 from cli_anything.fahinex.core import (
     ai as ai_ops,
     auth as auth_ops,
+    customers as customer_ops,
+    desktop as desktop_ops,
     discounts as discount_ops,
+    expenses as expense_ops,
     outlets as outlet_ops,
     products as product_ops,
     reports as report_ops,
@@ -114,6 +117,9 @@ REPL_COMMANDS = {
     "tenant export": "Export full tenant JSON data snapshot (owner)",
     "settings get": "Inspect store settings",
     "settings update": "Update store profile, payment toggles, and paper width",
+    "desktop doctor": "Check Tauri v2 desktop build toolchain and runtime",
+    "desktop config show": "Show local desktop-config.json for com.fahinex.pos",
+    "desktop config set": "Update local desktop-config.json safely",
     "help": "Show command reference",
     "quit / exit": "Leave interactive REPL",
 }
@@ -728,6 +734,8 @@ def _parse_checkout_items(
 @click.option("--discount", type=float, default=0.0, help="Transaction discount (IDR).")
 @click.option("--split-cash", type=float, default=None, help="Cash portion for SPLIT payment.")
 @click.option("--split-qris", type=float, default=None, help="QRIS portion for SPLIT payment.")
+@click.option("--customer-id", default=None, help="Optional Loyalty Stamp member UUID.")
+@click.option("--redeem-loyalty", is_flag=True, default=False, help="Redeem eligible member stamps for reward discount.")
 @click.option("--checkout-key", default=None, help="Optional idempotent UUID checkout key.")
 @click.option("--dry-run", is_flag=True, default=False)
 @click.pass_obj
@@ -740,6 +748,8 @@ def sales_checkout(
     discount: float,
     split_cash: float | None,
     split_qris: float | None,
+    customer_id: str | None,
+    redeem_loyalty: bool,
     checkout_key: str | None,
     dry_run: bool,
 ) -> None:
@@ -754,6 +764,8 @@ def sales_checkout(
             discount=discount,
             split_cash_amount=split_cash,
             split_qris_amount=split_qris,
+            customer_id=customer_id,
+            redeem_loyalty_reward=redeem_loyalty,
             checkout_key=checkout_key,
             dry_run=dry_run,
         )
@@ -1307,6 +1319,248 @@ def staff_update(
         _handle_error(ctx, err)
 
 
+# ── CUSTOMER (LOYALTY STAMP CRM) GROUP ────────────────────────────────────────
+
+@cli.group()
+def customer() -> None:
+    """Loyalty Stamp member directory, enrollment, and stamp audit ledger (non-bon)."""
+
+
+@customer.command("list")
+@click.option("--search", default=None, help="Search by member name, phone, or last 4 digits.")
+@click.option("--limit", type=int, default=50)
+@click.pass_obj
+def customer_list(ctx: CliContext, search: str | None, limit: int) -> None:
+    """List active loyalty members."""
+    try:
+        data = customer_ops.list_customers(ctx.client, search=search, limit=limit)
+        items = data.get("items") or []
+        rows = [
+            [
+                str(c.get("name", "")),
+                str(c.get("phone", "") or ""),
+                str(c.get("stamp_balance", 0)),
+                str(c.get("total_visits", 0)),
+            ]
+            for c in items[:30]
+        ]
+        _emit_table(ctx, data, ["Nama", "No. HP", "Stempel", "Kunjungan"], rows, title="Daftar Member Stempel")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@customer.command("get")
+@click.argument("customer_id")
+@click.pass_obj
+def customer_get(ctx: CliContext, customer_id: str) -> None:
+    """Inspect a member profile and stamp audit ledger."""
+    try:
+        data = customer_ops.get_customer(ctx.client, customer_id)
+        _emit(ctx, data, title="Detail & Riwayat Stempel Member")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@customer.command("create")
+@click.option("--phone", required=True, help="Indonesian phone/WhatsApp number (e.g. 081234567890).")
+@click.option("--name", default=None, help="Optional member display name.")
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def customer_create(ctx: CliContext, phone: str, name: str | None, dry_run: bool) -> None:
+    """Enroll a new Loyalty Stamp member."""
+    try:
+        data = customer_ops.create_customer(ctx.client, phone=phone, name=name, dry_run=dry_run)
+        _emit(ctx, data, title="Daftar Member Baru")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@customer.command("update")
+@click.argument("customer_id")
+@click.option("--name", default=None)
+@click.option("--phone", default=None)
+@click.option("--stamp-delta", type=int, default=None, help="Owner-only manual stamp delta (-50..50, non-zero).")
+@click.option("--stamp-note", default=None, help="Audit note for manual stamp adjustment.")
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def customer_update(
+    ctx: CliContext,
+    customer_id: str,
+    name: str | None,
+    phone: str | None,
+    stamp_delta: int | None,
+    stamp_note: str | None,
+    dry_run: bool,
+) -> None:
+    """Update member profile or adjust stamps (stamp adjustment is owner-only)."""
+    patch: dict[str, Any] = {}
+    if name is not None:
+        patch["name"] = name
+    if phone is not None:
+        patch["phone"] = phone
+    if stamp_delta is not None:
+        patch["stamp_delta"] = stamp_delta
+    if stamp_note is not None:
+        patch["stamp_note"] = stamp_note
+    try:
+        data = customer_ops.update_customer(ctx.client, customer_id, patch, dry_run=dry_run)
+        _emit(ctx, data, title="Perbarui Member")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@customer.command("delete")
+@click.argument("customer_id")
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def customer_delete(ctx: CliContext, customer_id: str, dry_run: bool) -> None:
+    """Soft-deactivate a member (owner-only)."""
+    try:
+        data = customer_ops.delete_customer(ctx.client, customer_id, dry_run=dry_run)
+        _emit(ctx, data, title="Nonaktifkan Member")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+# ── LOYALTY PROGRAM GROUP ─────────────────────────────────────────────────────
+
+@cli.group()
+def loyalty() -> None:
+    """Tenant Loyalty Stamp program rules configuration."""
+
+
+@loyalty.command("get")
+@click.pass_obj
+def loyalty_get(ctx: CliContext) -> None:
+    """Read active Loyalty Stamp program configuration."""
+    try:
+        data = customer_ops.get_loyalty_settings(ctx.client)
+        _emit(ctx, data, title="Aturan Program Stempel")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@loyalty.command("update")
+@click.option("--enabled/--disabled", "enabled", default=None)
+@click.option("--program-name", default=None)
+@click.option("--stamps-target", type=int, default=None, help="Stamps required for reward (2-50).")
+@click.option("--min-spend", type=float, default=None, help="Minimum purchase amount per stamp (IDR).")
+@click.option("--reward-amount", type=float, default=None, help="Discount value when redeeming reward (IDR).")
+@click.option("--earn-on-redemption/--no-earn-on-redemption", "earn_on_redemption", default=None)
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def loyalty_update(
+    ctx: CliContext,
+    enabled: bool | None,
+    program_name: str | None,
+    stamps_target: int | None,
+    min_spend: float | None,
+    reward_amount: float | None,
+    earn_on_redemption: bool | None,
+    dry_run: bool,
+) -> None:
+    """Update tenant Loyalty Stamp program rules (owner-only)."""
+    patch: dict[str, Any] = {}
+    if enabled is not None:
+        patch["enabled"] = enabled
+    if program_name is not None:
+        patch["program_name"] = program_name
+    if stamps_target is not None:
+        patch["stamps_target"] = stamps_target
+    if min_spend is not None:
+        patch["min_spend_per_stamp"] = min_spend
+    if reward_amount is not None:
+        patch["reward_discount_amount"] = reward_amount
+    if earn_on_redemption is not None:
+        patch["earn_on_redemption"] = earn_on_redemption
+    try:
+        data = customer_ops.update_loyalty_settings(ctx.client, patch, dry_run=dry_run)
+        _emit(ctx, data, title="Perbarui Program Stempel")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+# ── EXPENSE (OPEX) GROUP ──────────────────────────────────────────────────────
+
+@cli.group()
+def expense() -> None:
+    """Operational Expenses (OPEX) ledger feeding Net Profit reports (owner-only)."""
+
+
+@expense.command("list")
+@click.option("--start-date", default=None, help="YYYY-MM-DD (WIB, max today).")
+@click.option("--end-date", default=None, help="YYYY-MM-DD (WIB, max today).")
+@click.pass_obj
+def expense_list(ctx: CliContext, start_date: str | None, end_date: str | None) -> None:
+    """List operational expenses in a date range (owner-only)."""
+    try:
+        data = expense_ops.list_expenses(ctx.client, start_date=start_date, end_date=end_date)
+        items = data.get("items") or []
+        rows = [
+            [
+                str(e.get("expense_date", "")),
+                str(e.get("category", "")),
+                str(e.get("description", ""))[:40],
+                str(e.get("payment_source", "")),
+                str(e.get("amount", 0)),
+            ]
+            for e in items[:30]
+        ]
+        _emit_table(ctx, data, ["Tanggal", "Kategori", "Keterangan", "Kas", "Nominal"], rows, title="Pengeluaran Operasional (OPEX)")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@expense.command("create")
+@click.option(
+    "--category",
+    type=click.Choice(list(expense_ops.VALID_OPEX_CATEGORIES)),
+    required=True,
+)
+@click.option("--description", required=True, help="Expense description (min 2 chars).")
+@click.option("--amount", type=float, required=True, help="Expense amount in IDR (> 0).")
+@click.option("--date", "expense_date", default=None, help="Expense date YYYY-MM-DD (WIB, max today).")
+@click.option("--source", "payment_source", type=click.Choice(["cash", "transfer", "qris"]), default="cash")
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def expense_create(
+    ctx: CliContext,
+    category: str,
+    description: str,
+    amount: float,
+    expense_date: str | None,
+    payment_source: str,
+    dry_run: bool,
+) -> None:
+    """Record an operational expense entry (owner-only)."""
+    try:
+        data = expense_ops.create_expense(
+            ctx.client,
+            category=category,
+            description=description,
+            amount=amount,
+            expense_date=expense_date,
+            payment_source=payment_source,
+            dry_run=dry_run,
+        )
+        _emit(ctx, data, title="Catat Pengeluaran Operasional")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@expense.command("delete")
+@click.argument("expense_id")
+@click.option("--dry-run", is_flag=True, default=False)
+@click.pass_obj
+def expense_delete(ctx: CliContext, expense_id: str, dry_run: bool) -> None:
+    """Delete an operational expense entry (owner-only)."""
+    try:
+        data = expense_ops.delete_expense(ctx.client, expense_id, dry_run=dry_run)
+        _emit(ctx, data, title="Hapus Pengeluaran Operasional")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
 # ── SETTINGS GROUP ────────────────────────────────────────────────────────────
 
 @cli.group()
@@ -1390,6 +1644,109 @@ def settings_update(
     try:
         data = settings_ops.update_settings(ctx.client, patch, dry_run=dry_run)
         _emit(ctx, data, title="Perbarui Pengaturan Toko")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+# ── DESKTOP GROUP ─────────────────────────────────────────────────────────────
+
+@cli.group()
+def desktop() -> None:
+    """Native Tauri v2 desktop toolchain doctor and local config."""
+
+
+@desktop.command("doctor")
+@click.option("--workspace-root", default=None, help="Optional repository root path containing desktop/src-tauri/tauri.conf.json.")
+@click.pass_obj
+def desktop_doctor_cmd(ctx: CliContext, workspace_root: str | None) -> None:
+    """Check rustc, cargo, node, tauri.conf.json, and platform WebView prerequisites."""
+    try:
+        data = desktop_ops.desktop_doctor(workspace_root=workspace_root)
+        _emit(ctx, data, title="Fahinex Desktop Doctor")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@desktop.group("config")
+def desktop_config() -> None:
+    """Inspect and update local desktop-config.json (com.fahinex.pos)."""
+
+
+@desktop_config.command("show")
+@click.pass_obj
+def desktop_config_show(ctx: CliContext) -> None:
+    """Display active desktop-config.json path and settings."""
+    try:
+        cfg_path = desktop_ops.default_desktop_config_path()
+        cfg = desktop_ops.read_desktop_config(cfg_path)
+        _emit(
+            ctx,
+            {"config_path": str(cfg_path), "exists": cfg_path.exists(), "config": cfg},
+            title="Konfigurasi Desktop POS",
+        )
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@desktop_config.command("set")
+@click.option("--server-url", default=None, help="POS server URL (remote hosts must use https://).")
+@click.option(
+    "--low-spec-mode",
+    type=click.Choice(list(desktop_ops.VALID_LOW_SPEC_MODES)),
+    default=None,
+    help="Potato-PC mode: auto, on, or off.",
+)
+@click.option(
+    "--printer-transport",
+    type=click.Choice(list(desktop_ops.VALID_PRINTER_TRANSPORTS)),
+    default=None,
+    help="Native printer transport: spooler, tcp, or serial.",
+)
+@click.option("--printer-name", default=None, help="OS spooler printer name.")
+@click.option("--printer-tcp-host", default=None, help="RAW TCP/9100 printer host/IP.")
+@click.option("--printer-tcp-port", type=int, default=None, help="RAW TCP printer port (1-65535).")
+@click.option("--printer-serial-port", default=None, help="Serial COM/tty printer device.")
+@click.option("--printer-baud-rate", type=int, default=None, help="Serial printer baud rate (300-921600).")
+@click.pass_obj
+def desktop_config_set(
+    ctx: CliContext,
+    server_url: str | None,
+    low_spec_mode: str | None,
+    printer_transport: str | None,
+    printer_name: str | None,
+    printer_tcp_host: str | None,
+    printer_tcp_port: int | None,
+    printer_serial_port: str | None,
+    printer_baud_rate: int | None,
+) -> None:
+    """Validate and atomically update local desktop-config.json."""
+    patch: dict[str, Any] = {}
+    if server_url is not None:
+        patch["server_url"] = server_url
+    if low_spec_mode is not None:
+        patch["low_spec_mode"] = low_spec_mode
+    if printer_transport is not None:
+        patch["printer_transport"] = printer_transport
+    if printer_name is not None:
+        patch["printer_name"] = printer_name
+    if printer_tcp_host is not None:
+        patch["printer_tcp_host"] = printer_tcp_host
+    if printer_tcp_port is not None:
+        patch["printer_tcp_port"] = printer_tcp_port
+    if printer_serial_port is not None:
+        patch["printer_serial_port"] = printer_serial_port
+    if printer_baud_rate is not None:
+        patch["printer_baud_rate"] = printer_baud_rate
+    if not patch:
+        _handle_error(ctx, ValueError("Sertakan minimal satu opsi untuk diperbarui."))
+    try:
+        cfg_path = desktop_ops.default_desktop_config_path()
+        cfg = desktop_ops.write_desktop_config(patch, cfg_path)
+        _emit(
+            ctx,
+            {"config_path": str(cfg_path), "config": cfg},
+            title="Perbarui Konfigurasi Desktop POS",
+        )
     except Exception as err:  # noqa: BLE001
         _handle_error(ctx, err)
 

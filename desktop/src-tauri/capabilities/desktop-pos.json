@@ -1,0 +1,27 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "desktop-pos",
+  "description": "Strict least-privilege capabilities for Fahinex POS desktop launcher and trusted POS server origins",
+  "windows": ["main"],
+  "local": true,
+  "remote": {
+    "urls": [
+      "http://localhost:3000/*",
+      "http://127.0.0.1:3000/*",
+      "https://*.ts.net/*",
+      "https://*.fahinex.com/*"
+    ]
+  },
+  "permissions": [
+    "core:default",
+    "window-state:default",
+    "allow-get-system-profile",
+    "allow-get-desktop-config",
+    "allow-save-desktop-config",
+    "allow-check-server-health",
+    "allow-list-system-printers",
+    "allow-print-raw-escpos",
+    "allow-open-cash-drawer",
+    "allow-open-desktop-launcher"
+  ]
+}

@@ -6,6 +6,7 @@ import { jakartaDate } from '@/lib/date';
 import { slugifyStoreName } from '@/lib/store-settings-types';
 import {
   buildFinancialReportWorkbook,
+  type ReportExpenseRecord,
   type ReportShrinkageRecord,
 } from '@/lib/exports/reports-workbook';
 import { workbookToResponse } from '@/lib/exports/workbook-theme';
@@ -69,7 +70,7 @@ export async function GET(req: NextRequest) {
       );
 
       const discountRes = await client.query<{ total_discounts: number }>(
-        `SELECT COALESCE(SUM(discount), 0)::float AS total_discounts
+        `SELECT COALESCE(SUM(discount + COALESCE(loyalty_reward_discount, 0)), 0)::float AS total_discounts
          FROM warung.sales
          WHERE status = 'completed'
            AND created_at >= $1::timestamptz
@@ -125,6 +126,24 @@ export async function GET(req: NextRequest) {
         [startIso, endIso]
       );
 
+      const opexRes = await client.query<{
+        operating_expenses: number;
+        expense_details: ReportExpenseRecord[] | null;
+      }>(
+        `SELECT COALESCE(SUM(amount), 0)::float AS operating_expenses,
+                json_agg(json_build_object(
+                  'expense_date', TO_CHAR(expense_date, 'YYYY-MM-DD'),
+                  'category', category,
+                  'description', description,
+                  'amount', amount::float,
+                  'payment_source', payment_source
+                ) ORDER BY expense_date DESC, created_at DESC) FILTER (WHERE id IS NOT NULL) AS expense_details
+         FROM warung.operational_expenses
+         WHERE expense_date >= $1::date
+           AND expense_date <= $2::date`,
+        [startDate, endDate]
+      );
+
       const inventoryRes = await client.query<{
         total_inventory_valuation: number;
         total_active_items: number;
@@ -142,6 +161,7 @@ export async function GET(req: NextRequest) {
       const grossRevenue = Math.max(0, Number(marginRes.rows[0]?.gross_revenue || 0) - totalDiscounts);
       const totalCogs = Number(marginRes.rows[0]?.total_cogs || 0);
       const shrinkageLoss = Number(shrinkRes.rows[0]?.shrinkage_loss || 0);
+      const operatingExpenses = Number(opexRes.rows[0]?.operating_expenses || 0);
       const totalInventoryValuation = Number(inventoryRes.rows[0]?.total_inventory_valuation || 0);
 
       return {
@@ -156,10 +176,12 @@ export async function GET(req: NextRequest) {
           total_transactions: Number(marginRes.rows[0]?.total_transactions || 0),
           shrinkage_loss: shrinkageLoss,
           unknown_shrinkage_cost_count: Number(shrinkRes.rows[0]?.unknown_cost_count || 0),
+          operating_expenses: operatingExpenses,
           consignment_cost: Number(consignRes.rows[0]?.consignment_cost || 0),
-          net_profit: grossMargin - shrinkageLoss,
+          net_profit: grossMargin - shrinkageLoss - operatingExpenses,
           payment_methods: paymentMethodRes.rows,
           shrinkage_details: shrinkRes.rows[0]?.shrinkage_details || [],
+          expense_details: opexRes.rows[0]?.expense_details || [],
           balance_sheet: {
             total_inventory_valuation: totalInventoryValuation,
             total_active_items: Number(inventoryRes.rows[0]?.total_active_items || 0),

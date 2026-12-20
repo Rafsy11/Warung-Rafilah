@@ -290,7 +290,7 @@ test('Daily POS (4 sheets, 150 tx) and Financial Accounting (3 sheets) workbooks
   const finReloaded = await loadWorkbook(await workbookToBuffer(finWb));
   assert.deepEqual(
     finReloaded.worksheets.map(s => s.name),
-    ['Laba Rugi & Neraca', 'Rincian Pembayaran', 'Rincian Kerugian Stok']
+    ['Laba Rugi & Neraca', 'Rincian Pembayaran', 'Rincian Kerugian Stok', 'Rincian Biaya Operasional']
   );
   assert.equal(finReloaded.getWorksheet('Rincian Pembayaran')!.getRow(5).getCell(2).value, 'QRIS');
 });

@@ -66,6 +66,35 @@ npm --prefix app run build
   bash deploy-update.sh
   ```
 
+## Aplikasi Desktop (Tauri v2)
+
+Wrapper native ringan lintas platform (**Windows NSIS**, **macOS Universal DMG**, **Linux `.deb` / AppImage**) dengan identifier `com.fahinex.pos`, dukungan cetak thermal ESC/POS native (`spooler` / `tcp` / `serial`), pembuka laci kasir, serta deteksi otomatis PC spesifikasi rendah (*potato-PC mode*).
+
+### Prasyarat & Build Lokal
+
+- **Rust stable** (`rustc` & `cargo`) dan **Node.js 22+**.
+- **Windows:** MSVC Build Tools + WebView2 Runtime (otomatis via `embedBootstrapper`).
+- **macOS:** Xcode Command Line Tools + target `aarch64-apple-darwin` & `x86_64-apple-darwin`.
+- **Linux (Debian/Ubuntu):** `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils libcups2-dev libudev-dev`.
+
+```bash
+cd desktop
+npm ci
+npm run build
+```
+
+Build lintas platform otomatis berjalan di GitHub Actions melalui workflow `.github/workflows/build-desktop.yml` saat push tag `desktop-v*` atau `workflow_dispatch`.
+
+### Konfigurasi & Diagnostik CLI
+
+Konfigurasi lokal disimpan pada `desktop-config.json` di direktori konfigurasi OS (`%APPDATA%\com.fahinex.pos\` di Windows, `~/Library/Application Support/com.fahinex.pos/` di macOS, `$XDG_CONFIG_HOME/com.fahinex.pos/` atau `~/.config/com.fahinex.pos/` di Linux). Host remote wajib menggunakan `https://`; `http://` hanya diizinkan untuk `localhost`, `127.0.0.1`, `::1`, atau IP LAN privat RFC1918.
+
+```bash
+cli-anything-fahinex --json desktop doctor
+cli-anything-fahinex --json desktop config show
+cli-anything-fahinex --json desktop config set --server-url https://app.fahinex.com --low-spec-mode auto --printer-transport spooler
+```
+
 ## Dokumentasi Terkait
 
 - [Panduan Upgrade Aman](docs/operations/upgrade-safe.md)

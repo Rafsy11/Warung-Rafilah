@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import uuid
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -256,7 +257,7 @@ class TestCLISubprocessE2E:
             cat_meta = json.loads(export_cat.stdout)
             assert cat_meta["rows_exported"] == 2
             assert os.path.exists(catalog_csv)
-            raw_cat = open(catalog_csv, "rb").read()
+            raw_cat = Path(catalog_csv).read_bytes()
             assert raw_cat.startswith(b"\xef\xbb\xbf")
             decoded_cat = raw_cat.decode("utf-8-sig")
             assert "Kopi Hitam #1" in decoded_cat
@@ -271,7 +272,7 @@ class TestCLISubprocessE2E:
             assert export_pnl.returncode == 0, export_pnl.stderr
             pnl_meta = json.loads(export_pnl.stdout)
             assert pnl_meta["net_profit"] == 630_000
-            raw_pnl = open(pnl_csv, "rb").read()
+            raw_pnl = Path(pnl_csv).read_bytes()
             assert raw_pnl.startswith(b"\xef\xbb\xbf")
             pnl_decoded = raw_pnl.decode("utf-8-sig")
             assert "630000" in pnl_decoded
@@ -311,7 +312,7 @@ class TestCLISubprocessE2E:
             export_meta = json.loads(export_res.stdout)
             assert export_meta["ok"] is True
             assert os.path.exists(export_json)
-            snap_data = json.loads(open(export_json, encoding="utf-8").read())
+            snap_data = json.loads(Path(export_json).read_text(encoding="utf-8"))
             assert snap_data["schema_version"] == "fahinex-export-v1"
             print(f"  Tenant JSON snapshot artifact: {export_json} ({export_meta['file_size']} bytes)")
 
@@ -359,7 +360,7 @@ class TestCLISubprocessE2E:
             for res, path in ((res_px, prod_xlsx), (res_dx, daily_xlsx), (res_fx, fin_xlsx)):
                 assert res.returncode == 0, res.stderr
                 assert json.loads(res.stdout)["format"] == "xlsx"
-                assert open(path, "rb").read().startswith(b"PK\x03\x04")
+                assert Path(path).read_bytes().startswith(b"PK\x03\x04")
 
             # 6f. Refined commands subprocess dry-run verification (checkout, discount, ai, stock convert, staff)
             co_sub = self._run(
@@ -401,6 +402,56 @@ class TestCLISubprocessE2E:
             ai_sub = self._run([*base_args, "ai", "ask", "jam tutup shift terakhir?", "--dry-run"])
             assert ai_sub.returncode == 0, ai_sub.stderr
             assert json.loads(ai_sub.stdout)["path"] == "/api/ai/command"
+
+            # 6g. Loyalty Stamp CRM & OPEX subprocess dry-run verification
+            cust_sub = self._run(
+                [
+                    *base_args,
+                    "customer",
+                    "create",
+                    "--phone",
+                    "081234567890",
+                    "--dry-run",
+                ]
+            )
+            assert cust_sub.returncode == 0, cust_sub.stderr
+            assert json.loads(cust_sub.stdout)["payload"]["phone"] == "081234567890"
+
+            loy_sub = self._run(
+                [
+                    *base_args,
+                    "loyalty",
+                    "update",
+                    "--stamps-target",
+                    "10",
+                    "--reward-amount",
+                    "5000",
+                    "--dry-run",
+                ]
+            )
+            assert loy_sub.returncode == 0, loy_sub.stderr
+            loy_json = json.loads(loy_sub.stdout)
+            assert loy_json["payload"]["stamps_target"] == 10
+            assert loy_json["payload"]["reward_discount_amount"] == 5000.0
+
+            exp_sub = self._run(
+                [
+                    *base_args,
+                    "expense",
+                    "create",
+                    "--category",
+                    "listrik_air",
+                    "--description",
+                    "Token Listrik",
+                    "--amount",
+                    "100000",
+                    "--dry-run",
+                ]
+            )
+            assert exp_sub.returncode == 0, exp_sub.stderr
+            exp_json = json.loads(exp_sub.stdout)
+            assert exp_json["payload"]["category"] == "listrik_air"
+            assert exp_json["payload"]["amount"] == 100000.0
 
             # 7. Logout revokes session
             logout = self._run([*base_args, "auth", "logout"])

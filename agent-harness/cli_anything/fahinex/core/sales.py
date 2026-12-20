@@ -43,6 +43,8 @@ def checkout_sale(
     discount: float = 0,
     split_cash_amount: float | None = None,
     split_qris_amount: float | None = None,
+    customer_id: str | None = None,
+    redeem_loyalty_reward: bool = False,
     checkout_key: str | None = None,
     dry_run: bool = False,
 ) -> dict[str, Any]:
@@ -67,6 +69,10 @@ def checkout_sale(
     if method == "SPLIT":
         body["split_cash_amount"] = split_cash_amount
         body["split_qris_amount"] = split_qris_amount
+    if customer_id:
+        body["customer_id"] = customer_id
+    if redeem_loyalty_reward:
+        body["redeem_loyalty_reward"] = True
 
     if dry_run:
         return {"dry_run": True, "method": "POST", "path": "/api/sales", "payload": body}

@@ -33,7 +33,9 @@ export async function POST(req: NextRequest) {
       inTx = true;
 
       const saleRes = await client.query(
-        'SELECT id, transaction_code, status, payment_method, cashier_id FROM warung.sales WHERE id = $1 FOR UPDATE',
+        `SELECT id, transaction_code, status, payment_method, cashier_id,
+                customer_id, loyalty_stamps_earned, loyalty_stamps_redeemed
+         FROM warung.sales WHERE id = $1 FOR UPDATE`,
         [saleId]
       );
 
@@ -92,7 +94,46 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // 3. Set sale status to 'voided'
+      // 3. Reverse loyalty stamps atomically if the cancelled sale was attached to a member
+      const earnedStamps = Number(sale.loyalty_stamps_earned || 0);
+      const redeemedStamps = Number(sale.loyalty_stamps_redeemed || 0);
+      if (sale.customer_id && (earnedStamps > 0 || redeemedStamps > 0)) {
+        const custRes = await client.query(
+          'SELECT id, stamp_balance FROM warung.customers WHERE id = $1 FOR UPDATE',
+          [sale.customer_id]
+        );
+        if (custRes.rows.length > 0) {
+          const currentBalance = Number(custRes.rows[0].stamp_balance || 0);
+          const reversalDelta = redeemedStamps - earnedStamps;
+          const nextBalance = Math.max(0, currentBalance + reversalDelta);
+
+          await client.query(
+            `UPDATE warung.customers
+             SET stamp_balance = $1,
+                 lifetime_stamps = GREATEST(0, lifetime_stamps - $2),
+                 total_visits = GREATEST(0, total_visits - 1),
+                 updated_at = now()
+             WHERE id = $3`,
+            [nextBalance, earnedStamps, sale.customer_id]
+          );
+
+          await client.query(
+            `INSERT INTO warung.loyalty_stamp_ledger
+               (customer_id, sale_id, entry_type, stamps_delta, balance_after, note, created_by)
+             VALUES ($1, $2, 'void_reversal', $3, $4, $5, $6)`,
+            [
+              sale.customer_id,
+              saleId,
+              reversalDelta,
+              nextBalance,
+              `Pembatalan transaksi ${sale.transaction_code}`,
+              userId || null,
+            ]
+          );
+        }
+      }
+
+      // 4. Set sale status to 'voided'
       await client.query("UPDATE warung.sales SET status = 'voided' WHERE id = $1", [saleId]);
 
       await client.query('COMMIT');

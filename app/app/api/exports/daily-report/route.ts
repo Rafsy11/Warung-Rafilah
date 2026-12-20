@@ -121,7 +121,7 @@ export async function GET(req: NextRequest) {
       );
 
       const discountRes = await client.query<{ total_discounts: number }>(
-        `SELECT COALESCE(SUM(discount), 0)::float AS total_discounts
+        `SELECT COALESCE(SUM(discount + COALESCE(loyalty_reward_discount, 0)), 0)::float AS total_discounts
          FROM warung.sales
          WHERE status = 'completed'
            AND created_at >= $1::timestamptz
@@ -158,14 +158,22 @@ export async function GET(req: NextRequest) {
         [startIso, endIso]
       );
 
+      const opexRes = await client.query<{ operating_expenses: number }>(
+        `SELECT COALESCE(SUM(amount), 0)::float AS operating_expenses
+         FROM warung.operational_expenses
+         WHERE expense_date = $1::date`,
+        [date]
+      );
+
       const expiringRes = await client.query<DailyReportExpiringRecord>(
         `SELECT barcode, name, category, unit, stock_qty::float AS stock_qty,
-                nearest_expiry_date,
-                (nearest_expiry_date - CURRENT_DATE)::int AS days_until_expiry
+                TO_CHAR(nearest_expiry_date, 'YYYY-MM-DD') AS nearest_expiry_date,
+                (nearest_expiry_date - (NOW() AT TIME ZONE 'Asia/Jakarta')::date)::int AS days_until_expiry
          FROM warung.products
          WHERE is_active = true
+           AND stock_qty > 0
            AND nearest_expiry_date IS NOT NULL
-           AND nearest_expiry_date <= CURRENT_DATE + $1::int
+           AND nearest_expiry_date <= (NOW() AT TIME ZONE 'Asia/Jakarta')::date + $1::int
          ORDER BY nearest_expiry_date ASC`,
         [EXPIRING_WINDOW_DAYS]
       );
@@ -177,6 +185,7 @@ export async function GET(req: NextRequest) {
       const grossMargin = Number(marginRes.rows[0]?.gross_margin || 0) - totalDiscounts;
       const totalCogs = Number(marginRes.rows[0]?.total_cogs || 0);
       const shrinkageLoss = Number(shrinkRes.rows[0]?.shrinkage_loss || 0);
+      const operatingExpenses = Number(opexRes.rows[0]?.operating_expenses || 0);
       const consignmentCost = Number(consignRes.rows[0]?.consignment_cost || 0);
 
       return {
@@ -198,8 +207,9 @@ export async function GET(req: NextRequest) {
             total_cogs: totalCogs,
             gross_margin: grossMargin,
             shrinkage_loss: shrinkageLoss,
+            operating_expenses: operatingExpenses,
             consignment_cost: consignmentCost,
-            net_profit: grossMargin - shrinkageLoss,
+            net_profit: grossMargin - shrinkageLoss - operatingExpenses,
             shrinkage_details: shrinkRes.rows[0]?.shrinkage_details || [],
           },
           expiringProducts: expiringRes.rows,

@@ -119,7 +119,7 @@ export default function ModalDialog({
         requestAnimationFrame(() => {
           const bodyEl = bodyRef.current;
           if (!bodyEl || !dialog.open) return;
-          const explicitTarget = dialog.querySelector<HTMLElement>('[autofocus]');
+          const explicitTarget = dialog.querySelector<HTMLElement>('[data-autofocus="true"], [autofocus]');
           if (explicitTarget && !explicitTarget.hasAttribute('disabled')) {
             explicitTarget.focus();
             return;

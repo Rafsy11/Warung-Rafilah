@@ -5,7 +5,9 @@ import type { Discount } from '@/types/api';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Banknote, QrCode, MonitorSmartphone, Coins, Landmark, X, Tag } from 'lucide-react';
 import ModalDialog from '@/components/ui/ModalDialog';
+import LoyaltyCustomerPicker from '@/components/pos/LoyaltyCustomerPicker';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
+import type { LoyaltyCustomerRecord, LoyaltyProgramConfig } from '@/lib/loyalty/whatsapp-receipt';
 
 export type PaymentMethod = 'CASH' | 'QRIS' | 'TRANSFER' | 'SPLIT';
 
@@ -18,6 +20,13 @@ type PaymentPanelProps = {
   paying:      boolean;
   isOffline?:  boolean;
   activeDiscounts?: Discount[];
+  loyaltyProgram?: LoyaltyProgramConfig;
+  selectedCustomer?: LoyaltyCustomerRecord | null;
+  onSelectCustomer?: (customer: LoyaltyCustomerRecord | null) => void;
+  redeemLoyaltyReward?: boolean;
+  onRedeemLoyaltyRewardChange?: (redeem: boolean) => void;
+  loyaltyRewardDiscount?: number;
+  onToast?: (msg: string, type: 'success' | 'error' | 'info') => void;
   isMobileDrawer?: boolean;
   onCloseMobileDrawer?: () => void;
 };
@@ -47,6 +56,13 @@ export default function PaymentPanel({
   paying,
   isOffline = false,
   activeDiscounts,
+  loyaltyProgram,
+  selectedCustomer = null,
+  onSelectCustomer,
+  redeemLoyaltyReward = false,
+  onRedeemLoyaltyRewardChange,
+  loyaltyRewardDiscount = 0,
+  onToast,
   isMobileDrawer,
   onCloseMobileDrawer,
 }: PaymentPanelProps) {
@@ -271,6 +287,12 @@ export default function PaymentPanel({
               <span className="font-mono font-semibold text-error">- Rp {discount.toLocaleString('id-ID')}</span>
             </div>
           )}
+          {loyaltyRewardDiscount > 0 && (
+            <div className="flex justify-between items-center text-xs border-b border-outline-variant/30 pb-1">
+              <span className="text-success font-medium">Reward stempel</span>
+              <span className="font-mono font-semibold text-success">- Rp {loyaltyRewardDiscount.toLocaleString('id-ID')}</span>
+            </div>
+          )}
           <div className="pt-0.5 flex justify-between items-center">
             <span className="text-xs text-on-surface-variant font-medium">Total bayar</span>
             <output id="grand-total-output" aria-live="polite" className="font-mono text-2xl text-on-surface font-bold tracking-tight tabular-nums">
@@ -278,6 +300,20 @@ export default function PaymentPanel({
             </output>
           </div>
         </section>
+
+        {/* ── Loyalty Stamp Member Picker (Optional, Non-Blocking) ─────────── */}
+        {loyaltyProgram && onSelectCustomer && onRedeemLoyaltyRewardChange && (
+          <LoyaltyCustomerPicker
+            program={loyaltyProgram}
+            selectedCustomer={selectedCustomer}
+            onSelectCustomer={onSelectCustomer}
+            redeemReward={redeemLoyaltyReward}
+            onRedeemRewardChange={onRedeemLoyaltyRewardChange}
+            netBeforeReward={Math.max(0, warungTotal - discount)}
+            isOffline={isOffline}
+            onToast={onToast}
+          />
+        )}
 
         {/* ── Discount Panel ───────────────────────────────────────────────── */}
         <details className="pos-payment-group pos-discount shrink-0">
@@ -290,6 +326,7 @@ export default function PaymentPanel({
             <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant text-xs font-medium">Rp</span>
             <input
               id="input-discount"
+              name="discount_amount"
               aria-label="Diskon dalam rupiah"
               inputMode="numeric"
               type="text"
@@ -433,6 +470,7 @@ export default function PaymentPanel({
                 <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant text-xs font-medium">Rp</span>
                 <input
                   id="input-qris-received"
+                  name="qris_received_amount"
                   aria-label="Nominal pembayaran QRIS"
                   inputMode="numeric"
                   type="text"
@@ -510,11 +548,15 @@ export default function PaymentPanel({
         {/* ── Cash Input (only when CASH method selected) ──────────────────── */}
         {method === 'CASH' && (
           <div className="pos-payment-group flex flex-col gap-1.5 shrink-0">
-            <div className="text-xs font-medium text-on-surface-variant">Uang diterima</div>
+            <label htmlFor="cash-received-input" className="text-xs font-medium text-on-surface-variant">
+              Uang diterima
+            </label>
 
             <div className="relative">
               <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant text-xs font-medium">Rp</span>
               <input
+                id="cash-received-input"
+                name="cash_received_amount"
                 type="text"
                 data-received-input="true"
                 value={received ? received.toLocaleString('id-ID') : ''}
@@ -585,10 +627,12 @@ export default function PaymentPanel({
             <span className="text-xs font-medium text-on-surface-variant">Gabungan (Tunai + QRIS)</span>
             
             <div className="flex flex-col gap-1">
-              <label className="text-xs text-on-surface-variant font-medium">Nominal tunai</label>
+              <label htmlFor="split-cash-input" className="text-xs text-on-surface-variant font-medium">Nominal tunai</label>
               <div className="relative">
                 <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant text-xs font-medium">Rp</span>
                 <input
+                  id="split-cash-input"
+                  name="split_cash_amount"
                   type="text"
                   data-received-input="true"
                   inputMode="numeric"

@@ -20,6 +20,7 @@ import {
   type KpiCardSpec,
 } from '@/lib/exports/workbook-theme';
 import type { ExportWorkbookMeta } from '@/lib/exports/products-workbook';
+import { formatOpexCategoryLabel } from '@/lib/loyalty/whatsapp-receipt';
 
 export interface DailyReportSummaryRecord {
   transaction_count: number;
@@ -59,6 +60,14 @@ export interface ReportShrinkageRecord {
   created_at?: string | Date | null;
 }
 
+export interface ReportExpenseRecord {
+  expense_date: string;
+  category: string;
+  description: string;
+  amount: number;
+  payment_source?: string | null;
+}
+
 export interface DailyReportExpiringRecord {
   barcode: string;
   name: string;
@@ -79,9 +88,11 @@ export interface DailyReportPayload {
     total_cogs: number;
     gross_margin: number;
     shrinkage_loss: number;
+    operating_expenses?: number;
     consignment_cost: number;
     net_profit: number;
     shrinkage_details: readonly ReportShrinkageRecord[];
+    expense_details?: readonly ReportExpenseRecord[];
   };
   expiringProducts: readonly DailyReportExpiringRecord[];
 }
@@ -96,6 +107,7 @@ export interface FinancialReportPayload {
   total_transactions: number;
   shrinkage_loss: number;
   unknown_shrinkage_cost_count: number;
+  operating_expenses?: number;
   consignment_cost: number;
   net_profit: number;
   payment_methods: ReadonlyArray<{
@@ -104,6 +116,7 @@ export interface FinancialReportPayload {
     count: number;
   }>;
   shrinkage_details: readonly ReportShrinkageRecord[];
+  expense_details?: readonly ReportExpenseRecord[];
   balance_sheet: {
     total_inventory_valuation: number;
     total_active_items: number;
@@ -183,6 +196,15 @@ const PAYMENT_BREAKDOWN_COLUMNS: readonly ColumnSpec[] = [
   { header: 'Jumlah Transaksi', minWidth: 19, maxWidth: 24, align: 'right', numFmt: EXCEL_NUM_FMT.INT },
   { header: 'Total Nominal', minWidth: 20, maxWidth: 28, align: 'right', numFmt: EXCEL_NUM_FMT.IDR },
   { header: 'Porsi (%)', minWidth: 14, maxWidth: 18, align: 'right', numFmt: EXCEL_NUM_FMT.PCT },
+];
+
+const EXPENSE_COLUMNS: readonly ColumnSpec[] = [
+  { header: 'No.', minWidth: 7, maxWidth: 10, align: 'center', numFmt: EXCEL_NUM_FMT.INT, secondary: true },
+  { header: 'Tanggal', minWidth: 16, maxWidth: 20, align: 'center', numFmt: EXCEL_NUM_FMT.TEXT, secondary: true },
+  { header: 'Kategori Biaya', minWidth: 24, maxWidth: 30, align: 'left' },
+  { header: 'Keterangan', minWidth: 32, maxWidth: 56, align: 'left', wrapText: true },
+  { header: 'Sumber Kas', minWidth: 16, maxWidth: 22, align: 'center' },
+  { header: 'Nominal (IDR)', minWidth: 21, maxWidth: 28, align: 'right', numFmt: EXCEL_NUM_FMT.IDR_ACCOUNTING },
 ];
 
 interface StatementLine {
@@ -633,13 +655,15 @@ export function buildDailyReportWorkbook(
   const revBase = payload.netProfit.gross_revenue;
   const pctOf = (v: number) => (revBase > 0 ? v / revBase : 0);
 
+  const dailyOpex = Number(payload.netProfit.operating_expenses || 0);
   let nextPnlRow = renderAccountingStatementSheet(wsPnl, pnlStartRow, [
     { kind: 'section', label: 'A. Rincian Laba Rugi Operasional Harian' },
-    { kind: 'item', label: '1. Penjualan Kotor (Setelah Diskon)', amount: payload.netProfit.gross_revenue, pctOfRevenue: revBase > 0 ? 1 : 0 },
+    { kind: 'item', label: '1. Penjualan Kotor (Setelah Diskon & Reward)', amount: payload.netProfit.gross_revenue, pctOfRevenue: revBase > 0 ? 1 : 0 },
     { kind: 'item', label: '2. Harga Pokok Penjualan (HPP / COGS)', amount: -payload.netProfit.total_cogs, pctOfRevenue: -pctOf(payload.netProfit.total_cogs), note: 'Beban modal produk terjual' },
     { kind: 'subtotal', label: '3. Laba Kotor Ritel (Gross Margin)', amount: payload.netProfit.gross_margin, pctOfRevenue: pctOf(payload.netProfit.gross_margin) },
     { kind: 'item', label: '4. Beban Penyusutan (Rusak / Kedaluwarsa / Hilang)', amount: -payload.netProfit.shrinkage_loss, pctOfRevenue: -pctOf(payload.netProfit.shrinkage_loss) },
-    { kind: 'total', label: 'LABA BERSIH OPERASIONAL HARIAN', amount: payload.netProfit.net_profit, pctOfRevenue: pctOf(payload.netProfit.net_profit), note: 'Belum termasuk biaya umum (listrik, sewa, gaji)' },
+    { kind: 'item', label: '5. Biaya Operasional (OPEX)', amount: -dailyOpex, pctOfRevenue: -pctOf(dailyOpex), note: 'Listrik, sewa, gaji, kemasan & biaya umum harian' },
+    { kind: 'total', label: 'LABA BERSIH HARIAN TERCATAT', amount: payload.netProfit.net_profit, pctOfRevenue: pctOf(payload.netProfit.net_profit), note: 'Sudah termasuk HPP, penyusutan, dan OPEX tercatat' },
     { kind: 'section', label: 'B. Informasi Arus Kas Konsinyasi' },
     { kind: 'item', label: 'Setoran Konsinyasi Dibayar Hari Ini', amount: payload.netProfit.consignment_cost, pctOfRevenue: null, note: 'Informasi arus kas; HPP konsinyasi sudah masuk baris HPP di atas' },
   ]);
@@ -742,10 +766,11 @@ export function buildDailyReportWorkbook(
 }
 
 /**
- * Builds an ergonomic 3-sheet financial accounting & P&L workbook:
+ * Builds an ergonomic 4-sheet financial accounting & P&L workbook:
  * 1. `Laba Rugi & Neraca`
  * 2. `Rincian Pembayaran`
  * 3. `Rincian Kerugian Stok`
+ * 4. `Rincian Biaya Operasional`
  */
 export function buildFinancialReportWorkbook(
   meta: ExportWorkbookMeta,
@@ -807,16 +832,18 @@ export function buildFinancialReportWorkbook(
   cursor = renderKpiStrip(ws, finKpiStartRow, finKpiCards);
 
   const pct = (v: number) => (data.gross_revenue > 0 ? v / data.gross_revenue : 0);
+  const opexTotal = Number(data.operating_expenses || 0);
+  const expenseDetails = data.expense_details || [];
   const statementLines: StatementLine[] = [
-    { kind: 'section', label: 'A. Laporan Laba Rugi Operasional' },
+    { kind: 'section', label: 'A. Laporan Laba Rugi & Pengeluaran Operasional' },
     {
       kind: 'item',
-      label: '1. Pendapatan Penjualan Ritel (Bersih Setelah Diskon)',
+      label: '1. Pendapatan Penjualan Ritel (Bersih Setelah Diskon & Reward)',
       amount: data.gross_revenue,
       pctOfRevenue: data.gross_revenue > 0 ? 1 : 0,
       note:
         data.total_discounts > 0
-          ? `Termasuk potongan diskon Rp ${Math.round(data.total_discounts).toLocaleString('id-ID')}`
+          ? `Termasuk diskon & reward stempel Rp ${Math.round(data.total_discounts).toLocaleString('id-ID')}`
           : `${data.total_transactions.toLocaleString('id-ID')} transaksi selesai`,
     },
     {
@@ -843,11 +870,21 @@ export function buildFinancialReportWorkbook(
           : 'Tercatat otomatis dari mutasi penyesuaian stok',
     },
     {
+      kind: 'item',
+      label: '5. Biaya Operasional (OPEX — Listrik, Sewa, Gaji, dll.)',
+      amount: -opexTotal,
+      pctOfRevenue: -pct(opexTotal),
+      note:
+        expenseDetails.length > 0
+          ? `${expenseDetails.length} entri biaya tercatat (lihat sheet Rincian Biaya Operasional)`
+          : 'Belum ada entri biaya operasional pada periode ini',
+    },
+    {
       kind: 'total',
-      label: 'LABA BERSIH OPERASIONAL TERCATAT',
+      label: 'LABA BERSIH TERCATAT',
       amount: data.net_profit,
       pctOfRevenue: pct(data.net_profit),
-      note: 'Belum termasuk biaya operasional umum (listrik, sewa, gaji)',
+      note: 'Sudah memperhitungkan HPP, penyusutan stok, dan OPEX tercatat',
     },
     { kind: 'section', label: 'B. Neraca Persediaan & Informasi Arus Kas' },
     {
@@ -1008,6 +1045,64 @@ export function buildFinancialReportWorkbook(
     showGridLines: false,
     landscape: true,
     preserveCustomCellStyles: (r, c) => shrinkCustomCells.has(`${r}:${c}`),
+  });
+
+  // ── Sheet 4: Rincian Biaya Operasional (OPEX) ─────────────────────────────
+  const wsOpex = wb.addWorksheet('Rincian Biaya Operasional', {
+    properties: { tabColor: { argb: EXCEL_COLORS.STATUS_WARNING_TEXT } },
+  });
+
+  const opexHeaderRow = renderSheetBanner(wsOpex, {
+    title: `Rincian Biaya Operasional (OPEX) — ${meta.storeName}`,
+    subtitle: `${branchLabel}Periode: ${data.startDate} s/d ${data.endDate} (WIB)  •  Total Entri: ${expenseDetails.length}`,
+    colCount: EXPENSE_COLUMNS.length,
+  });
+
+  const opexFirstRow = opexHeaderRow + 1;
+  const opexLastRow =
+    expenseDetails.length > 0 ? opexFirstRow + expenseDetails.length - 1 : opexFirstRow - 1;
+
+  if (expenseDetails.length === 0) {
+    wsOpex.mergeCells(`A${opexFirstRow}:F${opexFirstRow}`);
+    const c = wsOpex.getCell(`A${opexFirstRow}`);
+    c.value = 'Belum ada catatan pengeluaran operasional (OPEX) pada periode ini.';
+    c.alignment = { vertical: 'middle', horizontal: 'center' };
+    c.font = { name: EXCEL_FONT_NAME, size: 10.5, italic: true, color: { argb: EXCEL_COLORS.INK_SECONDARY } };
+    wsOpex.getRow(opexFirstRow).height = 30;
+  } else {
+    expenseDetails.forEach((exp, idx) => {
+      const r = opexFirstRow + idx;
+      const row = wsOpex.getRow(r);
+      const amt = Math.abs(Math.round(Number(exp.amount) || 0));
+      row.getCell(1).value = idx + 1;
+      row.getCell(2).value = sanitizeExcelText(String(exp.expense_date || '').slice(0, 10));
+      row.getCell(3).value = sanitizeExcelText(formatOpexCategoryLabel(exp.category));
+      row.getCell(4).value = sanitizeExcelText(exp.description);
+      row.getCell(5).value = formatPaymentMethodLabel(exp.payment_source || 'cash');
+      row.getCell(6).value = -amt;
+    });
+  }
+
+  let opexTotalRowIdx: number | undefined;
+  if (expenseDetails.length > 0) {
+    opexTotalRowIdx = opexLastRow + 1;
+    const totalRow = wsOpex.getRow(opexTotalRowIdx);
+    const sumOpex = expenseDetails.reduce((a, e) => a + Math.abs(Math.round(Number(e.amount) || 0)), 0);
+    totalRow.getCell(4).value = 'TOTAL BIAYA OPERASIONAL (OPEX)';
+    totalRow.getCell(6).value = { formula: `SUBTOTAL(109,F${opexFirstRow}:F${opexLastRow})`, result: -sumOpex };
+    styleTotalRow(totalRow, EXPENSE_COLUMNS);
+  }
+
+  styleDataTable(wsOpex, {
+    headerRow: opexHeaderRow,
+    firstDataRow: opexFirstRow,
+    lastDataRow: opexLastRow,
+    totalRow: opexTotalRowIdx,
+    columns: EXPENSE_COLUMNS,
+    freeze: true,
+    autoFilter: expenseDetails.length > 0,
+    showGridLines: false,
+    landscape: true,
   });
 
   return wb;

@@ -1,0 +1,16 @@
+{
+  "name": "fahinex-pos-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Tauri v2 cross-platform desktop client for Fahinex POS",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "build:debug": "tauri build --debug",
+    "icon": "tauri icon ../app/public/logo-512.png",
+    "check": "cargo check --manifest-path src-tauri/Cargo.toml"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0"
+  }
+}

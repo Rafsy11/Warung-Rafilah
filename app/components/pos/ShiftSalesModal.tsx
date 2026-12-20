@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState, useCallback } from 'react';
-import { ReceiptText, Printer, RefreshCw, Loader2, AlertCircle } from 'lucide-react';
+import { ReceiptText, Printer, RefreshCw, Loader2, AlertCircle, MessageSquare } from 'lucide-react';
 import ModalDialog from '@/components/ui/ModalDialog';
+import WhatsAppReceiptActions from '@/components/pos/WhatsAppReceiptActions';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import { printReceipt, type WarungReceiptData } from '@/lib/print/receipt';
@@ -50,6 +51,8 @@ export default function ShiftSalesModal({ open, onClose, onToast, tenantId, outl
   const [sales, setSales] = useState<ShiftSaleRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [printingId, setPrintingId] = useState<string | null>(null);
+  const [waLoadingId, setWaLoadingId] = useState<string | null>(null);
+  const [selectedWaReceipt, setSelectedWaReceipt] = useState<WarungReceiptData | null>(null);
   const [error, setError] = useState('');
 
   const fetchTodaySales = useCallback(async (signal?: AbortSignal) => {
@@ -73,11 +76,33 @@ export default function ShiftSalesModal({ open, onClose, onToast, tenantId, outl
   }, []);
 
   useDeferredEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setSelectedWaReceipt(null);
+      return;
+    }
     const controller = new AbortController();
     void fetchTodaySales(controller.signal);
     return () => controller.abort();
   }, [open, fetchTodaySales]);
+
+  const handleOpenWhatsAppRow = async (saleId: string, code: string) => {
+    setWaLoadingId(saleId);
+    try {
+      const res = await fetch(`/api/sales/${saleId}`, { cache: 'no-store' });
+      if (!res.ok) {
+        onToast(`Gagal memuat detail struk ${code}.`, 'error');
+        return;
+      }
+      const data = await res.json();
+      if (data.receipt) {
+        setSelectedWaReceipt(data.receipt as WarungReceiptData);
+      }
+    } catch {
+      onToast('Koneksi bermasalah saat memuat struk WhatsApp.', 'error');
+    } finally {
+      setWaLoadingId(null);
+    }
+  };
 
   const handleReprintRow = async (saleId: string, code: string) => {
     setPrintingId(saleId);
@@ -134,6 +159,16 @@ export default function ShiftSalesModal({ open, onClose, onToast, tenantId, outl
       }
     >
       <div className="flex flex-col gap-3">
+        {selectedWaReceipt && (
+          <WhatsAppReceiptActions
+            key={selectedWaReceipt.transaction_code}
+            receipt={selectedWaReceipt}
+            store={storeSettings}
+            compact
+            onToast={onToast}
+          />
+        )}
+
         {error && (
           <div role="alert" className="flex items-center gap-2 bg-error-container text-on-error-container border border-error/25 rounded-lg p-3 text-xs">
             <AlertCircle size={15} className="shrink-0" aria-hidden="true" />
@@ -175,6 +210,20 @@ export default function ShiftSalesModal({ open, onClose, onToast, tenantId, outl
                   <span className="font-mono text-xs sm:text-sm font-semibold text-on-surface tabular-nums">
                     Rp {Number(row.total_amount).toLocaleString('id-ID')}
                   </span>
+                  <button
+                    type="button"
+                    disabled={waLoadingId === row.id}
+                    onClick={() => void handleOpenWhatsAppRow(row.id, row.transaction_code)}
+                    className="px-2.5 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container-high text-on-surface border border-outline-variant text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+                    title="Kirim struk ini via WhatsApp"
+                  >
+                    {waLoadingId === row.id ? (
+                      <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+                    ) : (
+                      <MessageSquare size={13} className="text-success" aria-hidden="true" />
+                    )}
+                    <span className="hidden sm:inline">WA</span>
+                  </button>
                   <button
                     type="button"
                     disabled={printingId === row.id}

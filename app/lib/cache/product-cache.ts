@@ -29,9 +29,11 @@ interface ScopedProductCacheEntry {
 const DEFAULT_SCOPE_KEY = 'default';
 const MAX_CACHED_SCOPES = 6;
 const CACHE_TTL_MS = 3 * 60 * 1000; // 3 minutes TTL
+const BOOTSTRAP_PROMOTE_TTL_MS = 5_000; // Promote cold-start default fetch to first resolved tenant:outlet scope
 const FETCH_TIMEOUT_MS = 15_000;
 
 let activeScopeKey = DEFAULT_SCOPE_KEY;
+let clearGeneration = 0;
 const scopeCaches = new Map<string, ScopedProductCacheEntry>();
 const listeners = new Set<CacheListener>();
 
@@ -84,7 +86,28 @@ export function setProductCacheScope(
 ): void {
   const nextScope = buildScopeKey(tenantId, outletId);
   if (nextScope === activeScopeKey) return;
+  const previousScope = activeScopeKey;
   activeScopeKey = nextScope;
+
+  // Cold-start promotion: reuse a just-fetched/in-flight bootstrap snapshot from the same session cookie
+  if (previousScope === DEFAULT_SCOPE_KEY && nextScope !== DEFAULT_SCOPE_KEY) {
+    const defaultEntry = scopeCaches.get(DEFAULT_SCOPE_KEY);
+    const existingTarget = scopeCaches.get(nextScope);
+    const isFreshBootstrap =
+      defaultEntry &&
+      (defaultEntry.inflightRefresh !== null ||
+        (defaultEntry.lastFetchedAt > 0 && Date.now() - defaultEntry.lastFetchedAt < BOOTSTRAP_PROMOTE_TTL_MS));
+    if (isFreshBootstrap && !existingTarget) {
+      scopeCaches.set(nextScope, defaultEntry);
+      scopeCaches.delete(DEFAULT_SCOPE_KEY);
+      if (defaultEntry.products.length > 0) {
+        void idbSaveCatalog(nextScope, defaultEntry.products);
+        notifyCacheListeners(defaultEntry.products);
+      }
+      return;
+    }
+  }
+
   const entry = scopeCaches.get(activeScopeKey);
   if (entry && entry.products.length > 0) {
     notifyCacheListeners(entry.products);
@@ -124,6 +147,7 @@ export function getActiveProductCacheScope(): string {
  * clearProductCache();
  */
 export function clearProductCache(): void {
+  clearGeneration += 1;
   scopeCaches.clear();
   activeScopeKey = DEFAULT_SCOPE_KEY;
   notifyCacheListeners([]);
@@ -155,10 +179,11 @@ export function subscribeProductCache(listener: CacheListener): () => void {
  */
 export async function refreshProductCache(force = false): Promise<CachedProduct[]> {
   const scopeAtStart = activeScopeKey;
+  const generationAtStart = clearGeneration;
   const entry = getOrCreateEntry(scopeAtStart);
   const now = Date.now();
 
-  if (!force && entry.products.length > 0 && now - entry.lastFetchedAt < CACHE_TTL_MS) {
+  if (!force && entry.lastFetchedAt > 0 && now - entry.lastFetchedAt < CACHE_TTL_MS) {
     return entry.products;
   }
 
@@ -184,32 +209,36 @@ export async function refreshProductCache(force = false): Promise<CachedProduct[
       }
 
       // Discard stale fetch result if cache was cleared or switched before response settled
-      if (scopeCaches.get(scopeAtStart) !== entry) {
+      const resolvedScope =
+        scopeCaches.get(scopeAtStart) === entry
+          ? scopeAtStart
+          : scopeAtStart === DEFAULT_SCOPE_KEY && scopeCaches.get(activeScopeKey) === entry
+          ? activeScopeKey
+          : null;
+      if (generationAtStart !== clearGeneration || !resolvedScope) {
         return [];
       }
 
       entry.products = items;
       entry.barcodeMap = newBarcodeMap;
       entry.lastFetchedAt = Date.now();
-      void idbSaveCatalog(scopeAtStart, items);
-      if (activeScopeKey === scopeAtStart) {
+      void idbSaveCatalog(resolvedScope, items);
+      if (activeScopeKey === resolvedScope) {
         notifyCacheListeners(entry.products);
       }
       return entry.products;
     } catch (err) {
       console.warn('Failed to refresh local product cache:', err);
       if (entry.products.length === 0) {
-        const persisted = await idbLoadCatalog(scopeAtStart);
-        if (persisted.length > 0 && scopeCaches.get(scopeAtStart) === entry) {
+        const persisted = await idbLoadCatalog(activeScopeKey);
+        if (persisted.length > 0 && generationAtStart === clearGeneration && scopeCaches.get(activeScopeKey) === entry) {
           const fallbackMap = new Map<string, CachedProduct>();
           for (const item of persisted) {
             if (item.barcode) fallbackMap.set(item.barcode.trim(), item);
           }
           entry.products = persisted;
           entry.barcodeMap = fallbackMap;
-          if (activeScopeKey === scopeAtStart) {
-            notifyCacheListeners(entry.products);
-          }
+          notifyCacheListeners(entry.products);
         }
       }
       return entry.products;

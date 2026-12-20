@@ -14,6 +14,7 @@ import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import { slugifyStoreName } from '@/lib/store-settings-types';
 import { jakartaDate } from '@/lib/date';
 import { downloadServerFile } from '@/lib/download-file';
+import { extractApiError } from '@/lib/api/client';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import { SkeletonCardGrid, SkeletonTableRows } from '@/components/ui/Skeleton';
@@ -55,6 +56,7 @@ interface NetProfitData {
   gross_margin:       number;
   shrinkage_loss:     number;
   shrinkage_details:  { type: string; product_name: string; qty: number; loss: number }[];
+  operating_expenses?: number;
   consignment_cost:   number;
   net_profit:         number;
 }
@@ -117,7 +119,7 @@ function PaymentMixBar({
 
   const segments = [
     { key: 'cash', label: 'Tunai', amount: Math.max(0, cash), colorClass: 'bg-primary' },
-    { key: 'qris', label: 'QRIS', amount: Math.max(0, qris), colorClass: 'bg-signal-teal' },
+    { key: 'qris', label: 'QRIS', amount: Math.max(0, qris), colorClass: 'bg-sky-500' },
     { key: 'transfer', label: 'Transfer / EDC', amount: Math.max(0, transfer), colorClass: 'bg-warning' },
   ].filter(s => s.amount > 0);
 
@@ -203,6 +205,7 @@ export default function ReportsPage() {
   const [loadingTxs, setLoadingTxs]         = useState(true);
   const [loadingPerformance, setLoadingPerformance] = useState(false);
   const [loadingNetProfit, setLoadingNetProfit]     = useState(false);
+  const [netProfitError, setNetProfitError]         = useState<string | null>(null);
   
   const [showTxs, setShowTxs]               = useState(false);
   const [userRole, setUserRole]             = useState('');
@@ -294,11 +297,18 @@ export default function ReportsPage() {
 
   const fetchNetProfit = useCallback(async (d: string, signal?: AbortSignal) => {
     setLoadingNetProfit(true);
+    setNetProfitError(null);
     try {
       const res = await fetch(`/api/reports/net-profit?date=${d}`, { signal });
-      if (res.ok) setNetProfit(await res.json());
+      if (res.ok) {
+        setNetProfit(await res.json());
+      } else {
+        const errBody = await res.json().catch(() => ({}));
+        setNetProfitError(extractApiError(errBody, 'Gagal memuat laporan laba rugi bersih.').message);
+      }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
+      setNetProfitError('Koneksi bermasalah saat memuat laporan laba rugi bersih.');
     } finally {
       setLoadingNetProfit(false);
     }
@@ -330,9 +340,16 @@ export default function ReportsPage() {
     const controller = new AbortController();
     void fetchWarung(date, controller.signal);
     void fetchTransactions(date, controller.signal);
+    return () => controller.abort();
+  }, [authChecked, userRole, date, fetchWarung, fetchTransactions]);
+
+  // Expiring products alert is date-independent — fetch once after auth confirmed
+  useDeferredEffect(() => {
+    if (!authChecked || userRole !== 'owner') return;
+    const controller = new AbortController();
     void fetchExpiringProducts(controller.signal);
     return () => controller.abort();
-  }, [authChecked, userRole, date, fetchWarung, fetchTransactions, fetchExpiringProducts]);
+  }, [authChecked, userRole, fetchExpiringProducts]);
 
   // Tab-specific fetch (only runs for active secondary tab)
   useDeferredEffect(() => {
@@ -368,6 +385,7 @@ export default function ReportsPage() {
   };
 
   const isLoading = loadingWarung;
+  const hasReportData = Boolean(warung && Number(warung.transaction_count) > 0);
 
   if (userRole && userRole !== 'owner') return null; // guarded by auth check redirect
 
@@ -395,6 +413,8 @@ export default function ReportsPage() {
 
           <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar max-w-full">
             <input
+              id="daily-report-date"
+              name="reportDate"
               type="date"
               aria-label="Pilih tanggal laporan"
               value={date}
@@ -433,20 +453,22 @@ export default function ReportsPage() {
             </button>
             <button
               type="button"
+              disabled={isLoading || !hasReportData}
               onClick={() => window.print()}
               aria-label="Cetak laporan"
-              className="min-w-[var(--target-size)] min-h-[var(--target-size)] bg-surface-container-low hover:bg-surface-container-high text-on-surface border border-outline-variant text-xs font-semibold rounded-lg px-2.5 sm:px-3 py-2 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
-              title="Cetak laporan"
+              className="min-w-[var(--target-size)] min-h-[var(--target-size)] bg-surface-container-low hover:bg-surface-container-high text-on-surface border border-outline-variant text-xs font-semibold rounded-lg px-2.5 sm:px-3 py-2 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 disabled:opacity-45 disabled:cursor-not-allowed"
+              title={hasReportData ? 'Cetak laporan' : 'Belum ada transaksi pada tanggal ini'}
             >
               <Printer size={14} aria-hidden="true" />
               <span className="hidden sm:inline">Cetak</span>
             </button>
             <button
               type="button"
-              disabled={exportingExcel}
+              disabled={exportingExcel || isLoading || !hasReportData}
               onClick={() => void handleExportExcel()}
               aria-label="Ekspor laporan Excel"
-              className="min-h-[var(--target-size)] bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold rounded-lg px-3 sm:px-3.5 py-2 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 disabled:opacity-60"
+              title={hasReportData ? 'Ekspor laporan Excel (.xlsx)' : 'Belum ada transaksi pada tanggal ini'}
+              className="min-h-[var(--target-size)] bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold rounded-lg px-3 sm:px-3.5 py-2 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 disabled:opacity-45 disabled:cursor-not-allowed"
             >
               {exportingExcel ? (
                 <Loader2 size={14} className="animate-spin" aria-hidden="true" />
@@ -717,6 +739,28 @@ export default function ReportsPage() {
 
             {loadingNetProfit ? (
               <SkeletonCardGrid count={2} columnsClassName="grid-cols-1 sm:grid-cols-2" label="Menghitung laba rugi bersih..." />
+            ) : netProfitError && !netProfit ? (
+              <div
+                id="reports-net-profit-error"
+                role="alert"
+                className="bg-error-container/30 border border-error/30 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              >
+                <div className="flex items-start gap-3">
+                  <AlertTriangle size={18} className="text-error shrink-0 mt-0.5" aria-hidden="true" />
+                  <div>
+                    <p className="text-sm font-semibold text-on-surface">Laba rugi bersih gagal dimuat</p>
+                    <p className="text-xs text-on-surface-variant mt-0.5">{netProfitError}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void fetchNetProfit(date)}
+                  className="px-3.5 py-2 bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                >
+                  <RefreshCw size={14} aria-hidden="true" />
+                  <span>Coba Muat Ulang</span>
+                </button>
+              </div>
             ) : !netProfit ? (
               <div className="bg-surface-container-lowest rounded-xl border border-outline-variant p-6 text-on-surface-variant text-center text-sm">
                 Tidak ada data untuk tanggal ini.
@@ -761,10 +805,14 @@ export default function ReportsPage() {
                       <span className="text-on-surface-variant">Beban penyusutan (rusak / kedaluwarsa / hilang)</span>
                       <span className="font-mono font-medium text-error tabular-nums shrink-0">- {formatRp(netProfit.shrinkage_loss)}</span>
                     </div>
+                    <div className="py-2.5 flex justify-between items-center gap-4 border-t border-outline-variant/40">
+                      <span className="text-on-surface-variant">Biaya operasional (OPEX)</span>
+                      <span className="font-mono font-medium text-error tabular-nums shrink-0">- {formatRp(netProfit.operating_expenses || 0)}</span>
+                    </div>
                   </div>
 
                   <div className="border-t-2 border-outline pt-3 mt-1 flex justify-between items-center gap-4">
-                    <span className="font-heading font-bold text-sm sm:text-base text-on-surface">Laba operasional tercatat</span>
+                    <span className="font-heading font-bold text-sm sm:text-base text-on-surface">Laba bersih tercatat</span>
                     <span className={`font-bold text-base sm:text-lg font-mono tabular-nums shrink-0 ${netProfit.net_profit >= 0 ? 'text-success' : 'text-error'}`}>
                       {formatRp(netProfit.net_profit)}
                     </span>

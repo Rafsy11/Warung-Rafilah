@@ -20,6 +20,8 @@ import {
   Settings,
   PanelLeftClose,
   PanelLeftOpen,
+  Award,
+  Receipt,
 } from 'lucide-react';
 import type { PricingTier } from '@/types/api';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
@@ -83,6 +85,14 @@ const StockHistoryTab = dynamic(
   () => import('./admin/StockAuditTabs').then(m => m.StockHistoryTab),
   { ssr: false, loading: () => <TabLoader label="Memuat riwayat stok..." /> }
 );
+const LoyaltyMembersTab = dynamic(() => import('./admin/LoyaltyMembersTab'), {
+  ssr: false,
+  loading: () => <TabLoader label="Memuat data member & stempel..." />,
+});
+const OperationalExpensesTab = dynamic(() => import('./admin/OperationalExpensesTab'), {
+  ssr: false,
+  loading: () => <TabLoader label="Memuat buku pengeluaran OPEX..." />,
+});
 
 export interface Product {
   id: string;
@@ -124,6 +134,8 @@ type AdminTab =
   | 'procurement'
   | 'discounts'
   | 'accounting'
+  | 'expenses'
+  | 'loyalty'
   | 'history'
   | 'staff'
   | 'settings';
@@ -413,6 +425,8 @@ export default function AdminWorkspace({
 
   const financeTeamNav: NavItem[] = [
     { id: 'accounting', label: 'Laba Rugi & Neraca', icon: <TrendingUp size={16} /> },
+    { id: 'expenses', label: 'Pengeluaran (OPEX)', icon: <Receipt size={16} />, buttonId: 'btn-admin-tab-expenses' },
+    { id: 'loyalty', label: 'Member & Stempel', icon: <Award size={16} />, buttonId: 'btn-admin-tab-loyalty' },
     { id: 'sessions', label: 'Rekonsiliasi Shift', icon: <Wallet size={16} /> },
     { id: 'staff', label: 'Karyawan & Akses', icon: <UserCog size={16} />, buttonId: 'btn-admin-tab-staff' },
   ];
@@ -440,7 +454,7 @@ export default function AdminWorkspace({
         setActiveTab(item.id);
         e.currentTarget.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
       }}
-      className={`fahinex-tab-btn text-xs sm:text-[0.8125rem] px-3 md:px-3.5 py-2 rounded-lg flex items-center gap-2.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap lg:whitespace-normal lg:w-full text-left border ${
+      className={`fahinex-tab-btn text-xs sm:text-[0.8125rem] px-3 md:px-3.5 py-2 lg:py-1.5 rounded-lg flex items-center gap-2.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap lg:whitespace-normal lg:w-full text-left border ${
         sidebarCollapsed ? 'lg:justify-center lg:px-0' : ''
       } ${
         activeTab === item.id
@@ -539,13 +553,13 @@ export default function AdminWorkspace({
               className="hidden lg:block h-px w-6 mx-auto my-2 bg-outline-variant/70 shrink-0"
             />
           ) : (
-            <span className="hidden lg:block font-semibold text-xs text-on-surface-variant px-3 pt-3.5 pb-1 select-none shrink-0 truncate">
+            <span className="hidden lg:block font-semibold text-xs text-on-surface-variant px-3 pt-2.5 pb-1 select-none shrink-0 truncate">
               Keuangan &amp; Tim
             </span>
           )}
           {financeTeamNav.map(renderNavButton)}
 
-          <div className="shrink-0 flex lg:flex-col lg:mt-auto lg:pt-2 lg:border-t lg:border-outline-variant">
+          <div className="shrink-0 flex lg:flex-col lg:mt-auto lg:pt-1.5 lg:border-t lg:border-outline-variant">
             {renderNavButton(settingsNavItem)}
           </div>
         </nav>
@@ -618,6 +632,18 @@ export default function AdminWorkspace({
         {activeTab === 'accounting' && (
           <div className="flex-1 min-w-0 overflow-y-auto h-full w-full">
             <FinancialAccountingTab />
+          </div>
+        )}
+
+        {activeTab === 'expenses' && (
+          <div className="flex-1 min-w-0 overflow-y-auto h-full w-full">
+            <OperationalExpensesTab onToast={onToast} />
+          </div>
+        )}
+
+        {activeTab === 'loyalty' && (
+          <div className="flex-1 min-w-0 overflow-y-auto h-full w-full">
+            <LoyaltyMembersTab onToast={onToast} />
           </div>
         )}
 

@@ -17,15 +17,19 @@ Fahinex POS is a full-stack retail Point-of-Sale and UMKM inventory/accounting s
 | `auth` | `login`, `logout`, `whoami`, `session` | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` |
 | `product` | `list`, `lookup`, `create` (`--expiry-date`, custom `--category`), `update`, `tiers`, `price-history`, `import-csv`, `delete`, `bulk-delete`, `expiring`, `procurement`, `export-csv`, `export-xlsx` | `/api/products`, `/api/products/lookup`, `/api/products/[id]`, `/api/products/[id]/tiers`, `/api/products/[id]/price-history`, `/api/products/import-csv`, `/api/products/bulk-delete`, `/api/products/expiring-soon`, `/api/products/procurement-list`, `/api/exports/products` |
 | `stock` | `adjust`, `movements`, `convert`, `shrinkage` | `/api/products/adjust-stock`, `/api/products/stock-movements`, `/api/products/convert-stock`, `/api/products/shrinkage-summary` |
-| `sales` | `list`, `get`, `summary`, `performance`, `checkout`, `cancel`, `confirm-manual` | `/api/sales`, `/api/sales/[id]`, `/api/sales/daily-summary`, `/api/sales/product-performance`, `/api/sales/cancel`, `/api/sales/confirm-manual` |
+| `sales` | `list`, `get`, `summary`, `performance`, `checkout` (`--customer-id`, `--redeem-loyalty`), `cancel`, `confirm-manual` | `/api/sales`, `/api/sales/[id]`, `/api/sales/daily-summary`, `/api/sales/product-performance`, `/api/sales/cancel`, `/api/sales/confirm-manual` |
 | `shift` | `active`, `open`, `close`, `cash-status`, `history` | `/api/cashier-sessions/active`, `/api/cashier-sessions/open`, `/api/cashier-sessions/close`, `/api/cashier-sessions/cash-status`, `/api/cashier-sessions` |
 | `report` | `net-profit`, `consignment`, `export-net-profit-csv`, `export-daily-xlsx`, `export-financial-xlsx` (WIB future-date guarded) | `/api/reports/net-profit`, `/api/consignment/ledger`, `/api/exports/daily-report`, `/api/exports/financial` |
 | `outlet` | `list`, `create`, `switch` | `/api/outlets`, `/api/auth/switch-outlet` |
 | `tenant` | `export` | `/api/tenant/export` |
 | `discount` | `list`, `create`, `update`, `delete` | `/api/discounts`, `/api/discounts/[id]` |
+| `customer` | `list`, `get`, `create`, `update` (`--stamp-delta`, `--stamp-note`), `delete` | `/api/customers`, `/api/customers/[id]` |
+| `loyalty` | `get`, `update` (`--enabled/--disabled`, `--stamps-target`, `--min-spend`, `--reward-amount`, `--earn-on-redemption`) | `/api/loyalty/settings` |
+| `expense` | `list`, `create` (`--category`, `--description`, `--amount`, `--date`, `--source`), `delete` | `/api/expenses`, `/api/expenses/[id]` |
 | `ai` | `ask` (supports 2-step `--confirmed --confirm-token`) | `/api/ai/command` |
 | `staff` | `list`, `create` (`--role`, `--outlet-id`), `update` (`--outlet-id`) | `/api/staff`, `/api/staff/[id]` |
 | `settings` | `get`, `public`, `update` (`--split-payment`, `--transfer-payment`, `--paper-width`, `--session-hours`, `--remember-me`) | `/api/store-settings`, `/api/store-settings/public` |
+| `desktop` | `doctor`, `config show`, `config set` (`--server-url`, `--low-spec-mode`, `--printer-transport`, `--printer-name`, `--printer-tcp-host`, `--printer-tcp-port`, `--printer-serial-port`, `--printer-baud-rate`) | Local OS `desktop-config.json` (`com.fahinex.pos`) & toolchain check (`rustc`, `cargo`, `node`, WebView2/`tauri.conf.json`) |
 
 ## 3. Agent-Native Design Guarantees
 

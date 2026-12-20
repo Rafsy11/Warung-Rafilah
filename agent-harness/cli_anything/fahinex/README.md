@@ -4,7 +4,7 @@ Agent-native CLI harness and interactive REPL for **Fahinex POS**.
 
 ## Prerequisites
 
-1. **Fahinex POS backend** running (default `http://localhost:3000`, or set `FAHINEX_API_URL`) backed by PostgreSQL migrated through `031_warehouse_role_and_session_policy.sql`.
+1. **Fahinex POS backend** running (default `http://localhost:3000`, or set `FAHINEX_API_URL`) backed by PostgreSQL migrated through `032_loyalty_stamp_and_opex.sql`.
 2. **Python 3.10+** (`py` / `python3`) or `uv`.
 
 ## Installation
@@ -45,6 +45,9 @@ cli-anything-fahinex --json report export-daily-xlsx ./laporan-harian.xlsx --dat
 
 # Preview mutating actions safely with --dry-run
 cli-anything-fahinex --json sales checkout --manual "Kopi Hitam:2:6000" --method CASH --received 15000 --dry-run
+cli-anything-fahinex --json customer create --phone 081234567890 --name "Budi" --dry-run
+cli-anything-fahinex --json loyalty update --stamps-target 10 --min-spend 10000 --reward-amount 5000 --dry-run
+cli-anything-fahinex --json expense create --category listrik_air --description "Token Listrik" --amount 150000 --dry-run
 cli-anything-fahinex --json discount create --name "Promo Akhir Pekan" --type global --value-type percentage --value 10 --dry-run
 cli-anything-fahinex --json stock adjust --product-id <UUID> --type restock --qty 10 --dry-run
 cli-anything-fahinex --json stock convert --source-id <SRC_UUID> --dest-id <DST_UUID> --source-qty 1 --ratio 24 --dry-run
@@ -53,6 +56,11 @@ cli-anything-fahinex --json settings update --split-payment --transfer-payment -
 cli-anything-fahinex --json staff create --username gudang1 --full-name "Staf Gudang" --role warehouse --pin 123456 --outlet-id <OUTLET_UUID> --dry-run
 cli-anything-fahinex --json outlet create --name "Cabang Selatan" --paper-width 80 --dry-run
 cli-anything-fahinex --json tenant export ./backup-toko.json
+
+# Inspect Tauri v2 desktop build toolchain and local desktop-config.json (com.fahinex.pos)
+cli-anything-fahinex --json desktop doctor
+cli-anything-fahinex --json desktop config show
+cli-anything-fahinex --json desktop config set --server-url https://app.fahinex.com --low-spec-mode auto --printer-transport spooler
 ```
 
 ## Running Tests

@@ -23,7 +23,7 @@ export function buildContentSecurityPolicy(isDev: boolean): string {
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "img-src 'self' data: blob:",
     "font-src 'self' https://fonts.gstatic.com data:",
-    "connect-src 'self'",
+    "connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost",
     "object-src 'none'",
     "frame-ancestors 'none'",
     "base-uri 'self'",

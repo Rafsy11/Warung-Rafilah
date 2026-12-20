@@ -28,6 +28,7 @@ const ADMIN_SEARCH_MIN_CHARS = 2;
 const ADMIN_SEARCH_DEBOUNCE_MS = 300;
 const EXPIRING_WINDOW_DAYS = 7;
 const MS_PER_DAY = 86_400_000;
+const DEFERRED_ROW_THRESHOLD = 15;
 
 function diffCalendarDays(targetIso: string, baseIso: string): number {
   const [ty, tm, td] = targetIso.slice(0, 10).split('-').map(Number);
@@ -70,7 +71,7 @@ export default function ProductManagementTab({
   const csvFileInputRef = useRef<HTMLInputElement>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const hasMountedSearchRef = useRef(false);
+  const prevSearchQueryRef = useRef('');
   const searchListboxId = useId();
   const [nowDate] = useState(() => new Date());
   const todayIso = jakartaDate(nowDate);
@@ -106,14 +107,15 @@ export default function ProductManagementTab({
     }
   }, [products, searchQuery]);
 
-  // Debounced live table filtering when user types in search input
+  // Debounced live table filtering when user types in search input (StrictMode-safe: skip unchanged query)
   useEffect(() => {
-    if (!hasMountedSearchRef.current) {
-      hasMountedSearchRef.current = true;
+    const trimmed = searchQuery.trim();
+    if (trimmed === prevSearchQueryRef.current) {
       return;
     }
     const timer = setTimeout(() => {
-      void fetchProducts(searchQuery.trim());
+      prevSearchQueryRef.current = trimmed;
+      void fetchProducts(trimmed);
     }, ADMIN_SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [searchQuery, fetchProducts]);
@@ -976,8 +978,8 @@ export default function ProductManagementTab({
 
               {/* ── Mobile & Landscape Phone Product List Cards (<768px) ── */}
               <div className="md:hidden flex flex-col divide-y divide-outline-variant/40">
-                {products.map(prod => (
-                  <div key={prod.id} className="fahinex-deferred-row p-3.5 flex flex-col gap-2.5 bg-surface-container-low/40">
+                {products.map((prod, idx) => (
+                  <div key={prod.id} className={`${idx >= DEFERRED_ROW_THRESHOLD ? 'fahinex-deferred-row ' : ''}p-3.5 flex flex-col gap-2.5 bg-surface-container-low/40`}>
                     <div className="flex justify-between items-start gap-2">
                       <div className="flex flex-col min-w-0">
                         <span className="font-semibold text-sm text-on-surface leading-tight">{prod.name}</span>
@@ -1049,6 +1051,8 @@ export default function ProductManagementTab({
                     <tr className="bg-surface-container border-b border-outline-variant text-xs font-medium text-on-surface-variant sticky top-0 z-10">
                       <th className="p-3 pl-4 text-center w-12">
                         <input
+                          id="products-select-all"
+                          name="select_all_products"
                           type="checkbox"
                           checked={products.length > 0 && selectedProductIds.length === products.length}
                           onChange={handleToggleSelectAllProducts}
@@ -1066,10 +1070,12 @@ export default function ProductManagementTab({
                     </tr>
                   </thead>
                   <tbody className="text-sm text-on-surface divide-y divide-outline-variant/40">
-                    {products.map(prod => (
-                      <tr key={prod.id} className={`fahinex-deferred-row hover:bg-surface-container-high/50 transition-colors ${selectedProductIds.includes(prod.id) ? 'bg-surface-container-high' : ''}`}>
+                    {products.map((prod, idx) => (
+                      <tr key={prod.id} className={`${idx >= DEFERRED_ROW_THRESHOLD ? 'fahinex-deferred-row ' : ''}hover:bg-surface-container-high/50 transition-colors ${selectedProductIds.includes(prod.id) ? 'bg-surface-container-high' : ''}`}>
                         <td className="p-3 text-center w-12">
                           <input
+                            id={`product-select-${prod.id}`}
+                            name="selected_product_ids"
                             type="checkbox"
                             checked={selectedProductIds.includes(prod.id)}
                             onChange={() => handleToggleProductSelection(prod.id)}
@@ -1671,6 +1677,8 @@ export default function ProductManagementTab({
 
           <div className="flex flex-wrap items-center gap-3">
             <input
+              id="products-spreadsheet-file"
+              name="products_spreadsheet_file"
               ref={csvFileInputRef}
               type="file"
               accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"

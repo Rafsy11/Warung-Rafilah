@@ -4,7 +4,7 @@ import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import type { CashSession, Discount, OutletSummary } from '@/types/api';
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import AppShell from '@/components/layout/AppShell';
-import { Banknote, AlertTriangle, X, CloudOff, RefreshCw, Trash2 } from 'lucide-react';
+import { Banknote, AlertTriangle, X, CloudOff, RefreshCw, Trash2, Printer } from 'lucide-react';
 
 import dynamic from 'next/dynamic';
 import CartTable from '@/components/pos/CartTable';
@@ -59,7 +59,13 @@ import {
   type HeldCart,
 } from '@/lib/pos/held-carts';
 import ModalDialog from '@/components/ui/ModalDialog';
-import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import WhatsAppReceiptActions from '@/components/pos/WhatsAppReceiptActions';
+import {
+  DEFAULT_LOYALTY_PROGRAM,
+  computeLoyaltySaleEffect,
+  type LoyaltyCustomerRecord,
+  type LoyaltyProgramConfig,
+} from '@/lib/loyalty/whatsapp-receipt';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import OnboardingChecklist from '@/components/pos/OnboardingChecklist';
@@ -118,6 +124,9 @@ export default function PosDashboard() {
     cartRef.current = cart;
   }, [cart]);
   const [activeDiscounts, setActiveDiscounts] = useState<Discount[]>([]);
+  const [loyaltyProgram, setLoyaltyProgram] = useState<LoyaltyProgramConfig>(DEFAULT_LOYALTY_PROGRAM);
+  const [selectedCustomer, setSelectedCustomer] = useState<LoyaltyCustomerRecord | null>(null);
+  const [redeemLoyaltyReward, setRedeemLoyaltyReward] = useState(false);
   const { showToast } = useToast();
   const { settings: storeSettings, refreshSettings, updateSettings } = useStoreSettings();
   const effectivePrintSettings = useMemo(
@@ -159,11 +168,24 @@ export default function PosDashboard() {
     }
   }, []);
 
+  const fetchLoyaltyProgram = useCallback(async () => {
+    try {
+      const res = await fetch('/api/loyalty/settings', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.program) setLoyaltyProgram(data.program as LoyaltyProgramConfig);
+      }
+    } catch {
+      // Keep default loyalty settings offline
+    }
+  }, []);
+
   useDeferredEffect(() => {
     if (mode === 'warung') {
-      fetchActiveDiscounts();
+      void fetchActiveDiscounts();
+      void fetchLoyaltyProgram();
     }
-  }, [mode, fetchActiveDiscounts]);
+  }, [mode, fetchActiveDiscounts, fetchLoyaltyProgram]);
 
   // Reset discount when cart is empty
   useDeferredEffect(() => {
@@ -400,6 +422,8 @@ export default function PosDashboard() {
         draftReady.current = false;
         applyCart([]);
         setDiscount(0);
+        setSelectedCustomer(null);
+        setRedeemLoyaltyReward(false);
         setPendingPrintReceipt(null);
         setOutletId(targetOutletId);
         expiryPromptedScopeRef.current = '';
@@ -1050,7 +1074,17 @@ export default function PosDashboard() {
     setPaying(true);
     try {
       const total       = cart.reduce((s, i) => s + i.subtotal, 0);
-      const finalTotal  = Math.max(0, total - discount);
+      const netBeforeReward = Math.max(0, total - discount);
+      const loyaltyEval = selectedCustomer
+        ? computeLoyaltySaleEffect({
+            program: loyaltyProgram,
+            currentBalance: selectedCustomer.stamp_balance,
+            netBeforeReward,
+            redeemRequested: redeemLoyaltyReward,
+          })
+        : null;
+      const loyaltyDiscount = loyaltyEval?.rewardDiscount ?? 0;
+      const finalTotal  = Math.max(0, netBeforeReward - loyaltyDiscount);
       const change_given = (method === 'CASH' || method === 'QRIS') ? Math.max(0, received - finalTotal) : 0;
       const serializedItems = cart.map(i => {
         const isManual = i.id.startsWith('custom-');
@@ -1076,6 +1110,8 @@ export default function PosDashboard() {
       const cartFingerprint = JSON.stringify({
         total,
         discount,
+        customer_id: selectedCustomer?.id ?? null,
+        redeem_loyalty_reward: Boolean(selectedCustomer && redeemLoyaltyReward && loyaltyEval?.canRedeem),
         method,
         received: method === 'SPLIT' ? (splitCash || 0) : received,
         splitCash: method === 'SPLIT' ? splitCash : undefined,
@@ -1092,6 +1128,8 @@ export default function PosDashboard() {
         change_given,
         split_cash_amount: method === 'SPLIT' ? splitCash : undefined,
         split_qris_amount: method === 'SPLIT' ? splitQris : undefined,
+        customer_id: selectedCustomer?.id ?? undefined,
+        redeem_loyalty_reward: Boolean(selectedCustomer && redeemLoyaltyReward && loyaltyEval?.canRedeem),
         items: serializedItems,
       };
       const storageScope = { tenantId, outletId, userId };
@@ -1262,6 +1300,8 @@ export default function PosDashboard() {
       }
 
       applyCart([]);
+      setSelectedCustomer(null);
+      setRedeemLoyaltyReward(false);
       void refreshProductCache(true);
       fetchCashStatus();
     } catch {
@@ -1270,7 +1310,7 @@ export default function PosDashboard() {
       checkoutBusy.current = false;
       setPaying(false);
     }
-  }, [cart, paying, showToast, discount, pendingQrisSale, userId, tenantId, outletId, fetchCashStatus, storeSettings.auto_print_receipt, effectivePrintSettings, applyCart, reloadOfflineOutbox]);
+  }, [cart, paying, showToast, discount, selectedCustomer, loyaltyProgram, redeemLoyaltyReward, pendingQrisSale, userId, tenantId, outletId, fetchCashStatus, storeSettings.auto_print_receipt, effectivePrintSettings, applyCart, reloadOfflineOutbox]);
 
   const handleReprint = useCallback(() => {
     if (lastReceiptRef.current) {
@@ -1376,7 +1416,18 @@ export default function PosDashboard() {
   });
 
   const cartSubtotal = cart.reduce((s, i) => s + i.subtotal, 0);
-  const grandTotal = Math.max(0, cartSubtotal - discount);
+  const netBeforeLoyaltyReward = Math.max(0, cartSubtotal - discount);
+  const loyaltyPreview = useMemo(() => {
+    if (!selectedCustomer) return null;
+    return computeLoyaltySaleEffect({
+      program: loyaltyProgram,
+      currentBalance: selectedCustomer.stamp_balance,
+      netBeforeReward: netBeforeLoyaltyReward,
+      redeemRequested: redeemLoyaltyReward,
+    });
+  }, [selectedCustomer, loyaltyProgram, netBeforeLoyaltyReward, redeemLoyaltyReward]);
+  const loyaltyRewardDiscount = loyaltyPreview?.rewardDiscount ?? 0;
+  const grandTotal = Math.max(0, netBeforeLoyaltyReward - loyaltyRewardDiscount);
 
   return (
     <AppShell
@@ -1557,6 +1608,13 @@ export default function PosDashboard() {
               paying={paying}
               isOffline={isOffline}
               activeDiscounts={activeDiscounts}
+              loyaltyProgram={loyaltyProgram}
+              selectedCustomer={selectedCustomer}
+              onSelectCustomer={setSelectedCustomer}
+              redeemLoyaltyReward={redeemLoyaltyReward}
+              onRedeemLoyaltyRewardChange={setRedeemLoyaltyReward}
+              loyaltyRewardDiscount={loyaltyRewardDiscount}
+              onToast={showToast}
             />
           </div>
 
@@ -1574,6 +1632,13 @@ export default function PosDashboard() {
               paying={paying}
               isOffline={isOffline}
               activeDiscounts={activeDiscounts}
+              loyaltyProgram={loyaltyProgram}
+              selectedCustomer={selectedCustomer}
+              onSelectCustomer={setSelectedCustomer}
+              redeemLoyaltyReward={redeemLoyaltyReward}
+              onRedeemLoyaltyRewardChange={setRedeemLoyaltyReward}
+              loyaltyRewardDiscount={loyaltyRewardDiscount}
+              onToast={showToast}
               isMobileDrawer
               onCloseMobileDrawer={() => setIsPaymentDrawerOpen(false)}
             />
@@ -1625,6 +1690,7 @@ export default function PosDashboard() {
             
             const isSplit = pendingQrisSale.split_qris_amount !== undefined && pendingQrisSale.split_qris_amount > 0;
             const receiptData: WarungReceiptData = {
+              ...(pendingQrisSale.receipt ?? {}),
               type:             'warung',
               transaction_code: pendingQrisSale.transaction_code,
               cashier:          userNameRef.current,
@@ -1652,6 +1718,8 @@ export default function PosDashboard() {
             }
 
             applyCart([]);
+            setSelectedCustomer(null);
+            setRedeemLoyaltyReward(false);
             setPendingQrisSale(null);
             void refreshProductCache(true);
             fetchCashStatus();
@@ -1853,27 +1921,82 @@ export default function PosDashboard() {
         )}
       </ModalDialog>
 
-      {/* Non-blocking Print Receipt Confirmation Dialog */}
-      <ConfirmDialog
+      {/* Post-Checkout Receipt Print & 1-Click WhatsApp Digital Receipt Modal */}
+      <ModalDialog
         id="print-receipt-confirm-dialog"
         open={Boolean(pendingPrintReceipt)}
-        title="Cetak Struk Belanja?"
-        description="Struk akan dikirim ke printer thermal yang terhubung. Anda dapat mengaktifkan cetak otomatis di Pengaturan Toko."
-        confirmLabel="Cetak Struk"
-        cancelLabel="Lewati"
-        onConfirm={() => {
-          if (pendingPrintReceipt) {
-            printReceipt(pendingPrintReceipt.receipt, effectivePrintSettings);
-          }
-          setPendingPrintReceipt(null);
-        }}
-        onCancel={() => {
+        onClose={() => {
           if (pendingPrintReceipt?.kickDrawerOnSkip) {
             fetch('/api/cash-drawer', { method: 'POST' }).catch(() => {});
           }
           setPendingPrintReceipt(null);
         }}
-      />
+        title="Transaksi Selesai — Struk Belanja"
+        subtitle={
+          pendingPrintReceipt
+            ? `${pendingPrintReceipt.receipt.transaction_code} · Total Rp ${pendingPrintReceipt.receipt.total.toLocaleString('id-ID')}`
+            : undefined
+        }
+        icon={<Printer size={18} aria-hidden="true" />}
+        maxWidth="32rem"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                if (pendingPrintReceipt?.kickDrawerOnSkip) {
+                  fetch('/api/cash-drawer', { method: 'POST' }).catch(() => {});
+                }
+                setPendingPrintReceipt(null);
+              }}
+              className="px-4 py-2 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface text-xs font-semibold cursor-pointer"
+            >
+              Lewati
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (pendingPrintReceipt) {
+                  printReceipt(pendingPrintReceipt.receipt, effectivePrintSettings);
+                }
+                setPendingPrintReceipt(null);
+              }}
+              className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Printer size={14} aria-hidden="true" />
+              <span>Cetak Struk</span>
+            </button>
+          </>
+        }
+      >
+        {pendingPrintReceipt && (
+          <div className="flex flex-col gap-3">
+            {typeof pendingPrintReceipt.receipt.loyalty_stamp_balance === 'number' &&
+              typeof pendingPrintReceipt.receipt.loyalty_stamps_target === 'number' && (
+                <div className="rounded-lg border border-success/30 bg-success-container/40 px-3 py-2 text-xs flex items-center justify-between gap-2">
+                  <span className="font-medium text-on-surface">
+                    Stempel {pendingPrintReceipt.receipt.customer_name || 'Member'}
+                  </span>
+                  <span className="font-mono font-bold text-success tabular-nums">
+                    {pendingPrintReceipt.receipt.loyalty_stamp_balance}/
+                    {pendingPrintReceipt.receipt.loyalty_stamps_target} stempel
+                  </span>
+                </div>
+              )}
+
+            <WhatsAppReceiptActions
+              key={pendingPrintReceipt.receipt.transaction_code}
+              receipt={pendingPrintReceipt.receipt}
+              store={storeSettings}
+              onToast={showToast}
+            />
+
+            <p className="text-[0.6875rem] text-on-surface-variant">
+              Anda dapat mengaktifkan cetak struk otomatis di Pengaturan Toko, atau mengirim ulang lewat Riwayat Shift (F10).
+            </p>
+          </div>
+        )}
+      </ModalDialog>
     </AppShell>
   );
 }

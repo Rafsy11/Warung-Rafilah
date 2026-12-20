@@ -1,0 +1,850 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Fahinex POS — Launcher Desktop</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg-light: #f4f7f7;
+      --bg-dark: #0a1214;
+      --surface-light: #ffffff;
+      --surface-dark: #101b1e;
+      --surface-muted-light: #eaf0f0;
+      --surface-muted-dark: #162428;
+      --border-light: #cbd6d8;
+      --border-dark: #22353b;
+      --text-light: #0f1f24;
+      --text-dark: #e6f0f1;
+      --muted-light: #4b6167;
+      --muted-dark: #93aab0;
+      --accent: #14b8a6;
+      --accent-strong: #0d9488;
+      --accent-ink: #041b18;
+      --danger-light: #b91c1c;
+      --danger-dark: #f87171;
+      --danger-bg-light: #fee2e2;
+      --danger-bg-dark: #331619;
+      --ok-light: #0f766e;
+      --ok-dark: #2dd4bf;
+      --ok-bg-light: #ccfbf1;
+      --ok-bg-dark: #0d2b28;
+
+      --bg: var(--bg-light);
+      --surface: var(--surface-light);
+      --surface-muted: var(--surface-muted-light);
+      --border: var(--border-light);
+      --text: var(--text-light);
+      --muted: var(--muted-light);
+      --danger: var(--danger-light);
+      --danger-bg: var(--danger-bg-light);
+      --ok: var(--ok-light);
+      --ok-bg: var(--ok-bg-light);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: var(--bg-dark);
+        --surface: var(--surface-dark);
+        --surface-muted: var(--surface-muted-dark);
+        --border: var(--border-dark);
+        --text: var(--text-dark);
+        --muted: var(--muted-dark);
+        --danger: var(--danger-dark);
+        --danger-bg: var(--danger-bg-dark);
+        --ok: var(--ok-dark);
+        --ok-bg: var(--ok-bg-dark);
+      }
+    }
+
+    @supports (color: light-dark(white, black)) {
+      :root {
+        --bg: light-dark(var(--bg-light), var(--bg-dark));
+        --surface: light-dark(var(--surface-light), var(--surface-dark));
+        --surface-muted: light-dark(var(--surface-muted-light), var(--surface-muted-dark));
+        --border: light-dark(var(--border-light), var(--border-dark));
+        --text: light-dark(var(--text-light), var(--text-dark));
+        --muted: light-dark(var(--muted-light), var(--muted-dark));
+        --danger: light-dark(var(--danger-light), var(--danger-dark));
+        --danger-bg: light-dark(var(--danger-bg-light), var(--danger-bg-dark));
+        --ok: light-dark(var(--ok-light), var(--ok-dark));
+        --ok-bg: light-dark(var(--ok-bg-light), var(--ok-bg-dark));
+      }
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
+      accent-color: var(--accent);
+    }
+
+    .shell {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 28px 20px 36px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 18px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-mark {
+      width: 36px;
+      height: 36px;
+      display: grid;
+      place-items: center;
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: var(--accent-ink);
+      font-weight: 800;
+      font-size: 15px;
+      letter-spacing: 0.04em;
+      border-radius: 6px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .subtitle {
+      margin: 2px 0 0;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .version-tag {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      padding: 4px 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      border-radius: 4px;
+      white-space: nowrap;
+    }
+
+    .status-bar {
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      background: var(--surface-muted);
+      border-radius: 6px;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+    }
+
+    .status-bar[data-tone="ok"] {
+      background: var(--ok-bg);
+      border-color: var(--ok);
+      color: var(--ok);
+    }
+
+    .status-bar[data-tone="error"] {
+      background: var(--danger-bg);
+      border-color: var(--danger);
+      color: var(--danger);
+    }
+
+    .hw-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+
+    .hw-cell {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+    }
+
+    .hw-label {
+      font-size: 11px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .hw-value {
+      font-size: 13px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      margin-top: 2px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 18px;
+      margin-bottom: 14px;
+    }
+
+    fieldset {
+      border: 0;
+      margin: 0;
+      padding: 0;
+    }
+
+    legend {
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 12px;
+      padding: 0;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      margin-bottom: 12px;
+    }
+
+    .field:last-child {
+      margin-bottom: 0;
+    }
+
+    label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .hint {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    input[type="text"],
+    input[type="url"],
+    input[type="number"],
+    select {
+      width: 100%;
+      min-height: 36px;
+      padding: 7px 10px;
+      font: inherit;
+      font-size: 13px;
+      color: var(--text);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
+
+    input:focus,
+    select:focus,
+    button:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+
+    .segmented {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .segmented label {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 36px;
+      padding: 6px 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg);
+      cursor: pointer;
+      font-weight: 500;
+    }
+
+    .segmented input:checked + span {
+      font-weight: 700;
+      color: var(--accent-strong);
+    }
+
+    .segmented label:has(input:checked) {
+      border-color: var(--accent);
+      background: var(--ok-bg);
+    }
+
+    .printer-row {
+      display: flex;
+      gap: 8px;
+      align-items: flex-end;
+    }
+
+    .printer-row .field {
+      flex: 1;
+      margin-bottom: 0;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    button {
+      min-height: 36px;
+      padding: 0 14px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface-muted);
+      color: var(--text);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    button:hover:not(:disabled) {
+      border-color: var(--accent);
+    }
+
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    button.primary:hover:not(:disabled) {
+      background: var(--accent-strong);
+      border-color: var(--accent-strong);
+    }
+
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    @media (max-width: 600px) {
+      .hw-strip,
+      .grid-2 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .printer-row {
+        flex-direction: column;
+        align-items: stretch;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">FX</div>
+        <div>
+          <h1>Fahinex POS</h1>
+          <p class="subtitle">Pengaturan koneksi server dan printer desktop native</p>
+        </div>
+      </div>
+      <span class="version-tag" id="app-version">v0.1.0</span>
+    </header>
+
+    <div class="status-bar" id="status-bar" role="status" aria-live="polite" data-tone="info">
+      <span id="status-text">Memeriksa konfigurasi desktop...</span>
+      <span id="status-code" class="hint"></span>
+    </div>
+
+    <section class="hw-strip" aria-label="Profil perangkat keras">
+      <div class="hw-cell">
+        <div class="hw-label">Sistem</div>
+        <div class="hw-value" id="hw-os">—</div>
+      </div>
+      <div class="hw-cell">
+        <div class="hw-label">RAM</div>
+        <div class="hw-value" id="hw-ram">—</div>
+      </div>
+      <div class="hw-cell">
+        <div class="hw-label">CPU</div>
+        <div class="hw-value" id="hw-cpu">—</div>
+      </div>
+      <div class="hw-cell">
+        <div class="hw-label">Mode Hemat</div>
+        <div class="hw-value" id="hw-mode">—</div>
+      </div>
+    </section>
+
+    <form id="launcher-form" novalidate>
+      <section class="card">
+        <fieldset>
+          <legend>Koneksi Server & Performa</legend>
+          <div class="field">
+            <label for="server-url">URL Server Fahinex POS</label>
+            <input
+              id="server-url"
+              name="server_url"
+              type="url"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="http://localhost:3000"
+              required
+            >
+            <span class="hint">
+              HTTPS wajib untuk server remote. HTTP hanya diizinkan untuk localhost, 127.0.0.1, ::1, atau LAN privat (10.x / 172.16-31.x / 192.168.x).
+            </span>
+          </div>
+
+          <div class="field">
+            <label>Mode Perangkat Hemat (Low-Spec / PC Kentang)</label>
+            <div class="segmented" role="radiogroup" aria-label="Mode hemat performa">
+              <label>
+                <input type="radio" name="low_spec_mode" value="auto" checked>
+                <span>Otomatis</span>
+              </label>
+              <label>
+                <input type="radio" name="low_spec_mode" value="on">
+                <span>Aktif</span>
+              </label>
+              <label>
+                <input type="radio" name="low_spec_mode" value="off">
+                <span>Mati</span>
+              </label>
+            </div>
+            <span class="hint">Otomatis aktif bila RAM &le; 4 GB atau CPU &le; 2 core. Perubahan WebView flag aktif setelah restart aplikasi.</span>
+          </div>
+        </fieldset>
+      </section>
+
+      <section class="card">
+        <fieldset>
+          <legend>Printer Struk Native (ESC/POS)</legend>
+          <div class="field">
+            <label for="printer-transport">Transport Printer</label>
+            <select id="printer-transport" name="printer_transport">
+              <option value="spooler">OS Spooler (USB / Driver Sistem)</option>
+              <option value="tcp">LAN TCP/IP (Port 9100)</option>
+              <option value="serial">Serial / COM Port</option>
+            </select>
+          </div>
+
+          <div id="spooler-fields">
+            <div class="printer-row">
+              <div class="field">
+                <label for="printer-name">Printer Sistem</label>
+                <select id="printer-name" name="printer_name">
+                  <option value="">(Printer Default OS)</option>
+                </select>
+              </div>
+              <button type="button" id="btn-refresh-printers">Muat Ulang</button>
+            </div>
+          </div>
+
+          <div id="tcp-fields" class="grid-2 hidden">
+            <div class="field">
+              <label for="printer-tcp-host">IP / Host Printer</label>
+              <input id="printer-tcp-host" name="printer_tcp_host" type="text" autocomplete="off" spellcheck="false" placeholder="192.168.1.200">
+            </div>
+            <div class="field">
+              <label for="printer-tcp-port">Port TCP</label>
+              <input id="printer-tcp-port" name="printer_tcp_port" type="number" min="1" max="65535" value="9100">
+            </div>
+          </div>
+
+          <div id="serial-fields" class="grid-2 hidden">
+            <div class="field">
+              <label for="printer-serial-port">Port Serial / COM</label>
+              <select id="printer-serial-port" name="printer_serial_port">
+                <option value="">(Pilih Port Serial)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="printer-baud-rate">Baud Rate</label>
+              <select id="printer-baud-rate" name="printer_baud_rate">
+                <option value="9600">9600</option>
+                <option value="19200">19200</option>
+                <option value="38400">38400</option>
+                <option value="57600">57600</option>
+                <option value="115200">115200</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="btn-group" style="margin-top: 14px;">
+            <button type="button" id="btn-test-print">Uji Cetak Struk</button>
+            <button type="button" id="btn-test-drawer">Uji Laci Kasir</button>
+          </div>
+        </fieldset>
+      </section>
+
+      <div class="actions">
+        <div class="btn-group">
+          <button type="submit" id="btn-save">Simpan Konfigurasi</button>
+          <button type="button" id="btn-retry" class="primary">Cek & Buka POS</button>
+        </div>
+        <span class="hint" id="setup-hint"></span>
+      </div>
+    </form>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const params = new URLSearchParams(window.location.search);
+      const isSetupMode = params.get('setup') === '1';
+
+      const el = {
+        version: document.getElementById('app-version'),
+        statusBar: document.getElementById('status-bar'),
+        statusText: document.getElementById('status-text'),
+        statusCode: document.getElementById('status-code'),
+        hwOs: document.getElementById('hw-os'),
+        hwRam: document.getElementById('hw-ram'),
+        hwCpu: document.getElementById('hw-cpu'),
+        hwMode: document.getElementById('hw-mode'),
+        form: document.getElementById('launcher-form'),
+        serverUrl: document.getElementById('server-url'),
+        printerTransport: document.getElementById('printer-transport'),
+        spoolerFields: document.getElementById('spooler-fields'),
+        tcpFields: document.getElementById('tcp-fields'),
+        serialFields: document.getElementById('serial-fields'),
+        printerName: document.getElementById('printer-name'),
+        printerTcpHost: document.getElementById('printer-tcp-host'),
+        printerTcpPort: document.getElementById('printer-tcp-port'),
+        printerSerialPort: document.getElementById('printer-serial-port'),
+        printerBaudRate: document.getElementById('printer-baud-rate'),
+        btnRefresh: document.getElementById('btn-refresh-printers'),
+        btnTestPrint: document.getElementById('btn-test-print'),
+        btnTestDrawer: document.getElementById('btn-test-drawer'),
+        btnSave: document.getElementById('btn-save'),
+        btnRetry: document.getElementById('btn-retry'),
+        setupHint: document.getElementById('setup-hint'),
+      };
+
+      function getInvoke() {
+        const invoke = window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke;
+        return typeof invoke === 'function' ? invoke : null;
+      }
+
+      function setStatus(message, tone, codeText) {
+        el.statusBar.dataset.tone = tone || 'info';
+        el.statusText.textContent = message;
+        el.statusCode.textContent = codeText || '';
+      }
+
+      function setBusy(busy) {
+        el.btnSave.disabled = busy;
+        el.btnRetry.disabled = busy;
+        el.btnRefresh.disabled = busy;
+        el.btnTestPrint.disabled = busy;
+        el.btnTestDrawer.disabled = busy;
+      }
+
+      function updateTransportFields() {
+        const transport = el.printerTransport.value;
+        el.spoolerFields.classList.toggle('hidden', transport !== 'spooler');
+        el.tcpFields.classList.toggle('hidden', transport !== 'tcp');
+        el.serialFields.classList.toggle('hidden', transport !== 'serial');
+      }
+
+      function readConfigFromForm() {
+        const modeInput = el.form.querySelector('input[name="low_spec_mode"]:checked');
+        const tcpPort = Number.parseInt(el.printerTcpPort.value, 10);
+        const baudRate = Number.parseInt(el.printerBaudRate.value, 10);
+
+        return {
+          server_url: el.serverUrl.value.trim(),
+          low_spec_mode: modeInput ? modeInput.value : 'auto',
+          printer_transport: el.printerTransport.value,
+          printer_name: el.printerName.value,
+          printer_tcp_host: el.printerTcpHost.value.trim(),
+          printer_tcp_port: Number.isFinite(tcpPort) && tcpPort > 0 ? tcpPort : 9100,
+          printer_serial_port: el.printerSerialPort.value,
+          printer_baud_rate: Number.isFinite(baudRate) && baudRate > 0 ? baudRate : 9600,
+        };
+      }
+
+      function readPrinterOverride() {
+        const cfg = readConfigFromForm();
+        return {
+          printer_transport: cfg.printer_transport,
+          printer_name: cfg.printer_name,
+          printer_tcp_host: cfg.printer_tcp_host,
+          printer_tcp_port: cfg.printer_tcp_port,
+          printer_serial_port: cfg.printer_serial_port,
+          printer_baud_rate: cfg.printer_baud_rate,
+        };
+      }
+
+      function applyConfigToForm(cfg) {
+        el.serverUrl.value = cfg.server_url || 'http://localhost:3000';
+        const mode = cfg.low_spec_mode || 'auto';
+        const radio = el.form.querySelector('input[name="low_spec_mode"][value="' + mode + '"]');
+        if (radio) radio.checked = true;
+
+        el.printerTransport.value = cfg.printer_transport || 'spooler';
+        el.printerTcpHost.value = cfg.printer_tcp_host || '';
+        el.printerTcpPort.value = String(cfg.printer_tcp_port || 9100);
+        el.printerBaudRate.value = String(cfg.printer_baud_rate || 9600);
+        updateTransportFields();
+      }
+
+      function applyProfile(profile) {
+        if (!profile) return;
+        el.version.textContent = 'v' + (profile.app_version || '0.1.0');
+        el.hwOs.textContent = profile.os + ' / ' + profile.arch;
+        const ramGb = (Number(profile.total_ram_mb || 0) / 1024).toFixed(1);
+        el.hwRam.textContent = ramGb + ' GB';
+        el.hwCpu.textContent = String(profile.cpu_cores || 0) + ' core';
+        el.hwMode.textContent = profile.low_spec_mode_active ? 'Aktif' : 'Normal';
+      }
+
+      function populatePrinterSelects(data, preferredName, preferredSerial) {
+        const spoolers = (data && data.spooler_printers) || [];
+        const serials = (data && data.serial_ports) || [];
+
+        el.printerName.innerHTML = '';
+        const defaultOpt = document.createElement('option');
+        defaultOpt.value = '';
+        defaultOpt.textContent = '(Printer Default OS)';
+        el.printerName.appendChild(defaultOpt);
+
+        spoolers.forEach(function (printer) {
+          const opt = document.createElement('option');
+          opt.value = printer.name;
+          opt.textContent = printer.name + (printer.is_default ? ' (Default)' : '');
+          el.printerName.appendChild(opt);
+        });
+        if (preferredName && !Array.from(el.printerName.options).some(function (o) { return o.value === preferredName; })) {
+          const savedOpt = document.createElement('option');
+          savedOpt.value = preferredName;
+          savedOpt.textContent = preferredName + ' (tersimpan)';
+          el.printerName.appendChild(savedOpt);
+        }
+        el.printerName.value = preferredName || '';
+
+        el.printerSerialPort.innerHTML = '';
+        const emptySerial = document.createElement('option');
+        emptySerial.value = '';
+        emptySerial.textContent = '(Pilih Port Serial)';
+        el.printerSerialPort.appendChild(emptySerial);
+
+        serials.forEach(function (port) {
+          const opt = document.createElement('option');
+          opt.value = port.port_name;
+          opt.textContent = port.port_name + (port.description ? ' — ' + port.description : '');
+          el.printerSerialPort.appendChild(opt);
+        });
+        if (preferredSerial && !Array.from(el.printerSerialPort.options).some(function (o) { return o.value === preferredSerial; })) {
+          const savedPort = document.createElement('option');
+          savedPort.value = preferredSerial;
+          savedPort.textContent = preferredSerial + ' (tersimpan)';
+          el.printerSerialPort.appendChild(savedPort);
+        }
+        el.printerSerialPort.value = preferredSerial || '';
+      }
+
+      function buildTestReceiptBase64() {
+        const text = '\x1B@\x1Ba\x01FAHINEX POS\nUJI CETAK NATIVE OK\n--------------------------------\n\x1Ba\x00Waktu: ' +
+          new Date().toLocaleString('id-ID') +
+          '\n\n\n\x1DV\x00';
+        const bytes = new TextEncoder().encode(text);
+        let binary = '';
+        for (let i = 0; i < bytes.length; i += 1) {
+          binary += String.fromCharCode(bytes[i]);
+        }
+        return btoa(binary);
+      }
+
+      async function refreshPrinters(preferredName, preferredSerial) {
+        const invoke = getInvoke();
+        if (!invoke) return;
+        const nameToKeep = preferredName !== undefined ? preferredName : el.printerName.value;
+        const serialToKeep = preferredSerial !== undefined ? preferredSerial : el.printerSerialPort.value;
+        try {
+          const result = await invoke('list_system_printers');
+          populatePrinterSelects(result, nameToKeep, serialToKeep);
+        } catch (err) {
+          setStatus('Gagal membaca daftar printer: ' + String(err), 'error', 'PRINTER');
+        }
+      }
+
+      async function checkAndMaybeNavigate(serverUrl, shouldNavigate) {
+        const invoke = getInvoke();
+        if (!invoke) return;
+        setStatus('Memeriksa server ' + serverUrl + '...', 'info', 'HEALTH');
+        try {
+          const health = await invoke('check_server_health', { serverUrl: serverUrl });
+          if (health && health.ok) {
+            setStatus(health.message || 'Server aktif.', 'ok', 'HTTP ' + health.status);
+            if (shouldNavigate) {
+              const target = serverUrl.replace(/\/+$/, '');
+              window.location.replace(target);
+            }
+          } else {
+            const code = health && health.status ? 'HTTP ' + health.status : 'OFFLINE';
+            setStatus((health && health.message) || 'Server belum merespons.', 'error', code);
+          }
+        } catch (err) {
+          setStatus(String(err), 'error', 'INVALID');
+        }
+      }
+
+      async function handleSave(event) {
+        event.preventDefault();
+        const invoke = getInvoke();
+        if (!invoke) return;
+        setBusy(true);
+        try {
+          const saved = await invoke('save_desktop_config', { config: readConfigFromForm() });
+          applyConfigToForm(saved);
+          const profile = await invoke('get_system_profile');
+          applyProfile(profile);
+          await refreshPrinters(saved.printer_name, saved.printer_serial_port);
+          setStatus('Konfigurasi desktop berhasil disimpan.', 'ok', 'SAVED');
+        } catch (err) {
+          setStatus(String(err), 'error', 'ERROR');
+        } finally {
+          setBusy(false);
+        }
+      }
+
+      async function handleRetry() {
+        const invoke = getInvoke();
+        if (!invoke) return;
+        setBusy(true);
+        try {
+          const saved = await invoke('save_desktop_config', { config: readConfigFromForm() });
+          applyConfigToForm(saved);
+          await checkAndMaybeNavigate(saved.server_url, true);
+        } catch (err) {
+          setStatus(String(err), 'error', 'ERROR');
+        } finally {
+          setBusy(false);
+        }
+      }
+
+      async function handleTestPrint() {
+        const invoke = getInvoke();
+        if (!invoke) return;
+        setBusy(true);
+        try {
+          const res = await invoke('print_raw_escpos', {
+            payloadBase64: buildTestReceiptBase64(),
+            overrideConfig: readPrinterOverride(),
+          });
+          setStatus('Uji cetak terkirim ke ' + res.target + ' (' + res.bytes_written + ' byte).', 'ok', res.transport.toUpperCase());
+        } catch (err) {
+          setStatus('Uji cetak gagal: ' + String(err), 'error', 'PRINT');
+        } finally {
+          setBusy(false);
+        }
+      }
+
+      async function handleTestDrawer() {
+        const invoke = getInvoke();
+        if (!invoke) return;
+        setBusy(true);
+        try {
+          const res = await invoke('open_cash_drawer', {
+            overrideConfig: readPrinterOverride(),
+          });
+          setStatus('Perintah buka laci terkirim ke ' + res.target + '.', 'ok', 'DRAWER');
+        } catch (err) {
+          setStatus('Gagal membuka laci kasir: ' + String(err), 'error', 'DRAWER');
+        } finally {
+          setBusy(false);
+        }
+      }
+
+      async function bootstrap() {
+        el.printerTransport.addEventListener('change', updateTransportFields);
+        el.form.addEventListener('submit', handleSave);
+        el.btnRetry.addEventListener('click', handleRetry);
+        el.btnRefresh.addEventListener('click', function () { refreshPrinters(); });
+        el.btnTestPrint.addEventListener('click', handleTestPrint);
+        el.btnTestDrawer.addEventListener('click', handleTestDrawer);
+
+        if (isSetupMode) {
+          el.setupHint.textContent = 'Mode pengaturan aktif (auto-connect ditunda).';
+        }
+
+        const invoke = getInvoke();
+        if (!invoke) {
+          setStatus('Runtime Tauri tidak terdeteksi. Buka aplikasi melalui Fahinex POS Desktop.', 'error', 'NO IPC');
+          setBusy(true);
+          return;
+        }
+
+        try {
+          const results = await Promise.all([
+            invoke('get_system_profile'),
+            invoke('get_desktop_config'),
+          ]);
+          const profile = results[0];
+          const config = results[1];
+          applyProfile(profile);
+          applyConfigToForm(config);
+          await refreshPrinters(config.printer_name, config.printer_serial_port);
+
+          if (!isSetupMode) {
+            await checkAndMaybeNavigate(config.server_url, true);
+          } else {
+            setStatus('Siap mengatur koneksi server dan printer desktop.', 'info', 'SETUP');
+          }
+        } catch (err) {
+          setStatus('Gagal memuat konfigurasi desktop: ' + String(err), 'error', 'INIT');
+        }
+      }
+
+      bootstrap();
+    })();
+  </script>
+</body>
+</html>

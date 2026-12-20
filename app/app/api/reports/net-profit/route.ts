@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireRole, resolveTenantContext } from '@/lib/rbac';
 import { withTenantRead } from '@/lib/transaction';
 import { jakartaDate } from '@/lib/date';
-import { apiError, parseIsoDateParam, rejectFutureIsoDate, wibDateRangeBounds } from '@/lib/api/response';
+import { apiError, parseIsoDateParam, rejectFutureIsoDate, schemaNotReadyResponse, wibDateRangeBounds } from '@/lib/api/response';
 
 export async function GET(req: NextRequest) {
   const forbidden = requireRole(req, ['owner']);
@@ -35,8 +35,8 @@ export async function GET(req: NextRequest) {
   const [startIso, endIso] = wibDateRangeBounds(startDate, endDate);
 
   try {
-    // Run all 6 reporting queries inside one read-only tenant RLS transaction (1 connection, PgBouncer-safe)
-    const { marginRes, discountRes, paymentMethodRes, shrinkRes, consignRes, inventoryRes } =
+    // Run all 7 reporting queries inside one read-only tenant RLS transaction (1 connection, PgBouncer-safe)
+    const { marginRes, discountRes, paymentMethodRes, shrinkRes, consignRes, opexRes, inventoryRes } =
       await withTenantRead(tenantCtx, async client => {
         const marginRes = await client.query(
           `SELECT COALESCE(SUM(si.subtotal - (COALESCE(si.consignment_cost_snapshot, (SELECT cl.cost_share FROM warung.consignment_ledger cl WHERE cl.sale_item_id=si.id LIMIT 1), si.cost_price_snapshot) * si.qty)), 0)::float as gross_margin,
@@ -51,7 +51,7 @@ export async function GET(req: NextRequest) {
           [startIso, endIso]
         );
         const discountRes = await client.query(
-          `SELECT COALESCE(SUM(discount), 0)::float as total_discounts
+          `SELECT COALESCE(SUM(discount + COALESCE(loyalty_reward_discount, 0)), 0)::float as total_discounts
            FROM warung.sales
            WHERE status = 'completed'
              AND created_at >= $1::timestamptz
@@ -94,6 +94,21 @@ export async function GET(req: NextRequest) {
              AND paid_at < $2::timestamptz`,
           [startIso, endIso]
         );
+        const opexRes = await client.query(
+          `SELECT COALESCE(SUM(amount), 0)::float as operating_expenses,
+                  json_agg(json_build_object(
+                    'id', id,
+                    'expense_date', TO_CHAR(expense_date, 'YYYY-MM-DD'),
+                    'category', category,
+                    'description', description,
+                    'amount', amount::float,
+                    'payment_source', payment_source
+                  ) ORDER BY expense_date DESC, created_at DESC) FILTER (WHERE id IS NOT NULL) as expense_details
+           FROM warung.operational_expenses
+           WHERE expense_date >= $1::date
+             AND expense_date <= $2::date`,
+          [startDate, endDate]
+        );
         const inventoryRes = await client.query(
           `SELECT COALESCE(SUM(stock_qty * cost_price), 0)::float as total_inventory_valuation,
                   COALESCE(COUNT(id), 0)::int as total_active_items,
@@ -101,7 +116,7 @@ export async function GET(req: NextRequest) {
            FROM warung.products
            WHERE is_active = true`
         );
-        return { marginRes, discountRes, paymentMethodRes, shrinkRes, consignRes, inventoryRes };
+        return { marginRes, discountRes, paymentMethodRes, shrinkRes, consignRes, opexRes, inventoryRes };
       });
 
     const totalDiscounts = Number(discountRes.rows[0].total_discounts);
@@ -112,7 +127,10 @@ export async function GET(req: NextRequest) {
     const shrinkageLoss = Number(shrinkRes.rows[0].shrinkage_loss);
     const shrinkageDetails = shrinkRes.rows[0].shrinkage_details || [];
     const consignmentCost = Number(consignRes.rows[0].consignment_cost);
-    const netProfit = grossMargin - shrinkageLoss;
+    const operatingExpenses = Number(opexRes.rows[0].operating_expenses || 0);
+    const expenseDetails = opexRes.rows[0].expense_details || [];
+    const operatingProfit = grossMargin - shrinkageLoss;
+    const netProfit = operatingProfit - operatingExpenses;
 
     const totalInventoryValuation = Number(inventoryRes.rows[0].total_inventory_valuation);
     const totalActiveItems = Number(inventoryRes.rows[0].total_active_items);
@@ -128,10 +146,13 @@ export async function GET(req: NextRequest) {
       total_transactions: totalTransactions,
       shrinkage_loss: shrinkageLoss,
       shrinkage_details: shrinkageDetails,
+      operating_expenses: operatingExpenses,
+      expense_details: expenseDetails,
+      operating_profit: operatingProfit,
       consignment_cost: consignmentCost,
       net_profit: netProfit,
       report_notes: [
-        'Laba operasional tercatat; belum termasuk biaya umum seperti listrik/sewa.',
+        'Laba bersih sudah memperhitungkan HPP, penyusutan stok, dan pengeluaran operasional (OPEX) yang tercatat pada periode ini.',
         'Setoran konsinyasi adalah pembayaran kewajiban, bukan biaya kedua.',
       ],
       unknown_shrinkage_cost_count: shrinkRes.rows[0].unknown_cost_count,
@@ -144,6 +165,8 @@ export async function GET(req: NextRequest) {
       },
     });
   } catch (err) {
+    const schemaErr = schemaNotReadyResponse(err);
+    if (schemaErr) return schemaErr;
     console.error('Error in net-profit report API:', err);
     return apiError('internal_error', 'Gagal memuat laporan laba rugi.', 500);
   }

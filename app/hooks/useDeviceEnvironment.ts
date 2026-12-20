@@ -2,6 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
+  getDesktopSystemProfile,
+  isTauriDesktop,
+  type DesktopSystemProfile,
+} from '@/lib/desktop/tauri-bridge';
+import {
   classifyDeviceEnvironment,
   computeKeyboardInsetPx,
   readBrowserEnvironment,
@@ -10,6 +15,37 @@ import {
   type ExtendedNavigator,
 } from '@/lib/device/environment';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
+
+const DESKTOP_LOW_SPEC_RAM_MB = 4096;
+const DESKTOP_LOW_SPEC_CPU_CORES = 2;
+const MB_PER_GB = 1024;
+
+function mergeDesktopSystemProfile(
+  snapshot: DeviceEnvironmentSnapshot,
+  profile: DesktopSystemProfile | null
+): DeviceEnvironmentSnapshot {
+  if (!profile) return snapshot;
+  const isLowSpec =
+    profile.low_spec_mode_active ||
+    (profile.total_ram_mb > 0 && profile.total_ram_mb <= DESKTOP_LOW_SPEC_RAM_MB) ||
+    (profile.cpu_cores > 0 && profile.cpu_cores <= DESKTOP_LOW_SPEC_CPU_CORES);
+
+  if (!isLowSpec) return snapshot;
+
+  const deviceMemory =
+    profile.total_ram_mb > 0
+      ? Math.max(0.5, Math.round((profile.total_ram_mb / MB_PER_GB) * 10) / 10)
+      : snapshot.deviceMemory;
+  const hardwareConcurrency =
+    profile.cpu_cores > 0 ? Math.round(profile.cpu_cores) : snapshot.hardwareConcurrency;
+
+  return {
+    ...snapshot,
+    deviceMemory,
+    hardwareConcurrency,
+    lowPowerMode: true,
+  };
+}
 
 export interface UseDeviceEnvironmentResult {
   environment: DeviceEnvironmentSnapshot;
@@ -37,9 +73,13 @@ export function useDeviceEnvironment(): UseDeviceEnvironmentResult {
     level: null,
     charging: null,
   });
+  const desktopProfileRef = useRef<DesktopSystemProfile | null>(null);
 
   useDeferredEffect(() => {
-    const initial = readBrowserEnvironment(batteryRef.current);
+    const initial = mergeDesktopSystemProfile(
+      readBrowserEnvironment(batteryRef.current),
+      desktopProfileRef.current
+    );
     setEnvironment(initial);
     setIsPageVisible(typeof document === 'undefined' ? true : document.visibilityState !== 'hidden');
   }, []);
@@ -51,7 +91,10 @@ export function useDeviceEnvironment(): UseDeviceEnvironmentResult {
     const nav = navigator as ExtendedNavigator;
 
     const syncEnvironment = () => {
-      const next = readBrowserEnvironment(batteryRef.current);
+      const next = mergeDesktopSystemProfile(
+        readBrowserEnvironment(batteryRef.current),
+        desktopProfileRef.current
+      );
       setEnvironment(next);
       if (next.isConstrainedNetwork) {
         root.setAttribute('data-save-data', 'true');
@@ -140,6 +183,19 @@ export function useDeviceEnvironment(): UseDeviceEnvironmentResult {
         })
         .catch(() => {
           // Battery API blocked by Permissions-Policy or unsupported — degrade silently
+        });
+    }
+
+    if (isTauriDesktop()) {
+      root.setAttribute('data-desktop-runtime', 'tauri');
+      void getDesktopSystemProfile()
+        .then(profile => {
+          if (cancelled) return;
+          desktopProfileRef.current = profile;
+          syncEnvironment();
+        })
+        .catch(() => {
+          // Native profile probe failed — keep browser-derived snapshot
         });
     }
 

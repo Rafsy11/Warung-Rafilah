@@ -29,6 +29,16 @@ interface FinancialData {
     loss: number;
     created_at: string;
   }>;
+  operating_expenses?: number;
+  expense_details?: Array<{
+    id: string;
+    expense_date: string;
+    category: string;
+    description: string;
+    amount: number;
+    payment_source: string;
+  }>;
+  operating_profit?: number;
   consignment_cost: number;
   net_profit: number;
   unknown_shrinkage_cost_count: number;
@@ -53,11 +63,13 @@ export default function FinancialAccountingTab() {
   const [startDate, setStartDate] = useState(todayStr);
   const [endDate, setEndDate] = useState(todayStr);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [exportingExcel, setExportingExcel] = useState(false);
   const [data, setData] = useState<FinancialData | null>(null);
 
   const fetchFinancialReport = useCallback(async (start: string, end: string, signal?: AbortSignal) => {
     setLoading(true);
+    setLoadError(null);
     try {
       const res = await fetch(`/api/reports/net-profit?startDate=${start}&endDate=${end}`, { signal });
       if (res.ok) {
@@ -65,11 +77,16 @@ export default function FinancialAccountingTab() {
         setData(json);
       } else {
         const errBody = await res.json().catch(() => ({}));
-        showToast(extractApiError(errBody, 'Gagal memuat laporan keuangan.').message, 'error');
+        const msg = extractApiError(errBody, 'Gagal memuat laporan keuangan.').message;
+        setLoadError(msg);
+        showToast(msg, 'error');
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       console.error('Error fetching financial report:', err);
+      const msg = 'Koneksi bermasalah saat memuat laporan keuangan.';
+      setLoadError(msg);
+      showToast(msg, 'error');
     } finally {
       setLoading(false);
     }
@@ -269,6 +286,32 @@ export default function FinancialAccountingTab() {
           columnsClassName="grid-cols-1 md:grid-cols-3"
           label="Menghitung buku kas dan laporan keuangan..."
         />
+      ) : loadError && !data ? (
+        <div
+          id="financial-report-error-card"
+          role="alert"
+          className="bg-error-container/30 border border-error/30 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+        >
+          <div className="flex items-start gap-3">
+            <AlertTriangle size={20} className="text-error shrink-0 mt-0.5" aria-hidden="true" />
+            <div>
+              <h3 className="text-sm font-semibold text-on-surface">
+                Laporan keuangan gagal dimuat
+              </h3>
+              <p className="text-xs text-on-surface-variant mt-0.5">
+                {loadError}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void fetchFinancialReport(startDate, endDate)}
+            className="px-3.5 py-2 bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+          >
+            <RefreshCw size={14} aria-hidden="true" />
+            <span>Coba Muat Ulang</span>
+          </button>
+        </div>
       ) : data ? (
         <>
           {/* Top KPI Metrics — Flat Stripe-style strip (3 columns from 768px tablet up) */}
@@ -286,7 +329,7 @@ export default function FinancialAccountingTab() {
 
             {/* Laba Bersih */}
             <div className="p-4 flex flex-col justify-between gap-2">
-              <span className="text-xs font-medium text-on-surface-variant">Laba operasional</span>
+              <span className="text-xs font-medium text-on-surface-variant">Laba bersih tercatat</span>
               <div>
                 <div className={`text-xl font-bold font-mono tracking-tight tabular-nums ${data.net_profit < 0 ? 'text-error' : 'text-success'}`}>
                   {formatRp(data.net_profit)}
@@ -348,11 +391,17 @@ export default function FinancialAccountingTab() {
                     <span className="text-on-surface-variant">Beban barang rusak / kedaluwarsa / hilang</span>
                     <span className="font-mono font-medium text-error tabular-nums shrink-0">- {formatRp(data.shrinkage_loss)}</span>
                   </div>
+
+                  {/* Beban Operasional (OPEX) */}
+                  <div className="py-2.5 flex justify-between items-center gap-4 border-t border-outline-variant/40">
+                    <span className="text-on-surface-variant">Biaya operasional (OPEX — listrik, sewa, gaji, dll.)</span>
+                    <span className="font-mono font-medium text-error tabular-nums shrink-0">- {formatRp(data.operating_expenses || 0)}</span>
+                  </div>
                 </div>
 
                 {/* Accounting Net Profit Total Row */}
                 <div className="pt-3 mt-1 border-t-2 border-outline flex justify-between items-center gap-4 text-sm font-bold">
-                  <span className="text-on-surface">Laba operasional tercatat</span>
+                  <span className="text-on-surface">Laba bersih tercatat</span>
                   <span className={`font-mono text-base tabular-nums shrink-0 ${data.net_profit < 0 ? 'text-error' : 'text-success'}`}>
                     {formatRp(data.net_profit)}
                   </span>
@@ -370,7 +419,7 @@ export default function FinancialAccountingTab() {
               </div>
 
               <p className="text-xs text-on-surface-variant mt-4 leading-relaxed">
-                Belum termasuk biaya umum seperti listrik dan sewa. {data.unknown_shrinkage_cost_count > 0 ? `Ada ${data.unknown_shrinkage_cost_count} mutasi kerugian lama tanpa catatan harga modal; nominalnya belum masuk perhitungan.` : ''}
+                Sudah memperhitungkan HPP, penyusutan stok, dan pengeluaran operasional (OPEX) yang tercatat pada periode ini. {data.unknown_shrinkage_cost_count > 0 ? `Ada ${data.unknown_shrinkage_cost_count} mutasi kerugian lama tanpa catatan harga modal; nominalnya belum masuk perhitungan.` : ''}
               </p>
 
               {/* Shrinkage Details Alert if any */}

@@ -1,30 +1,36 @@
-import { db } from './db';
-import { isValidUuid } from './tenant';
+import { db } from "./db";
+import { isValidUuid } from "./tenant";
 
 export type AuditAction =
-  | 'login_success'
-  | 'login_failed'
-  | 'logout'
-  | 'product_create'
-  | 'product_update'
-  | 'product_delete'
-  | 'sale_create'
-  | 'sale_cancel'
-  | 'stock_adjust'
-  | 'float_adjust'
-  | 'transaction_create'
-  | 'transaction_manual_confirm'
-  | 'closing_perform'
-  | 'store_settings_update'
-  | 'staff_create'
-  | 'staff_update'
-  | 'products_csv_import'
-  | 'tenant_signup'
-  | 'outlet_create'
-  | 'outlet_update'
-  | 'outlet_switch'
-  | 'tenant_data_export'
-  | 'tenant_close_account';
+  | "login_success"
+  | "login_failed"
+  | "logout"
+  | "product_create"
+  | "product_update"
+  | "product_delete"
+  | "sale_create"
+  | "sale_cancel"
+  | "stock_adjust"
+  | "float_adjust"
+  | "transaction_create"
+  | "transaction_manual_confirm"
+  | "closing_perform"
+  | "store_settings_update"
+  | "staff_create"
+  | "staff_update"
+  | "products_csv_import"
+  | "tenant_signup"
+  | "outlet_create"
+  | "outlet_update"
+  | "outlet_switch"
+  | "tenant_data_export"
+  | "tenant_close_account"
+  | "loyalty_customer_create"
+  | "loyalty_customer_update"
+  | "loyalty_customer_deactivate"
+  | "loyalty_program_update"
+  | "opex_create"
+  | "opex_delete";
 
 export interface AuditLogEntry {
   tenant_id?: string | null;
@@ -35,7 +41,7 @@ export interface AuditLogEntry {
   ip_address?: string;
   user_agent?: string;
   metadata?: Record<string, unknown>;
-  status: 'success' | 'failed';
+  status: "success" | "failed";
   error_message?: string;
 }
 
@@ -48,7 +54,9 @@ export interface AuditLogEntry {
  */
 export async function logAudit(entry: AuditLogEntry): Promise<void> {
   try {
-    const safeTenantId = isValidUuid(entry.tenant_id) ? entry.tenant_id.toLowerCase() : null;
+    const safeTenantId = isValidUuid(entry.tenant_id)
+      ? entry.tenant_id.toLowerCase()
+      : null;
     await db.query(
       `INSERT INTO core.audit_logs
        (tenant_id, user_id, action, resource_type, resource_id, ip_address, user_agent, metadata, status, error_message, created_at)
@@ -64,11 +72,11 @@ export async function logAudit(entry: AuditLogEntry): Promise<void> {
         entry.metadata ? JSON.stringify(entry.metadata) : null,
         entry.status,
         entry.error_message || null,
-      ]
+      ],
     );
   } catch (error) {
     // Audit log failure must never block the primary request path
-    console.error('Failed to write audit log:', error);
+    console.error("Failed to write audit log:", error);
   }
 }
 
@@ -76,17 +84,17 @@ export async function logAudit(entry: AuditLogEntry): Promise<void> {
  * Extracts client IP when reverse proxy headers are explicitly trusted.
  */
 export function getClientIp(request: Request): string {
-  if (process.env.TRUST_PROXY_HEADERS !== 'true') return 'unknown';
-  const forwardedFor = request.headers.get('x-forwarded-for');
-  const realIp = request.headers.get('x-real-ip');
-  const cfConnectingIp = request.headers.get('cf-connecting-ip');
+  if (process.env.TRUST_PROXY_HEADERS !== "true") return "unknown";
+  const forwardedFor = request.headers.get("x-forwarded-for");
+  const realIp = request.headers.get("x-real-ip");
+  const cfConnectingIp = request.headers.get("cf-connecting-ip");
 
-  return cfConnectingIp || realIp || forwardedFor?.split(',')[0] || 'unknown';
+  return cfConnectingIp || realIp || forwardedFor?.split(",")[0] || "unknown";
 }
 
 /**
  * Extracts User-Agent header safely.
  */
 export function getUserAgent(request: Request): string {
-  return request.headers.get('user-agent') || 'unknown';
+  return request.headers.get("user-agent") || "unknown";
 }

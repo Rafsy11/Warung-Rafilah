@@ -6,6 +6,7 @@ import json
 import os
 import tempfile
 import uuid
+from pathlib import Path
 
 import httpx
 import pytest
@@ -14,7 +15,10 @@ from click.testing import CliRunner
 from cli_anything.fahinex.core import (
     ai as ai_ops,
     auth as auth_ops,
+    customers as customer_ops,
+    desktop as desktop_ops,
     discounts as discount_ops,
+    expenses as expense_ops,
     outlets as outlet_ops,
     products as product_ops,
     reports as report_ops,
@@ -233,7 +237,7 @@ def test_csv_exports_write_utf8_bom_and_neutralize_formulas():
         prod_csv = os.path.join(tmp, "catalog.csv")
         res1 = product_ops.export_products_csv(client, prod_csv)
         assert res1["rows_exported"] == 2
-        raw_bytes = open(prod_csv, "rb").read()
+        raw_bytes = Path(prod_csv).read_bytes()
         assert raw_bytes.startswith(b"\xef\xbb\xbf")
         text = raw_bytes.decode("utf-8-sig")
         assert "'=CMD() Kopi #1" in text
@@ -242,7 +246,7 @@ def test_csv_exports_write_utf8_bom_and_neutralize_formulas():
         pnl_csv = os.path.join(tmp, "pnl.csv")
         res2 = report_ops.export_net_profit_csv(client, pnl_csv, start_date="2026-05-01", end_date="2026-05-31")
         assert res2["net_profit"] == 460_000
-        pnl_raw = open(pnl_csv, "rb").read()
+        pnl_raw = Path(pnl_csv).read_bytes()
         assert pnl_raw.startswith(b"\xef\xbb\xbf")
         assert "Piutang" not in pnl_raw.decode("utf-8-sig")
 
@@ -277,6 +281,7 @@ def test_outlet_switch_rotates_cookie_and_tenant_export_writes_json():
         switched = outlet_ops.switch_outlet(client, outlet_b_id)
         assert switched["outlet_id"] == outlet_b_id
         assert session.session_token == "rotated-outlet-b-token"
+        assert session.user is not None
         assert session.user["outlet_id"] == outlet_b_id
 
         export_path = os.path.join(tmp, "tenant-export.json")
@@ -284,7 +289,7 @@ def test_outlet_switch_rotates_cookie_and_tenant_export_writes_json():
         assert exported["ok"] is True
         assert exported["outlets"] == 1
         assert exported["products"] == 1
-        loaded = json.loads(open(export_path, encoding="utf-8").read())
+        loaded = json.loads(Path(export_path).read_text(encoding="utf-8"))
         assert loaded["tenant"]["slug"] == "kopi-senja"
 
 
@@ -292,9 +297,30 @@ def test_click_cli_runner_help_and_dry_run_json():
     runner = CliRunner()
     help_res = runner.invoke(cli, ["--help"])
     assert help_res.exit_code == 0
-    for group in ("ops", "auth", "product", "stock", "sales", "shift", "report", "outlet", "tenant", "discount", "ai", "staff", "settings"):
+    expected_groups = (
+        "ops",
+        "auth",
+        "product",
+        "stock",
+        "sales",
+        "shift",
+        "report",
+        "outlet",
+        "tenant",
+        "discount",
+        "customer",
+        "loyalty",
+        "expense",
+        "ai",
+        "staff",
+        "settings",
+        "desktop",
+    )
+    assert len(expected_groups) == 17
+    for group in expected_groups:
         assert group in help_res.output
-    assert "customer" not in help_res.output
+    assert len(cli.commands) == 17
+    assert "debt" not in help_res.output
 
     with tempfile.TemporaryDirectory() as tmp:
         sess = os.path.join(tmp, "sess.json")
@@ -400,7 +426,7 @@ def test_product_custom_category_expiry_and_future_date_guards():
         for path, meta in ((p_xlsx, r_p), (d_xlsx, r_d), (f_xlsx, r_f)):
             assert meta["ok"] is True
             assert meta["format"] == "xlsx"
-            assert open(path, "rb").read().startswith(b"PK\x03\x04")
+            assert Path(path).read_bytes().startswith(b"PK\x03\x04")
 
 
 def test_staff_branch_assignment_warehouse_role_and_session_policy():
@@ -611,3 +637,269 @@ def test_full_refine_commands_discounts_ai_checkout_convert_and_csv_import():
         assert r_upd.exit_code == 0, r_upd.output
         assert json.loads(r_upd.output)["payload"]["sell_price"] == 18000.0
         assert called is False
+
+
+def test_loyalty_customer_and_opex_commands():
+    cust_id = str(uuid.uuid4())
+    exp_id = str(uuid.uuid4())
+    called = False
+
+    def handler(_req: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return httpx.Response(500)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        _, client = _make_client(tmp, handler)
+
+        # Customer create, update, invalid delta, delete
+        c_create = customer_ops.create_customer(client, phone="081234567890", name="Budi", dry_run=True)
+        assert c_create["dry_run"] is True
+        assert c_create["method"] == "POST"
+        assert c_create["path"] == "/api/customers"
+        assert c_create["payload"] == {"phone": "081234567890", "name": "Budi"}
+
+        c_upd = customer_ops.update_customer(
+            client,
+            cust_id,
+            {"stamp_delta": 2, "stamp_note": "Bonus"},
+            dry_run=True,
+        )
+        assert c_upd["dry_run"] is True
+        assert c_upd["method"] == "PATCH"
+        assert c_upd["path"] == f"/api/customers/{cust_id}"
+        assert c_upd["payload"] == {"stamp_delta": 2, "stamp_note": "Bonus"}
+
+        with pytest.raises(ValueError, match="stamp_delta"):
+            customer_ops.update_customer(client, cust_id, {"stamp_delta": 0}, dry_run=True)
+
+        c_del = customer_ops.delete_customer(client, cust_id, dry_run=True)
+        assert c_del["dry_run"] is True
+        assert c_del["method"] == "DELETE"
+        assert c_del["path"] == f"/api/customers/{cust_id}"
+
+        # Loyalty settings update & validation
+        l_upd = customer_ops.update_loyalty_settings(
+            client,
+            {
+                "stamps_target": 10,
+                "min_spend_per_stamp": 10000,
+                "reward_discount_amount": 5000,
+            },
+            dry_run=True,
+        )
+        assert l_upd["dry_run"] is True
+        assert l_upd["method"] == "PATCH"
+        assert l_upd["path"] == "/api/loyalty/settings"
+        assert l_upd["payload"]["stamps_target"] == 10
+
+        with pytest.raises(ValueError, match="stamps_target"):
+            customer_ops.update_loyalty_settings(client, {"stamps_target": 1}, dry_run=True)
+
+        # Expense create, future WIB date rejection, delete
+        e_create = expense_ops.create_expense(
+            client,
+            category="listrik_air",
+            description="Token listrik",
+            amount=150000,
+            dry_run=True,
+        )
+        assert e_create["dry_run"] is True
+        assert e_create["method"] == "POST"
+        assert e_create["path"] == "/api/expenses"
+        assert e_create["payload"]["category"] == "listrik_air"
+        assert e_create["payload"]["amount"] == 150000.0
+
+        with pytest.raises(ValueError, match="tidak boleh melebihi hari ini"):
+            expense_ops.create_expense(
+                client,
+                category="listrik_air",
+                description="Masa depan",
+                amount=50000,
+                expense_date="2099-01-01",
+                dry_run=True,
+            )
+
+        e_del = expense_ops.delete_expense(client, exp_id, dry_run=True)
+        assert e_del["dry_run"] is True
+        assert e_del["method"] == "DELETE"
+        assert e_del["path"] == f"/api/expenses/{exp_id}"
+
+        assert called is False
+
+        # Click CLI dry-run JSON invocations
+        runner = CliRunner()
+        sess = os.path.join(tmp, "sess.json")
+
+        r_cust = runner.invoke(
+            cli,
+            ["--json", "--session", sess, "customer", "create", "--phone", "081234567890", "--name", "Siti", "--dry-run"],
+        )
+        assert r_cust.exit_code == 0, r_cust.output
+        assert json.loads(r_cust.output)["payload"] == {"phone": "081234567890", "name": "Siti"}
+
+        r_loy = runner.invoke(
+            cli,
+            [
+                "--json", "--session", sess, "loyalty", "update",
+                "--stamps-target", "10", "--reward-amount", "5000", "--dry-run",
+            ],
+        )
+        assert r_loy.exit_code == 0, r_loy.output
+        assert json.loads(r_loy.output)["payload"]["stamps_target"] == 10
+        assert json.loads(r_loy.output)["payload"]["reward_discount_amount"] == 5000.0
+
+        r_exp = runner.invoke(
+            cli,
+            [
+                "--json", "--session", sess, "expense", "create",
+                "--category", "listrik_air", "--description", "Token listrik", "--amount", "150000", "--dry-run",
+            ],
+        )
+        assert r_exp.exit_code == 0, r_exp.output
+        assert json.loads(r_exp.output)["payload"]["amount"] == 150000.0
+
+        r_sale = runner.invoke(
+            cli,
+            [
+                "--json", "--session", sess, "sales", "checkout",
+                "--manual", "Kopi:2:6000", "--method", "CASH", "--received", "15000",
+                "--customer-id", cust_id, "--redeem-loyalty", "--dry-run",
+            ],
+        )
+        assert r_sale.exit_code == 0, r_sale.output
+        sale_payload = json.loads(r_sale.output)["payload"]
+        assert sale_payload["customer_id"] == cust_id
+        assert sale_payload["redeem_loyalty_reward"] is True
+        assert called is False
+
+
+def test_desktop_url_validation_config_and_doctor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("FAHINEX_DESKTOP_CONFIG_DIR", str(tmp_path))
+
+    # 1. Config path honors FAHINEX_DESKTOP_CONFIG_DIR override
+    cfg_path = desktop_ops.default_desktop_config_path()
+    assert cfg_path == tmp_path / "desktop-config.json"
+
+    # 2. Server URL validation contract
+    assert desktop_ops.validate_server_url("https://app.fahinex.com/") == "https://app.fahinex.com"
+    assert desktop_ops.validate_server_url("https://pos.tailnet.ts.net///") == "https://pos.tailnet.ts.net"
+    assert desktop_ops.validate_server_url("http://localhost:3000/") == "http://localhost:3000"
+    assert desktop_ops.validate_server_url("http://127.0.0.1:3000") == "http://127.0.0.1:3000"
+    assert desktop_ops.validate_server_url("http://[::1]:3000/") == "http://[::1]:3000"
+    assert desktop_ops.validate_server_url("http://192.168.1.50:3000/") == "http://192.168.1.50:3000"
+    assert desktop_ops.validate_server_url("http://10.0.0.5:3000") == "http://10.0.0.5:3000"
+    assert desktop_ops.validate_server_url("http://172.16.10.2:3000") == "http://172.16.10.2:3000"
+    assert desktop_ops.validate_server_url("http://172.31.255.1:3000") == "http://172.31.255.1:3000"
+
+    for bad_url in (
+        "",
+        "ftp://app.fahinex.com",
+        "http://example.com",
+        "http://app.fahinex.com:3000",
+        "http://172.15.0.1:3000",
+        "http://172.32.0.1:3000",
+        "http://8.8.8.8:3000",
+        "http://[2001:db8::1]:3000",
+    ):
+        with pytest.raises(ValueError):
+            desktop_ops.validate_server_url(bad_url)
+
+    # 3. Default config read before file exists
+    defaults = desktop_ops.read_desktop_config()
+    assert defaults == {
+        "server_url": "http://localhost:3000",
+        "low_spec_mode": "auto",
+        "printer_transport": "spooler",
+        "printer_name": "",
+        "printer_tcp_host": "",
+        "printer_tcp_port": 9100,
+        "printer_serial_port": "",
+        "printer_baud_rate": 9600,
+    }
+    assert not cfg_path.exists()
+
+    # 4. Atomic write + validation guards via Click CLI
+    runner = CliRunner()
+    sess = str(tmp_path / "sess.json")
+
+    res_show_initial = runner.invoke(cli, ["--json", "--session", sess, "desktop", "config", "show"])
+    assert res_show_initial.exit_code == 0, res_show_initial.output
+    initial_data = json.loads(res_show_initial.output)
+    assert initial_data["exists"] is False
+    assert initial_data["config_path"] == str(cfg_path)
+    assert initial_data["config"]["low_spec_mode"] == "auto"
+
+    res_bad_url = runner.invoke(
+        cli,
+        ["--json", "--session", sess, "desktop", "config", "set", "--server-url", "http://example.com"],
+    )
+    assert res_bad_url.exit_code != 0
+    assert json.loads(res_bad_url.output)["ok"] is False
+
+    res_set = runner.invoke(
+        cli,
+        [
+            "--json",
+            "--session",
+            sess,
+            "desktop",
+            "config",
+            "set",
+            "--server-url",
+            "https://app.fahinex.com/",
+            "--low-spec-mode",
+            "on",
+            "--printer-transport",
+            "tcp",
+            "--printer-tcp-host",
+            "192.168.1.80",
+            "--printer-tcp-port",
+            "9100",
+            "--printer-baud-rate",
+            "115200",
+        ],
+    )
+    assert res_set.exit_code == 0, res_set.output
+    saved = json.loads(res_set.output)["config"]
+    assert saved["server_url"] == "https://app.fahinex.com"
+    assert saved["low_spec_mode"] == "on"
+    assert saved["printer_transport"] == "tcp"
+    assert saved["printer_tcp_host"] == "192.168.1.80"
+    assert saved["printer_tcp_port"] == 9100
+    assert saved["printer_baud_rate"] == 115200
+
+    res_show_after = runner.invoke(cli, ["--json", "--session", sess, "desktop", "config", "show"])
+    assert res_show_after.exit_code == 0, res_show_after.output
+    after_data = json.loads(res_show_after.output)
+    assert after_data["exists"] is True
+    assert after_data["config"] == saved
+
+    with pytest.raises(ValueError):
+        desktop_ops.write_desktop_config({"printer_tcp_port": 70000})
+    with pytest.raises(ValueError):
+        desktop_ops.write_desktop_config({"printer_baud_rate": 100})
+    with pytest.raises(ValueError):
+        desktop_ops.write_desktop_config({"unknown_field": "x"})
+
+    # 5. Desktop doctor returns structured diagnostic output
+    fake_workspace = tmp_path / "workspace"
+    conf_dir = fake_workspace / "desktop" / "src-tauri"
+    conf_dir.mkdir(parents=True)
+    (conf_dir / "tauri.conf.json").write_text(
+        json.dumps({"productName": "Fahinex POS", "identifier": "com.fahinex.pos"}),
+        encoding="utf-8",
+    )
+    res_doc = runner.invoke(
+        cli,
+        ["--json", "--session", sess, "desktop", "doctor", "--workspace-root", str(fake_workspace)],
+    )
+    assert res_doc.exit_code == 0, res_doc.output
+    doc = json.loads(res_doc.output)
+    assert doc["app_identifier"] == "com.fahinex.pos"
+    assert set(doc["tools"].keys()) == {"rustc", "cargo", "node"}
+    assert doc["tauri_config"]["exists"] is True
+    assert doc["tauri_config"]["identifier_matches"] is True
+    assert "platform_runtime" in doc
+    assert doc["config_path"] == str(cfg_path)
+    assert doc["config_exists"] is True

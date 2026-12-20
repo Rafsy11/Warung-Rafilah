@@ -171,3 +171,32 @@ export function rejectFutureIsoDate(isoDate: string, fieldLabel = 'laporan'): Ne
   }
   return null;
 }
+
+const PG_SCHEMA_MISMATCH_CODES = new Set(['42P01', '42703']);
+
+/**
+ * Maps PostgreSQL undefined-table (`42P01`) and undefined-column (`42703`) errors to an actionable
+ * HTTP 503 `schema_not_ready` response instead of an opaque 500 error.
+ *
+ * @param err - Caught error from a database query.
+ * @param migrationHint - Optional migration reference label (default `'032'`).
+ * @returns HTTP 503 `NextResponse` when schema is behind code, otherwise `null`.
+ * @example
+ * const schemaErr = schemaNotReadyResponse(err);
+ * if (schemaErr) return schemaErr;
+ */
+export function schemaNotReadyResponse(
+  err: unknown,
+  migrationHint = '032'
+): NextResponse | null {
+  const code =
+    err && typeof err === 'object' && 'code' in err
+      ? String((err as { code?: unknown }).code ?? '')
+      : '';
+  if (!PG_SCHEMA_MISMATCH_CODES.has(code)) return null;
+  return apiError(
+    'schema_not_ready',
+    `Database belum dimigrasi (${migrationHint}). Jalankan npm run migrate.`,
+    503
+  );
+}

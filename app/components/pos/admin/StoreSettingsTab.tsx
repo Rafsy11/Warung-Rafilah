@@ -19,6 +19,9 @@ import {
   Download,
   ShieldAlert,
   Clock,
+  RefreshCw,
+  SlidersHorizontal,
+  Banknote,
 } from 'lucide-react';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
@@ -41,9 +44,26 @@ import {
   supportsWebBluetooth,
   writeDevicePreferences,
   type DevicePrintPreferences,
+  type EffectivePrintMode,
   type PaperWidthOverride,
   type PrintModeOverride,
 } from '@/lib/device/device-preferences';
+import {
+  getDesktopConfig,
+  getDesktopSystemProfile,
+  isTauriDesktop,
+  listNativePrinters,
+  openCashDrawerNative,
+  openDesktopLauncher,
+  printRawEscPosNative,
+  saveDesktopConfig,
+  type DesktopConfig,
+  type DesktopSystemProfile,
+  type NativePrinterOverride,
+  type NativePrintersResponse,
+  type PrinterTransport,
+} from '@/lib/desktop/tauri-bridge';
+import { generateEscPosCommands } from '@/lib/print/escpos';
 import { printReceipt } from '@/lib/print/receipt';
 
 interface StoreSettingsTabProps {
@@ -93,11 +113,17 @@ const PAPER_WIDTH_OPTIONS: ReadonlyArray<{
   },
 ];
 
-const PRINT_MODE_SHORT_LABEL: Record<PrintMode, string> = {
+const PRINT_MODE_SHORT_LABEL: Record<EffectivePrintMode, string> = {
   browser: 'Browser / PDF',
   bluetooth: 'Bluetooth',
   cups: 'CUPS',
+  native_desktop: 'Native Desktop',
 };
+
+const SERIAL_BAUD_RATES: readonly number[] = [9600, 19200, 38400, 57600, 115200] as const;
+const DEFAULT_TCP_PORT = 9100;
+const DEFAULT_SERIAL_BAUD_RATE = 9600;
+const MB_PER_GB = 1024;
 
 const MAX_QRIS_DIMENSION_PX = 480;
 
@@ -177,6 +203,19 @@ export default function StoreSettingsTab({
 
   const [devicePrefs, setDevicePrefs] = useState<DevicePrintPreferences>(DEFAULT_DEVICE_PREFERENCES);
   const [bluetoothSupported, setBluetoothSupported] = useState(true);
+
+  // Tauri v2 desktop-only state (stays empty/hidden in regular browsers)
+  const [desktopRuntime, setDesktopRuntime] = useState(false);
+  const [desktopProfile, setDesktopProfile] = useState<DesktopSystemProfile | null>(null);
+  const [desktopConfig, setDesktopConfig] = useState<DesktopConfig | null>(null);
+  const [nativePrinters, setNativePrinters] = useState<NativePrintersResponse>({
+    spooler_printers: [],
+    serial_ports: [],
+  });
+  const [loadingNativePrinters, setLoadingNativePrinters] = useState(false);
+  const [savingDesktopConfig, setSavingDesktopConfig] = useState(false);
+  const [testingNativePrint, setTestingNativePrint] = useState(false);
+  const [testingCashDrawer, setTestingCashDrawer] = useState(false);
 
   // Multi-outlet management state
   const [outlets, setOutlets] = useState<OutletSummary[]>([]);
@@ -369,6 +408,139 @@ export default function StoreSettingsTab({
     setDevicePrefs(readDevicePreferences({ tenantId, outletId }));
     setBluetoothSupported(supportsWebBluetooth());
   }, [tenantId, outletId]);
+
+  const refreshNativePrinters = useCallback(async () => {
+    if (!isTauriDesktop()) return;
+    setLoadingNativePrinters(true);
+    try {
+      const list = await listNativePrinters();
+      setNativePrinters(list);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal membaca daftar printer sistem.';
+      onToast(msg, 'error');
+    } finally {
+      setLoadingNativePrinters(false);
+    }
+  }, [onToast]);
+
+  useDeferredEffect(() => {
+    if (!isTauriDesktop()) return;
+    setDesktopRuntime(true);
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [profile, cfg] = await Promise.all([
+          getDesktopSystemProfile(),
+          getDesktopConfig(),
+        ]);
+        if (cancelled) return;
+        setDesktopProfile(profile);
+        setDesktopConfig(cfg);
+      } catch (err) {
+        if (!cancelled) {
+          const msg = err instanceof Error ? err.message : 'Gagal memuat profil desktop Tauri.';
+          onToast(msg, 'error');
+        }
+      }
+      if (!cancelled) {
+        await refreshNativePrinters();
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshNativePrinters]);
+
+  const buildDesktopPrinterOverride = (): NativePrinterOverride | undefined => {
+    if (!desktopConfig) return undefined;
+    return {
+      printer_transport: desktopConfig.printer_transport,
+      printer_name: desktopConfig.printer_name.trim(),
+      printer_tcp_host: desktopConfig.printer_tcp_host.trim(),
+      printer_tcp_port: desktopConfig.printer_tcp_port || DEFAULT_TCP_PORT,
+      printer_serial_port: desktopConfig.printer_serial_port.trim(),
+      printer_baud_rate: desktopConfig.printer_baud_rate || DEFAULT_SERIAL_BAUD_RATE,
+    };
+  };
+
+  const handleSaveDesktopPrinterConfig = async () => {
+    if (!desktopConfig || savingDesktopConfig) return;
+    setSavingDesktopConfig(true);
+    try {
+      const saved = await saveDesktopConfig({
+        ...desktopConfig,
+        printer_name: desktopConfig.printer_name.trim(),
+        printer_tcp_host: desktopConfig.printer_tcp_host.trim(),
+        printer_tcp_port: Math.max(1, Math.min(65535, Math.round(desktopConfig.printer_tcp_port || DEFAULT_TCP_PORT))),
+        printer_serial_port: desktopConfig.printer_serial_port.trim(),
+        printer_baud_rate: desktopConfig.printer_baud_rate || DEFAULT_SERIAL_BAUD_RATE,
+      });
+      setDesktopConfig(saved);
+      onToast('Konfigurasi printer desktop berhasil disimpan.', 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal menyimpan konfigurasi printer desktop.';
+      onToast(msg, 'error');
+    } finally {
+      setSavingDesktopConfig(false);
+    }
+  };
+
+  const handleTestNativePrint = async () => {
+    if (testingNativePrint) return;
+    setTestingNativePrint(true);
+    try {
+      const paperCols = effectivePreviewSettings.receipt_paper_width === 80 ? 48 : 32;
+      const payload = generateEscPosCommands(
+        {
+          type: 'warung',
+          transaction_code: 'TEST-NATIVE-001',
+          cashier: 'Desktop Test',
+          items: [
+            { name: 'Uji Cetak Native', qty: 1, unit_price: 15000, subtotal: 15000 },
+            { name: 'ESC/POS Thermal', qty: 1, unit_price: 10000, subtotal: 10000 },
+          ],
+          total: 25000,
+          payment_method: 'CASH',
+          payment_received: 50000,
+          change: 25000,
+          timestamp: new Date(),
+        },
+        paperCols,
+        effectivePreviewSettings as Partial<typeof settings>,
+        { kickCashDrawer: false }
+      );
+      const result = await printRawEscPosNative(payload, buildDesktopPrinterOverride());
+      onToast(`Uji cetak berhasil ke ${result.target} (${result.bytes_written} bytes).`, 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Uji cetak native gagal.';
+      onToast(msg, 'error');
+    } finally {
+      setTestingNativePrint(false);
+    }
+  };
+
+  const handleOpenNativeCashDrawer = async () => {
+    if (testingCashDrawer) return;
+    setTestingCashDrawer(true);
+    try {
+      const result = await openCashDrawerNative(buildDesktopPrinterOverride());
+      onToast(`Pulsa laci kasir terkirim ke ${result.target}.`, 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal membuka laci kasir.';
+      onToast(msg, 'error');
+    } finally {
+      setTestingCashDrawer(false);
+    }
+  };
+
+  const handleOpenDesktopLauncher = async () => {
+    try {
+      await openDesktopLauncher();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal membuka pengaturan server desktop.';
+      onToast(msg, 'error');
+    }
+  };
 
   const updateLocalDevicePref = (patch: Partial<DevicePrintPreferences>) => {
     const next = writeDevicePreferences({ tenantId, outletId }, patch);
@@ -729,6 +901,8 @@ export default function StoreSettingsTab({
 
                 <div className="flex flex-wrap items-center gap-2">
                   <input
+                    id="store-qris-file"
+                    name="qris_image_file"
                     ref={qrisFileRef}
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
@@ -1014,6 +1188,9 @@ export default function StoreSettingsTab({
                     Bluetooth Thermal{bluetoothSupported ? '' : ' (tidak didukung browser ini)'}
                   </option>
                   <option value="cups">Server Thermal CUPS</option>
+                  {desktopRuntime && (
+                    <option value="native_desktop">Printer Native Desktop — ESC/POS Silent</option>
+                  )}
                 </select>
               </div>
 
@@ -1061,6 +1238,262 @@ export default function StoreSettingsTab({
                 className="fahinex-switch shrink-0"
               />
             </label>
+
+            {desktopRuntime && (
+              <div
+                id="desktop-native-controls"
+                className="flex flex-col gap-3.5 pt-3 border-t border-outline-variant"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-surface-dim border border-outline-variant">
+                  <div className="flex flex-col gap-0.5 min-w-0">
+                    <span className="text-xs font-semibold text-on-surface">
+                      Fahinex POS Desktop
+                      {desktopProfile?.app_version ? ` v${desktopProfile.app_version}` : ''}
+                    </span>
+                    <span className="text-[0.6875rem] font-mono text-on-surface-variant tabular-nums">
+                      {desktopProfile
+                        ? `${desktopProfile.os.toUpperCase()} (${desktopProfile.arch}) · ${(desktopProfile.total_ram_mb / MB_PER_GB).toFixed(1)} GB RAM · ${desktopProfile.cpu_cores} CPU · Mode Hemat: ${desktopProfile.low_spec_mode_active ? 'Aktif' : 'Nonaktif'}`
+                        : 'Memuat spesifikasi perangkat...'}
+                    </span>
+                  </div>
+                  <button
+                    id="btn-open-desktop-launcher"
+                    type="button"
+                    onClick={() => void handleOpenDesktopLauncher()}
+                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
+                  >
+                    <SlidersHorizontal size={13} aria-hidden="true" />
+                    <span>Pengaturan Server Desktop</span>
+                  </button>
+                </div>
+
+                {desktopConfig && (
+                  <div className="flex flex-col gap-3 p-3 rounded-lg bg-surface-dim border border-outline-variant">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-on-surface">
+                        Printer Native Desktop (ESC/POS Silent)
+                      </span>
+                      <button
+                        id="btn-refresh-native-printers"
+                        type="button"
+                        disabled={loadingNativePrinters}
+                        onClick={() => void refreshNativePrinters()}
+                        className="min-h-[34px] px-2.5 py-1 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-[0.6875rem] font-semibold text-on-surface inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          size={12}
+                          className={loadingNativePrinters ? 'animate-spin' : undefined}
+                          aria-hidden="true"
+                        />
+                        <span>Muat Ulang Daftar</span>
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="flex flex-col gap-1.5">
+                        <label htmlFor="desktop-printer-transport" className="text-xs font-semibold text-on-surface">
+                          Transport Printer
+                        </label>
+                        <select
+                          id="desktop-printer-transport"
+                          value={desktopConfig.printer_transport}
+                          onChange={e =>
+                            setDesktopConfig(prev =>
+                              prev
+                                ? { ...prev, printer_transport: e.target.value as PrinterTransport }
+                                : prev
+                            )
+                          }
+                          className="min-h-[40px] bg-surface-container-lowest border border-outline-variant rounded-lg px-3 py-2 text-xs text-on-surface focus:border-primary outline-none transition-colors"
+                        >
+                          <option value="spooler">OS Spooler (USB / Driver Sistem)</option>
+                          <option value="tcp">LAN TCP 9100 (Raw Socket)</option>
+                          <option value="serial">Serial COM / USB-Serial</option>
+                        </select>
+                      </div>
+
+                      {desktopConfig.printer_transport === 'spooler' && (
+                        <div className="flex flex-col gap-1.5">
+                          <label htmlFor="desktop-spooler-printer" className="text-xs font-semibold text-on-surface">
+                            Printer Sistem (Spooler)
+                          </label>
+                          <select
+                            id="desktop-spooler-printer"
+                            value={desktopConfig.printer_name}
+                            onChange={e =>
+                              setDesktopConfig(prev =>
+                                prev ? { ...prev, printer_name: e.target.value } : prev
+                              )
+                            }
+                            className="min-h-[40px] bg-surface-container-lowest border border-outline-variant rounded-lg px-3 py-2 text-xs text-on-surface focus:border-primary outline-none transition-colors"
+                          >
+                            <option value="">-- Gunakan printer default OS --</option>
+                            {nativePrinters.spooler_printers.map(printer => (
+                              <option key={printer.system_name || printer.name} value={printer.name}>
+                                {printer.name}
+                                {printer.is_default ? ' (Default)' : ''}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      {desktopConfig.printer_transport === 'tcp' && (
+                        <>
+                          <div className="flex flex-col gap-1.5">
+                            <label htmlFor="desktop-tcp-host" className="text-xs font-semibold text-on-surface">
+                              IP / Host Printer LAN
+                            </label>
+                            <input
+                              id="desktop-tcp-host"
+                              type="text"
+                              value={desktopConfig.printer_tcp_host}
+                              onChange={e =>
+                                setDesktopConfig(prev =>
+                                  prev ? { ...prev, printer_tcp_host: e.target.value } : prev
+                                )
+                              }
+                              placeholder="192.168.1.100"
+                              className="min-h-[40px] bg-surface-container-lowest border border-outline-variant rounded-lg px-3 py-2 text-xs font-mono text-on-surface focus:border-primary outline-none transition-colors"
+                            />
+                          </div>
+                          <div className="flex flex-col gap-1.5">
+                            <label htmlFor="desktop-tcp-port" className="text-xs font-semibold text-on-surface">
+                              Port TCP
+                            </label>
+                            <input
+                              id="desktop-tcp-port"
+                              type="number"
+                              min={1}
+                              max={65535}
+                              value={desktopConfig.printer_tcp_port}
+                              onChange={e => {
+                                const parsed = parseInt(e.target.value, 10);
+                                setDesktopConfig(prev =>
+                                  prev
+                                    ? {
+                                        ...prev,
+                                        printer_tcp_port: Number.isFinite(parsed)
+                                          ? parsed
+                                          : DEFAULT_TCP_PORT,
+                                      }
+                                    : prev
+                                );
+                              }}
+                              className="min-h-[40px] bg-surface-container-lowest border border-outline-variant rounded-lg px-3 py-2 text-xs font-mono text-on-surface focus:border-primary outline-none transition-colors tabular-nums"
+                            />
+                          </div>
+                        </>
+                      )}
+
+                      {desktopConfig.printer_transport === 'serial' && (
+                        <>
+                          <div className="flex flex-col gap-1.5">
+                            <label htmlFor="desktop-serial-port" className="text-xs font-semibold text-on-surface">
+                              Port Serial (COM / tty)
+                            </label>
+                            <select
+                              id="desktop-serial-port"
+                              value={desktopConfig.printer_serial_port}
+                              onChange={e =>
+                                setDesktopConfig(prev =>
+                                  prev ? { ...prev, printer_serial_port: e.target.value } : prev
+                                )
+                              }
+                              className="min-h-[40px] bg-surface-container-lowest border border-outline-variant rounded-lg px-3 py-2 text-xs font-mono text-on-surface focus:border-primary outline-none transition-colors"
+                            >
+                              <option value="">-- Pilih port serial --</option>
+                              {nativePrinters.serial_ports.map(port => (
+                                <option key={port.port_name} value={port.port_name}>
+                                  {port.port_name}
+                                  {port.description ? ` — ${port.description}` : ''}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="flex flex-col gap-1.5">
+                            <label htmlFor="desktop-serial-baud" className="text-xs font-semibold text-on-surface">
+                              Baud Rate
+                            </label>
+                            <select
+                              id="desktop-serial-baud"
+                              value={String(desktopConfig.printer_baud_rate || DEFAULT_SERIAL_BAUD_RATE)}
+                              onChange={e => {
+                                const parsed = parseInt(e.target.value, 10);
+                                setDesktopConfig(prev =>
+                                  prev
+                                    ? {
+                                        ...prev,
+                                        printer_baud_rate: Number.isFinite(parsed)
+                                          ? parsed
+                                          : DEFAULT_SERIAL_BAUD_RATE,
+                                      }
+                                    : prev
+                                );
+                              }}
+                              className="min-h-[40px] bg-surface-container-lowest border border-outline-variant rounded-lg px-3 py-2 text-xs font-mono text-on-surface focus:border-primary outline-none transition-colors"
+                            >
+                              {SERIAL_BAUD_RATES.map(rate => (
+                                <option key={rate} value={String(rate)}>
+                                  {rate} bps
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        id="btn-save-desktop-printer"
+                        type="button"
+                        disabled={savingDesktopConfig}
+                        onClick={() => void handleSaveDesktopPrinterConfig()}
+                        className="min-h-[38px] px-3.5 py-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+                      >
+                        {savingDesktopConfig ? (
+                          <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Save size={13} aria-hidden="true" />
+                        )}
+                        <span>Simpan Printer Desktop</span>
+                      </button>
+
+                      <button
+                        id="btn-test-native-print"
+                        type="button"
+                        disabled={testingNativePrint}
+                        onClick={() => void handleTestNativePrint()}
+                        className="min-h-[38px] px-3.5 py-2 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+                      >
+                        {testingNativePrint ? (
+                          <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Printer size={13} aria-hidden="true" />
+                        )}
+                        <span>Uji Cetak Native</span>
+                      </button>
+
+                      <button
+                        id="btn-open-native-drawer"
+                        type="button"
+                        disabled={testingCashDrawer}
+                        onClick={() => void handleOpenNativeCashDrawer()}
+                        className="min-h-[38px] px-3.5 py-2 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+                      >
+                        {testingCashDrawer ? (
+                          <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Banknote size={13} aria-hidden="true" />
+                        )}
+                        <span>Buka Laci Kasir</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </fieldset>
 
           {/* Multi-Outlet Branch Management Fieldset */}

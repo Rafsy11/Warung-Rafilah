@@ -10,6 +10,11 @@ import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
 import { getStoreSettings } from '@/lib/store-settings';
 import { jakartaDate } from '@/lib/date';
 import { apiError, parseIntQueryParam, parseIsoDateParam, wibDateRangeBounds } from '@/lib/api/response';
+import {
+  DEFAULT_LOYALTY_PROGRAM,
+  computeLoyaltySaleEffect,
+  type LoyaltyProgramConfig,
+} from '@/lib/loyalty/whatsapp-receipt';
 
 const DEFAULT_MAX_CASHIER_DISCOUNT_PCT = 25;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -66,6 +71,8 @@ const saleRequestSchema = z.object({
   items: z.array(saleItemSchema).min(1).max(200),
   split_cash_amount: z.number().finite().nonnegative().optional(),
   split_qris_amount: z.number().finite().nonnegative().optional(),
+  customer_id: z.string().uuid().nullable().optional(),
+  redeem_loyalty_reward: z.boolean().optional().default(false),
 });
 
 interface StockConflict {
@@ -186,6 +193,8 @@ export async function POST(request: NextRequest) {
       items,
       split_cash_amount,
       split_qris_amount,
+      customer_id,
+      redeem_loyalty_reward = false,
     } = parsed.data;
 
     const normalizedMethod = payment_method.toUpperCase() as 'CASH' | 'QRIS' | 'TRANSFER' | 'SPLIT';
@@ -453,7 +462,80 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      const payable = Math.round((total_amount - discount) * 100) / 100;
+      // Evaluate optional Loyalty Stamp member earn/redeem rules atomically inside transaction
+      let loyaltyCustomer: {
+        id: string;
+        name: string;
+        phone: string | null;
+        phone_normalized: string | null;
+        stamp_balance: number;
+        lifetime_stamps: number;
+      } | null = null;
+      let loyaltyProgram: LoyaltyProgramConfig = { ...DEFAULT_LOYALTY_PROGRAM };
+      let loyaltyRewardDiscount = 0;
+      let loyaltyStampsEarned = 0;
+      let loyaltyStampsRedeemed = 0;
+      let loyaltyNextBalance: number | undefined;
+
+      if (customer_id) {
+        const custRes = await client.query(
+          `SELECT id, name, phone, phone_normalized, stamp_balance, lifetime_stamps
+           FROM warung.customers
+           WHERE id = $1 AND is_active = true
+           FOR UPDATE`,
+          [customer_id]
+        );
+        if (custRes.rows.length === 0) {
+          throw new Error('Data member tidak ditemukan atau sudah nonaktif.');
+        }
+        const row = custRes.rows[0];
+        loyaltyCustomer = {
+          id: row.id as string,
+          name: row.name as string,
+          phone: (row.phone as string | null) ?? null,
+          phone_normalized: (row.phone_normalized as string | null) ?? null,
+          stamp_balance: Number(row.stamp_balance || 0),
+          lifetime_stamps: Number(row.lifetime_stamps || 0),
+        };
+
+        const progRes = await client.query(
+          `SELECT enabled, program_name, stamps_target, min_spend_per_stamp, reward_discount_amount, earn_on_redemption
+           FROM warung.loyalty_programs
+           LIMIT 1`
+        );
+        if (progRes.rows.length > 0) {
+          const p = progRes.rows[0];
+          loyaltyProgram = {
+            enabled: Boolean(p.enabled),
+            program_name: String(p.program_name || DEFAULT_LOYALTY_PROGRAM.program_name),
+            stamps_target: Number(p.stamps_target ?? DEFAULT_LOYALTY_PROGRAM.stamps_target),
+            min_spend_per_stamp: Number(p.min_spend_per_stamp ?? DEFAULT_LOYALTY_PROGRAM.min_spend_per_stamp),
+            reward_discount_amount: Number(p.reward_discount_amount ?? DEFAULT_LOYALTY_PROGRAM.reward_discount_amount),
+            earn_on_redemption: Boolean(p.earn_on_redemption),
+          };
+        }
+
+        const netBeforeReward = Math.max(0, Math.round((total_amount - discount) * 100) / 100);
+        const evalRes = computeLoyaltySaleEffect({
+          program: loyaltyProgram,
+          currentBalance: loyaltyCustomer.stamp_balance,
+          netBeforeReward,
+          redeemRequested: redeem_loyalty_reward,
+        });
+
+        if (redeem_loyalty_reward && (!loyaltyProgram.enabled || !evalRes.canRedeem)) {
+          throw new Error('Stempel member belum mencukupi atau program stempel sedang nonaktif.');
+        }
+
+        loyaltyRewardDiscount = evalRes.rewardDiscount;
+        loyaltyStampsRedeemed = evalRes.stampsRedeemed;
+        loyaltyStampsEarned = evalRes.stampsEarned;
+        loyaltyNextBalance = evalRes.nextStampBalance;
+      } else if (redeem_loyalty_reward) {
+        throw new Error('Pilih member terlebih dahulu untuk menukar stempel.');
+      }
+
+      const payable = Math.round((total_amount - discount - loyaltyRewardDiscount) * 100) / 100;
       if (payable < 0) throw new Error('Diskon melebihi total.');
       if ((normalizedMethod === 'CASH' || normalizedMethod === 'QRIS') && payment_received < payable) {
         throw new Error('Pembayaran kurang dari tagihan.');
@@ -509,8 +591,8 @@ export async function POST(request: NextRequest) {
 
       const saleResult = await client.query(
         `INSERT INTO warung.sales
-         (transaction_code, cashier_id, subtotal, discount, total_amount, payment_method, payment_received, change_given, status, split_cash_amount, split_qris_amount, session_id, checkout_key, request_hash)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
+         (transaction_code, cashier_id, subtotal, discount, total_amount, payment_method, payment_received, change_given, status, split_cash_amount, split_qris_amount, session_id, checkout_key, request_hash, customer_id, loyalty_stamps_earned, loyalty_stamps_redeemed, loyalty_reward_discount)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING id`,
         [
           transaction_code,
           cashier_id,
@@ -526,6 +608,10 @@ export async function POST(request: NextRequest) {
           session_id,
           checkout_key,
           requestHash,
+          loyaltyCustomer?.id ?? null,
+          loyaltyStampsEarned,
+          loyaltyStampsRedeemed,
+          loyaltyRewardDiscount,
         ]
       );
       const saleId = saleResult.rows[0].id as string;
@@ -699,6 +785,54 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      // Apply atomic loyalty stamp balance & append-only ledger entries
+      if (loyaltyCustomer) {
+        let runningBalance = loyaltyCustomer.stamp_balance;
+        if (loyaltyStampsRedeemed > 0) {
+          runningBalance = Math.max(0, runningBalance - loyaltyStampsRedeemed);
+          await client.query(
+            `INSERT INTO warung.loyalty_stamp_ledger
+               (customer_id, sale_id, entry_type, stamps_delta, balance_after, note, created_by)
+             VALUES ($1, $2, 'redeem', $3, $4, $5, $6)`,
+            [
+              loyaltyCustomer.id,
+              saleId,
+              -loyaltyStampsRedeemed,
+              runningBalance,
+              `Tukar ${loyaltyStampsRedeemed} stempel (${transaction_code})`,
+              cashier_id,
+            ]
+          );
+        }
+        if (loyaltyStampsEarned > 0) {
+          runningBalance += loyaltyStampsEarned;
+          await client.query(
+            `INSERT INTO warung.loyalty_stamp_ledger
+               (customer_id, sale_id, entry_type, stamps_delta, balance_after, note, created_by)
+             VALUES ($1, $2, 'earn', $3, $4, $5, $6)`,
+            [
+              loyaltyCustomer.id,
+              saleId,
+              loyaltyStampsEarned,
+              runningBalance,
+              `Transaksi ${transaction_code}`,
+              cashier_id,
+            ]
+          );
+        }
+        loyaltyNextBalance = runningBalance;
+        await client.query(
+          `UPDATE warung.customers
+           SET stamp_balance = $1,
+               lifetime_stamps = lifetime_stamps + $2,
+               total_visits = total_visits + 1,
+               last_visit_at = now(),
+               updated_at = now()
+           WHERE id = $3`,
+          [runningBalance, loyaltyStampsEarned, loyaltyCustomer.id]
+        );
+      }
+
       const cashier = await client.query('SELECT full_name, username FROM core.users WHERE id=$1', [cashier_id]);
       const cashierDisplay = cashier.rows[0]?.full_name || cashier.rows[0]?.username || 'Kasir';
 
@@ -709,6 +843,18 @@ export async function POST(request: NextRequest) {
         total_amount: finalAmount,
         split_cash_amount: dbSplitCash,
         split_qris_amount: dbSplitQris,
+        loyalty: loyaltyCustomer
+          ? {
+              customer_id: loyaltyCustomer.id,
+              customer_name: loyaltyCustomer.name,
+              customer_phone: loyaltyCustomer.phone,
+              stamps_earned: loyaltyStampsEarned,
+              stamps_redeemed: loyaltyStampsRedeemed,
+              reward_discount: loyaltyRewardDiscount,
+              stamp_balance: loyaltyNextBalance ?? loyaltyCustomer.stamp_balance,
+              stamps_target: loyaltyProgram.stamps_target,
+            }
+          : null,
         receipt: {
           type: 'warung' as const,
           transaction_code,
@@ -722,6 +868,18 @@ export async function POST(request: NextRequest) {
           split_qris_amount: dbSplitQris,
           change: expectedChange,
           timestamp: new Date().toISOString(),
+          ...(loyaltyCustomer
+            ? {
+                customer_id: loyaltyCustomer.id,
+                customer_name: loyaltyCustomer.name,
+                customer_phone: loyaltyCustomer.phone,
+                loyalty_reward_discount: loyaltyRewardDiscount,
+                loyalty_stamps_earned: loyaltyStampsEarned,
+                loyalty_stamps_redeemed: loyaltyStampsRedeemed,
+                loyalty_stamp_balance: loyaltyNextBalance ?? loyaltyCustomer.stamp_balance,
+                loyalty_stamps_target: loyaltyProgram.stamps_target,
+              }
+            : {}),
         },
       };
 

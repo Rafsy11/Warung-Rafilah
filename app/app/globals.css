@@ -311,6 +311,11 @@
   contain-intrinsic-size: auto none auto 56px;
 }
 
+.fahinex-deferred-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 112px;
+}
+
 /* ── Modern Web Guidance: Native Top-Layer Modal <dialog> ── */
 dialog.app-modal-dialog {
   margin: auto;
@@ -1263,6 +1268,20 @@ progress.login-spinner:indeterminate {
 :root[data-save-data="true"] .fahinex-skeleton,
 :root[data-low-power="true"] .fahinex-skeleton {
   animation: none;
+}
+
+:root[data-low-power="true"] *,
+:root[data-low-power="true"] *::before,
+:root[data-low-power="true"] *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+:root[data-low-power="true"] .animate-pulse,
+:root[data-low-power="true"] .animate-bounce {
+  animation: none !important;
 }
 
 @media (color-gamut: p3) {
