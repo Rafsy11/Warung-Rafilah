@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-toggle-secondary-display"
+description = "Enables the toggle_secondary_display command without any pre-configured scope."
+commands.allow = ["toggle_secondary_display"]
+
+[[permission]]
+identifier = "deny-toggle-secondary-display"
+description = "Denies the toggle_secondary_display command without any pre-configured scope."
+commands.deny = ["toggle_secondary_display"]

@@ -31,7 +31,23 @@
       </div>
     </header>
 
-    <main class="pos-main">
+    <nav class="pos-tabbar" role="tablist" aria-label="Navigasi Modul Offline">
+      <button type="button" role="tab" id="tab-btn-pos" class="pos-tab" aria-selected="true" data-panel="panel-pos">
+        Kasir Tunai
+      </button>
+      <button type="button" role="tab" id="tab-btn-stock" class="pos-tab" aria-selected="false" data-panel="panel-stock">
+        Stok Lokal
+      </button>
+      <button type="button" role="tab" id="tab-btn-report" class="pos-tab" aria-selected="false" data-panel="panel-report">
+        Laporan Harian
+      </button>
+      <button type="button" role="tab" id="tab-btn-diag" class="pos-tab" aria-selected="false" data-panel="panel-diag">
+        Diagnostik &amp; Perangkat
+      </button>
+    </nav>
+
+    <!-- Tab 1: Kasir Tunai -->
+    <main id="panel-pos" class="pos-main" role="tabpanel" aria-labelledby="tab-btn-pos">
       <section class="catalog-pane" aria-label="Pencarian dan katalog produk">
         <div class="scan-bar">
           <search>
@@ -45,6 +61,8 @@
             >
             <button type="button" id="btn-search-submit">Cari</button>
           </search>
+          <button type="button" id="btn-read-scale">Ambil Berat</button>
+          <span id="scale-weight-badge" class="badge mono hidden">— kg</span>
           <button type="button" id="btn-open-manual">+ Item Manual (Alt+N)</button>
         </div>
 
@@ -64,6 +82,32 @@
         </div>
 
         <div class="cart-list" id="cart-list"></div>
+
+        <!-- Attach-to-Earn Loyalty Member Picker (Redemption strictly online-only) -->
+        <section class="loyalty-box" aria-label="Member kartu stempel">
+          <div class="loyalty-search-row">
+            <label for="customer-search-input" class="hidden">Cari member nama atau no HP</label>
+            <input
+              id="customer-search-input"
+              type="search"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Cari member stempel (nama / HP)..."
+            >
+            <button type="button" id="btn-search-customer">Cari</button>
+          </div>
+          <div id="customer-results-list" class="customer-results hidden"></div>
+          <div id="selected-customer-box" class="selected-customer hidden">
+            <div>
+              <strong id="selected-customer-name">—</strong>
+              <div class="hint mono" id="selected-customer-stamps">0 stempel</div>
+            </div>
+            <button type="button" id="btn-clear-customer" class="qty-btn" aria-label="Lepas member">×</button>
+          </div>
+          <div id="loyalty-earn-preview" class="hint">
+            Kaitkan member untuk catat stempel saat sinkron (penukaran hadiah hanya online).
+          </div>
+        </section>
 
         <div class="summary-box">
           <div class="summary-row">
@@ -120,6 +164,138 @@
         </div>
       </aside>
     </main>
+
+    <!-- Tab 2: Stok Lokal (Read-Only) -->
+    <section id="panel-stock" class="tab-panel-view hidden" role="tabpanel" aria-labelledby="tab-btn-stock" hidden>
+      <div class="subpanel-card">
+        <div class="scan-bar">
+          <search>
+            <label for="stock-search-input" class="hidden">Filter stok produk lokal</label>
+            <input
+              id="stock-search-input"
+              type="search"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Filter nama atau barcode produk..."
+            >
+            <button type="button" id="btn-refresh-stock">Muat Ulang</button>
+          </search>
+          <span class="badge mono" id="stock-total-sku">0 SKU</span>
+          <span class="badge mono" id="stock-low-count" data-tone="warning">0 menipis</span>
+        </div>
+
+        <div tabindex="0" role="region" aria-labelledby="stock-table-caption" class="table-wrapper">
+          <table id="stock-table">
+            <caption id="stock-table-caption" class="panel-head">
+              Daftar Stok Katalog Lokal (Read-Only — sinkronisasi otomatis setelah checkout)
+            </caption>
+            <thead>
+              <tr>
+                <th>Produk</th>
+                <th>Barcode</th>
+                <th>Kategori</th>
+                <th>Harga Jual</th>
+                <th>Stok Efektif</th>
+              </tr>
+            </thead>
+            <tbody id="stock-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 3: Laporan Harian Lokal (WIB) -->
+    <section id="panel-report" class="tab-panel-view hidden" role="tabpanel" aria-labelledby="tab-btn-report" hidden>
+      <div class="subpanel-card">
+        <div class="panel-head" style="border: 1px solid var(--outline); border-radius: 10px;">
+          <div>
+            <h2>Ringkasan Penjualan Tunai Lokal (WIB)</h2>
+            <span class="hint mono" id="report-date-wib">—</span>
+          </div>
+          <button type="button" id="btn-refresh-report">Perbarui Laporan</button>
+        </div>
+
+        <div class="kpi-strip">
+          <div class="kpi-card">
+            <span class="hint">Jumlah Transaksi</span>
+            <strong class="mono" id="report-tx-count">0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="hint">Total Penjualan Tunai</span>
+            <strong class="mono" id="report-total-sales">Rp 0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="hint">Total Diskon</span>
+            <strong class="mono" id="report-total-discount">Rp 0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="hint">Status Sinkron</span>
+            <strong class="mono" id="report-pending-sync">0 antre · 0 synced</strong>
+          </div>
+        </div>
+
+        <div tabindex="0" role="region" aria-labelledby="report-table-caption" class="table-wrapper">
+          <table id="report-table">
+            <caption id="report-table-caption" class="panel-head">
+              Transaksi Lokal Hari Ini (WIB +07:00)
+            </caption>
+            <thead>
+              <tr>
+                <th>Kode Struk</th>
+                <th>Waktu</th>
+                <th>Kasir</th>
+                <th>Item</th>
+                <th>Total Tunai</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="report-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 4: Diagnostik & Perangkat -->
+    <section id="panel-diag" class="tab-panel-view hidden" role="tabpanel" aria-labelledby="tab-btn-diag" hidden>
+      <div class="subpanel-card">
+        <div class="panel-head" style="border: 1px solid var(--outline); border-radius: 10px;">
+          <h2>Status Perangkat Keras, Kiosk &amp; Log Lokal</h2>
+          <div class="header-actions">
+            <button type="button" id="btn-diag-toggle-display">Layar Pelanggan</button>
+            <button type="button" id="btn-diag-tare-scale">Tare Timbangan</button>
+            <button type="button" id="btn-diag-refresh" class="primary">Muat Ulang</button>
+          </div>
+        </div>
+
+        <div class="kpi-strip">
+          <div class="kpi-card">
+            <span class="hint">Kiosk &amp; PIN</span>
+            <strong class="mono" id="diag-kiosk-status">—</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="hint">Autostart OS</span>
+            <strong class="mono" id="diag-autostart-status">—</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="hint">Konfigurasi Hardware</span>
+            <strong class="mono" id="diag-hw-summary">—</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="hint">Crash Dumps</span>
+            <strong class="mono" id="diag-crash-count">0</strong>
+          </div>
+        </div>
+
+        <div class="sync-panel">
+          <div class="summary-row">
+            <span>File Log Aktif</span>
+            <span class="mono hint" id="diag-log-path">—</span>
+          </div>
+          <div class="hint" id="diag-crash-list">Crash dump: Tidak ada</div>
+          <pre id="diag-log-lines" class="log-pre"></pre>
+        </div>
+      </div>
+    </section>
   </div>
 
   <div id="toast-bar" class="toast-bar hidden" role="status" aria-live="polite"></div>

@@ -8,18 +8,28 @@ import {
   bytesToBase64,
   checkAppUpdate,
   checkServerHealthNative,
+  clearCustomerDisplay,
+  clearKioskPin,
+  exitAppWithPin,
+  getAutostartStatus,
   getDesktopConfig,
   getDesktopSystemProfile,
   getKioskState,
+  getLogDiagnostics,
   installAppUpdate,
   isTauriDesktop,
+  listBarcodeDevices,
+  listMonitors,
   listNativePrinters,
   offlineCacheSnapshot,
   offlineCheckoutCash,
   offlineGetBootstrap,
+  offlineGetLocalDailyReport,
+  offlineGetLoyaltyProgram,
   offlineListDiscounts,
   offlineLookupBarcode,
   offlineOpenShift,
+  offlineSearchCustomers,
   offlineSearchProducts,
   offlineSyncLogin,
   offlineSyncLogout,
@@ -36,8 +46,15 @@ import {
   outboxRequeueEntry,
   outboxSummary,
   printRawEscPosNative,
+  readScaleWeight,
   saveDesktopConfig,
+  setAutostartEnabled,
   setKioskMode,
+  setKioskPin,
+  startBarcodeListener,
+  tareScale,
+  toggleSecondaryDisplay,
+  updateCustomerDisplay,
   type DesktopConfig,
 } from '../lib/desktop/tauri-bridge';
 import { generateEscPosCommands } from '../lib/print/escpos';
@@ -693,4 +710,416 @@ test('desktop/ui/pos-app.js keeps #sync-login-form visible after auth_required e
   await getEl('btn-sync-now').dispatchAsync('click');
   await new Promise(resolve => setTimeout(resolve, 25));
   assert.equal(getEl('sync-login-form').classList.contains('hidden'), true);
+});
+
+test('tauri-bridge exposes Track 3 kiosk PIN, autostart, logs, offline parity, and hardware IPC contracts', async () => {
+  const originalWindow = (globalThis as { window?: unknown }).window;
+  const calls: Array<{ cmd: string; args?: Record<string, unknown> }> = [];
+
+  try {
+    (globalThis as { window?: unknown }).window = {
+      __TAURI__: {
+        core: {
+          invoke: async (cmd: string, args?: Record<string, unknown>) => {
+            calls.push({ cmd, args });
+            return { ok: true };
+          },
+        },
+      },
+    };
+
+    const hwCfg: DesktopConfig = {
+      server_url: 'https://pos.fahinex.com',
+      low_spec_mode: 'auto',
+      printer_transport: 'spooler',
+      printer_name: '',
+      printer_tcp_host: '',
+      printer_tcp_port: 9100,
+      printer_serial_port: '',
+      printer_baud_rate: 9600,
+      autostart_enabled: true,
+      scale_enabled: true,
+      scale_port: 'COM4',
+      scale_baud_rate: 9600,
+      scale_protocol: 'cas',
+      customer_display_mode: 'secondary_window',
+      customer_display_port: '',
+      customer_display_baud_rate: 9600,
+      barcode_hid_mode: 'raw_hid',
+      barcode_serial_port: '',
+      barcode_baud_rate: 9600,
+      barcode_hid_vid_pid: '05e0:1200',
+    };
+
+    await saveDesktopConfig(hwCfg);
+    await setKioskPin(null, '2580');
+    await clearKioskPin('2580');
+    await setKioskMode({ enabled: false, pin: '2580' });
+    await exitAppWithPin('2580');
+    await getAutostartStatus();
+    await setAutostartEnabled(true);
+    await getLogDiagnostics(50);
+    await offlineSearchCustomers('t1:o1', 'budi', 15);
+    await offlineGetLoyaltyProgram('t1:o1');
+    await offlineGetLocalDailyReport('t1:o1');
+    await readScaleWeight({ scale_port: 'COM4', scale_protocol: 'cas' });
+    await tareScale();
+    await updateCustomerDisplay({ item_name: 'Kopi', item_price: 5000, total: 5000 });
+    await clearCustomerDisplay();
+    await listMonitors();
+    await toggleSecondaryDisplay(true);
+    await listBarcodeDevices();
+    await startBarcodeListener({ barcode_hid_mode: 'raw_hid', barcode_hid_vid_pid: '05e0:1200' });
+
+    assert.deepEqual(
+      calls.map(c => c.cmd),
+      [
+        'save_desktop_config',
+        'set_kiosk_pin',
+        'clear_kiosk_pin',
+        'set_kiosk_mode',
+        'exit_app_with_pin',
+        'get_autostart_status',
+        'set_autostart_enabled',
+        'get_log_diagnostics',
+        'offline_search_customers',
+        'offline_get_loyalty_program',
+        'offline_get_local_daily_report',
+        'read_scale_weight',
+        'tare_scale',
+        'update_customer_display',
+        'clear_customer_display',
+        'list_monitors',
+        'toggle_secondary_display',
+        'list_barcode_devices',
+        'start_barcode_listener',
+      ]
+    );
+
+    assert.deepEqual(calls[3], {
+      cmd: 'set_kiosk_mode',
+      args: {
+        enabled: false,
+        alwaysOnTop: null,
+        hideDecorations: null,
+        shortcutGuard: null,
+        pin: '2580',
+      },
+    });
+    assert.deepEqual(calls[8], {
+      cmd: 'offline_search_customers',
+      args: { scopeKey: 't1:o1', query: 'budi', limit: 15 },
+    });
+  } finally {
+    if (originalWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = originalWindow;
+    }
+  }
+});
+
+test('desktop/ui/pos-app.js supports attach-to-earn loyalty checkout, scale read, local stock, and local daily report', async () => {
+  const source = await readFile(path.resolve('../desktop/ui/pos-app.js'), 'utf8');
+  const posHtml = await readFile(path.resolve('../desktop/ui/pos.html'), 'utf8');
+
+  // Permanent domain exclusion check in desktop UI
+  for (const forbidden of [/kasbon/i, /\bbon\b/i, /amarthafin/i, /agentpos/i]) {
+    assert.equal(forbidden.test(posHtml), false, `Forbidden domain term matched ${forbidden}`);
+  }
+
+  class MockClassList {
+    private classes = new Set<string>();
+    constructor(initial: string[] = []) {
+      initial.forEach(c => this.classes.add(c));
+    }
+    add(...names: string[]) {
+      names.forEach(n => this.classes.add(n));
+    }
+    remove(...names: string[]) {
+      names.forEach(n => this.classes.delete(n));
+    }
+    toggle(name: string, force?: boolean) {
+      if (force === undefined) {
+        if (this.classes.has(name)) {
+          this.classes.delete(name);
+          return false;
+        }
+        this.classes.add(name);
+        return true;
+      }
+      if (force) this.classes.add(name);
+      else this.classes.delete(name);
+      return force;
+    }
+    contains(name: string) {
+      return this.classes.has(name);
+    }
+  }
+
+  class MockElement {
+    id = '';
+    className = '';
+    classList = new MockClassList();
+    dataset: Record<string, string> = {};
+    style: Record<string, string> = {};
+    textContent = '';
+    value = '';
+    disabled = false;
+    hidden = false;
+    colSpan = 1;
+    children: MockElement[] = [];
+    listeners = new Map<string, Array<(e?: unknown) => unknown>>();
+    attributes = new Map<string, string>();
+    constructor(tag = 'div', initialClasses: string[] = []) {
+      this.id = tag;
+      this.classList = new MockClassList(initialClasses);
+    }
+    addEventListener(type: string, fn: (e?: unknown) => unknown) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+    async dispatchAsync(type: string, eventObj: Record<string, unknown> = {}) {
+      const list = this.listeners.get(type) ?? [];
+      for (const fn of list) {
+        await fn({ preventDefault() {}, ...eventObj });
+      }
+    }
+    click() {
+      void this.dispatchAsync('click');
+    }
+    focus() {}
+    select() {}
+    reset() {
+      this.value = '';
+    }
+    showModal() {}
+    close() {}
+    setAttribute(k: string, v: string) {
+      this.attributes.set(k, v);
+    }
+    getAttribute(k: string) {
+      return this.attributes.get(k) ?? null;
+    }
+    appendChild(child: MockElement) {
+      this.children.push(child);
+      return child;
+    }
+    replaceChildren(...nodes: MockElement[]) {
+      this.children = nodes;
+    }
+  }
+
+  const elements = new Map<string, MockElement>();
+  const getEl = (id: string) => {
+    let el = elements.get(id);
+    if (!el) {
+      el = new MockElement(id, []);
+      elements.set(id, el);
+    }
+    return el;
+  };
+
+  const invokeCalls: Array<{ cmd: string; args?: Record<string, unknown> }> = [];
+  const checkoutInputs: Array<Record<string, unknown>> = [];
+
+  const mockDocument = {
+    getElementById: (id: string) => getEl(id),
+    createElement: (tag: string) => new MockElement(tag),
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+  };
+
+  const sandbox: Record<string, unknown> = {
+    document: mockDocument,
+    setTimeout,
+    clearTimeout,
+    Date,
+    Math,
+    Number,
+    String,
+    Array,
+    Object,
+    Uint8Array,
+    JSON,
+    crypto: globalThis.crypto,
+    __TAURI__: {
+      core: {
+        invoke: async (cmd: string, args?: Record<string, unknown>) => {
+          invokeCalls.push({ cmd, args });
+          if (cmd === 'offline_get_bootstrap') {
+            return {
+              paired: true,
+              has_sync_session: true,
+              active_scope: {
+                scope_key: 't1:o1',
+                tenant_id: 't1',
+                outlet_id: 'o1',
+                tenant_name: 'Warung Demo',
+                outlet_name: 'Utama',
+                user_id: 'u1',
+                username: 'kasir',
+                full_name: 'Kasir Demo',
+                user_role: 'cashier',
+              },
+              store_settings: { store_name: 'Warung Demo', receipt_paper_width: 58 },
+              products_count: 1,
+              discounts_count: 0,
+              outbox_summary: {
+                scope_key: 't1:o1',
+                queued_count: 0,
+                syncing_count: 0,
+                conflict_count: 0,
+                dead_letter_count: 0,
+                synced_count: 0,
+              },
+            };
+          }
+          if (cmd === 'get_desktop_config') {
+            return {
+              scale_enabled: true,
+              customer_display_mode: 'secondary_window',
+              barcode_hid_mode: 'wedge',
+            };
+          }
+          if (cmd === 'offline_search_products') {
+            return [
+              {
+                id: 'prod-1',
+                barcode: '8991001',
+                name: 'Beras Pandan Wangi',
+                category: 'Sembako',
+                unit: 'kg',
+                sell_price: '15000',
+                stock_qty: '20',
+                auto_convert_stock: 0,
+                effective_stock: 20,
+                pricing_tiers: [],
+                active_discount: null,
+              },
+            ];
+          }
+          if (cmd === 'offline_get_loyalty_program') {
+            return {
+              enabled: true,
+              program_name: 'Kartu Stempel Demo',
+              stamps_target: 10,
+              min_spend_per_stamp: 10000,
+              reward_discount_amount: 5000,
+              earn_on_redemption: false,
+            };
+          }
+          if (cmd === 'offline_search_customers') {
+            return [
+              {
+                id: '22222222-2222-4222-8222-222222222222',
+                name: 'Ibu Siti',
+                phone: '08123456789',
+                phone_normalized: '08123456789',
+                stamp_balance: 4,
+                lifetime_stamps: 14,
+                total_visits: 5,
+              },
+            ];
+          }
+          if (cmd === 'read_scale_weight') {
+            return {
+              weight_kg: 2.0,
+              raw_unit: 'kg',
+              raw_frame: 'ST,GS,+  2.000kg',
+              stable: true,
+              protocol: 'cas',
+            };
+          }
+          if (cmd === 'offline_checkout_cash') {
+            const input = (args?.input ?? {}) as Record<string, unknown>;
+            checkoutInputs.push(input);
+            return {
+              entry: { offline_receipt_code: 'OFF-261221-0001' },
+              updated_stocks: [],
+            };
+          }
+          if (cmd === 'offline_get_local_daily_report') {
+            return {
+              scope_key: 't1:o1',
+              date_wib: '2026-12-21',
+              tx_count: 1,
+              total_cash_sales: 30000,
+              total_discount: 0,
+              queued_count: 1,
+              synced_count: 0,
+              conflict_count: 0,
+              dead_letter_count: 0,
+              transactions: [
+                {
+                  checkout_key: '11111111-1111-4111-8111-111111111111',
+                  offline_receipt_code: 'OFF-261221-0001',
+                  created_at: '2026-12-21T03:00:00Z',
+                  status: 'queued',
+                  total_amount: 30000,
+                  discount: 0,
+                  payable_amount: 30000,
+                  cashier: 'Kasir Demo',
+                  items_count: 1,
+                  customer_id: '22222222-2222-4222-8222-222222222222',
+                },
+              ],
+            };
+          }
+          if (cmd === 'get_log_diagnostics') {
+            return {
+              log_dir: 'C:\\logs',
+              active_log_path: 'C:\\logs\\fahinex-pos.log',
+              active_log_bytes: 128,
+              recent_lines: ['[INFO] ready'],
+              crash_files: [],
+            };
+          }
+          return [];
+        },
+      },
+    },
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  new vm.Script(source, { filename: 'pos-app.js' }).runInContext(sandbox);
+
+  await new Promise(resolve => setTimeout(resolve, 30));
+
+  // Add catalog product, read scale weight (qty 2), attach customer, and pay cash
+  assert.equal(getEl('catalog-list').children.length, 1);
+  await getEl('catalog-list').children[0].dispatchAsync('click');
+  await getEl('btn-read-scale').dispatchAsync('click');
+  await new Promise(resolve => setTimeout(resolve, 15));
+  assert.equal(getEl('scale-weight-badge').textContent, '2.000 kg');
+
+  getEl('customer-search-input').value = 'Siti';
+  await getEl('btn-search-customer').dispatchAsync('click');
+  await new Promise(resolve => setTimeout(resolve, 15));
+  assert.equal(getEl('customer-results-list').children.length, 1);
+  await getEl('customer-results-list').children[0].dispatchAsync('click');
+
+  getEl('input-cash-received').value = '50000';
+  await getEl('btn-pay-cash').dispatchAsync('click');
+  await new Promise(resolve => setTimeout(resolve, 25));
+
+  assert.equal(checkoutInputs.length, 1);
+  assert.equal(checkoutInputs[0].customer_id, '22222222-2222-4222-8222-222222222222');
+  assert.equal(checkoutInputs[0].redeem_loyalty_reward, false);
+  assert.equal(checkoutInputs[0].total_amount, 30000);
+
+  // Switch tabs to Stock, Report, and Diagnostics
+  await getEl('tab-btn-stock').dispatchAsync('click');
+  await new Promise(resolve => setTimeout(resolve, 15));
+  assert.equal(getEl('stock-total-sku').textContent, '1 SKU');
+
+  await getEl('tab-btn-report').dispatchAsync('click');
+  await new Promise(resolve => setTimeout(resolve, 15));
+  assert.equal(getEl('report-tx-count').textContent, '1');
+
+  await getEl('tab-btn-diag').dispatchAsync('click');
+  await new Promise(resolve => setTimeout(resolve, 15));
+  assert.ok(invokeCalls.some(c => c.cmd === 'get_log_diagnostics'));
 });

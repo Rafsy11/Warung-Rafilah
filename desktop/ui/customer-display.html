@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark light">
+  <title>Fahinex POS — Layar Pelanggan</title>
+  <style>
+    :root {
+      color-scheme: dark light;
+      --bg: #070709;
+      --surface: #101114;
+      --surface-high: #1d2027;
+      --border: #262932;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #008080;
+      --accent-soft: #0d2b28;
+      --accent-text: #2dd4bf;
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f8fafc;
+        --surface: #ffffff;
+        --surface-high: #f1f5f9;
+        --border: #cbd5e1;
+        --text: #0f172a;
+        --muted: #475569;
+        --accent: #008080;
+        --accent-soft: #d1fae5;
+        --accent-text: #006b6b;
+      }
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+
+    .cd-shell {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      height: 100dvh;
+      padding: clamp(16px, 3vw, 32px);
+      gap: 20px;
+    }
+
+    .cd-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 14px;
+      border-bottom: 2px solid var(--border);
+    }
+
+    .cd-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .cd-mark {
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 18px;
+    }
+
+    .cd-title {
+      margin: 0;
+      font-size: clamp(18px, 2.4vw, 26px);
+      font-weight: 700;
+    }
+
+    .cd-status {
+      padding: 6px 14px;
+      border-radius: 9999px;
+      background: var(--accent-soft);
+      color: var(--accent-text);
+      border: 1px solid var(--accent);
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .cd-main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 18px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: clamp(20px, 4vw, 40px);
+    }
+
+    .cd-label {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .cd-line1 {
+      margin: 0;
+      font-size: clamp(24px, 3.6vw, 44px);
+      font-weight: 700;
+      line-height: 1.2;
+      word-break: break-word;
+    }
+
+    .cd-line2 {
+      margin: 0;
+      font-size: clamp(20px, 3vw, 34px);
+      font-weight: 600;
+      color: var(--accent-text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .cd-totals {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+    }
+
+    .cd-metric {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 20px;
+    }
+
+    .cd-metric.total {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+    }
+
+    .cd-metric-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .cd-metric-value {
+      margin-top: 6px;
+      font-size: clamp(24px, 3.5vw, 40px);
+      font-weight: 800;
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .cd-footer {
+      text-align: center;
+      font-size: 13px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="cd-shell">
+    <header class="cd-header">
+      <div class="cd-brand">
+        <div class="cd-mark" aria-hidden="true">FX</div>
+        <h1 class="cd-title">Fahinex POS</h1>
+      </div>
+      <div class="cd-status" id="cd-status">SIAP MELAYANI</div>
+    </header>
+
+    <main class="cd-main">
+      <div class="cd-label" id="cd-context-label">Selamat Datang</div>
+      <p class="cd-line1" id="cd-line1">Silakan serahkan barang ke kasir</p>
+      <p class="cd-line2" id="cd-line2">Terima kasih telah berbelanja</p>
+    </main>
+
+    <section class="cd-totals" aria-label="Ringkasan Pembayaran">
+      <div class="cd-metric total">
+        <div class="cd-metric-label">Total Belanja</div>
+        <div class="cd-metric-value" id="cd-total">Rp 0</div>
+      </div>
+      <div class="cd-metric">
+        <div class="cd-metric-label">Tunai Dibayar</div>
+        <div class="cd-metric-value" id="cd-paid">—</div>
+      </div>
+      <div class="cd-metric">
+        <div class="cd-metric-label">Kembalian</div>
+        <div class="cd-metric-value" id="cd-change">—</div>
+      </div>
+    </section>
+
+    <footer class="cd-footer">Fahinex POS — Layar Informasi Pelanggan</footer>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var statusEl = document.getElementById('cd-status');
+      var contextEl = document.getElementById('cd-context-label');
+      var line1El = document.getElementById('cd-line1');
+      var line2El = document.getElementById('cd-line2');
+      var totalEl = document.getElementById('cd-total');
+      var paidEl = document.getElementById('cd-paid');
+      var changeEl = document.getElementById('cd-change');
+
+      function formatRp(val) {
+        if (val === null || val === undefined || !Number.isFinite(Number(val))) {
+          return '—';
+        }
+        return 'Rp ' + Math.round(Number(val)).toLocaleString('id-ID');
+      }
+
+      window.__FAHINEX_UPDATE_DISPLAY__ = function (payload) {
+        var p = payload || {};
+        statusEl.textContent = (p.status && String(p.status).trim()) || 'MELAYANI';
+
+        if (p.line1 || p.line2) {
+          contextEl.textContent = 'Informasi Transaksi';
+          line1El.textContent = p.line1 ? String(p.line1) : ' ';
+          line2El.textContent = p.line2 ? String(p.line2) : ' ';
+        } else if (p.item_name) {
+          contextEl.textContent = 'Item Terakhir';
+          line1El.textContent = String(p.item_name);
+          line2El.textContent = p.item_price !== null && p.item_price !== undefined
+            ? formatRp(p.item_price)
+            : '';
+        } else {
+          contextEl.textContent = 'Ringkasan Belanja';
+          line1El.textContent = p.paid !== null && p.paid !== undefined
+            ? 'Pembayaran Selesai'
+            : 'Fahinex POS';
+          line2El.textContent = p.change !== null && p.change !== undefined
+            ? 'Kembalian: ' + formatRp(p.change)
+            : 'Terima kasih telah berbelanja';
+        }
+
+        totalEl.textContent = p.total !== null && p.total !== undefined ? formatRp(p.total) : 'Rp 0';
+        paidEl.textContent = formatRp(p.paid);
+        changeEl.textContent = formatRp(p.change);
+      };
+
+      window.__FAHINEX_CLEAR_DISPLAY__ = function () {
+        statusEl.textContent = 'SIAP MELAYANI';
+        contextEl.textContent = 'Selamat Datang';
+        line1El.textContent = 'Silakan serahkan barang ke kasir';
+        line2El.textContent = 'Terima kasih telah berbelanja';
+        totalEl.textContent = 'Rp 0';
+        paidEl.textContent = '—';
+        changeEl.textContent = '—';
+      };
+    })();
+  </script>
+</body>
+</html>

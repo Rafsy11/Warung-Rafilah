@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-clear-kiosk-pin"
+description = "Enables the clear_kiosk_pin command without any pre-configured scope."
+commands.allow = ["clear_kiosk_pin"]
+
+[[permission]]
+identifier = "deny-clear-kiosk-pin"
+description = "Denies the clear_kiosk_pin command without any pre-configured scope."
+commands.deny = ["clear_kiosk_pin"]

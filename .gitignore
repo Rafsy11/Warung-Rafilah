@@ -67,3 +67,27 @@ agent-harness/build/
 agent-harness/dist/
 agent-harness/.pytest_cache/
 agent-harness/.venv/
+
+# Desktop (Tauri v2, Rust crates, native GUI & local runtime/signing artifacts)
+desktop/**/target/
+desktop/node_modules/
+desktop/src-tauri/gen/
+desktop/src-tauri/WixTools/
+desktop/**/*.exe
+desktop/**/*.msi
+desktop/**/*.dmg
+desktop/**/*.deb
+desktop/**/*.rpm
+desktop/**/*.AppImage
+desktop/**/*.sig
+desktop/**/*.pdb
+sync-session.dat
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.db-wal
+*.db-shm
+*.key
+*.pfx
+*.p12

@@ -129,6 +129,9 @@
     text += 'No: ' + stripControlBytes((receipt && receipt.transaction_code) || '', codeMax) + '\n';
     text += 'Waktu: ' + dateStr + '\n';
     text += 'Kasir: ' + stripControlBytes((receipt && receipt.cashier) || 'Kasir Offline', 64) + '\n';
+    if (receipt && receipt.customer_name) {
+      text += 'Member: ' + stripControlBytes(receipt.customer_name, 64) + '\n';
+    }
     text += '-'.repeat(width) + '\n';
 
     var items = (receipt && Array.isArray(receipt.items) ? receipt.items : []);

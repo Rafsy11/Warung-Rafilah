@@ -519,6 +519,13 @@
             </div>
             <span class="hint">Otomatis aktif bila RAM &le; 4 GB atau CPU &le; 2 core. Perubahan WebView flag aktif setelah restart aplikasi.</span>
           </div>
+
+          <div class="field">
+            <label class="check-row" for="autostart-enabled">
+              <span>Jalankan Fahinex POS otomatis saat OS menyala (Autostart)</span>
+              <input id="autostart-enabled" name="autostart_enabled" type="checkbox">
+            </label>
+          </div>
         </fieldset>
       </section>
 
@@ -610,6 +617,143 @@
           <p class="hint" style="margin: 8px 0 0;">
             Tekan Ctrl+Shift+K (atau Cmd+Shift+K di macOS) kapan saja untuk keluar dari Mode Kiosk.
           </p>
+
+          <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);">
+            <div class="card-header-row">
+              <strong style="font-size: 13px;">PIN Keluar Mode Kiosk</strong>
+              <span class="version-tag" id="kiosk-pin-status">PIN belum diatur</span>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label for="kiosk-current-pin">PIN Saat Ini (jika sudah ada)</label>
+                <input id="kiosk-current-pin" type="password" autocomplete="off" placeholder="Kosongkan jika baru">
+              </div>
+              <div class="field">
+                <label for="kiosk-new-pin">PIN Baru (4–32 karakter)</label>
+                <input id="kiosk-new-pin" type="password" autocomplete="off" placeholder="Minimal 4 karakter tanpa spasi">
+              </div>
+            </div>
+            <div class="btn-group" style="margin-top: 8px;">
+              <button type="button" id="btn-set-kiosk-pin">Simpan PIN Kiosk</button>
+              <button type="button" id="btn-clear-kiosk-pin">Hapus PIN</button>
+            </div>
+          </div>
+        </fieldset>
+      </section>
+
+      <section class="card">
+        <fieldset>
+          <legend>Perangkat Keras POS (Timbangan, Layar Pelanggan &amp; Barcode)</legend>
+
+          <div class="field">
+            <label class="check-row" for="scale-enabled">
+              <span>Aktifkan Timbangan Digital RS-232</span>
+              <input id="scale-enabled" name="scale_enabled" type="checkbox">
+            </label>
+          </div>
+          <div class="grid-2" style="margin-bottom: 10px;">
+            <div class="field">
+              <label for="scale-port">Port Serial Timbangan</label>
+              <select id="scale-port" name="scale_port">
+                <option value="">(Pilih Port Serial)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="scale-baud-rate">Baud Rate &amp; Protokol</label>
+              <div class="grid-2">
+                <select id="scale-baud-rate" name="scale_baud_rate">
+                  <option value="9600">9600</option>
+                  <option value="19200">19200</option>
+                  <option value="38400">38400</option>
+                  <option value="115200">115200</option>
+                </select>
+                <select id="scale-protocol" name="scale_protocol">
+                  <option value="auto">Otomatis</option>
+                  <option value="cas">CAS</option>
+                  <option value="toledo">Toledo</option>
+                  <option value="generic">Generic ASCII</option>
+                </select>
+              </div>
+            </div>
+          </div>
+          <div class="btn-group" style="margin-bottom: 14px;">
+            <button type="button" id="btn-test-scale">Uji Baca Timbangan</button>
+            <button type="button" id="btn-tare-scale">Tare / Nol</button>
+            <span class="hint" id="scale-test-result" style="align-self: center;"></span>
+          </div>
+
+          <div style="padding-top: 12px; border-top: 1px solid var(--border); margin-bottom: 14px;">
+            <div class="grid-2">
+              <div class="field">
+                <label for="customer-display-mode">Mode Layar Pelanggan (Customer Display)</label>
+                <select id="customer-display-mode" name="customer_display_mode">
+                  <option value="off">Nonaktif</option>
+                  <option value="serial_vfd">Pole Display VFD 2x20 (Serial)</option>
+                  <option value="secondary_window">Monitor Kedua (Jendela Sekunder)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="customer-display-port">Port Serial VFD &amp; Baud Rate</label>
+                <div class="grid-2">
+                  <select id="customer-display-port" name="customer_display_port">
+                    <option value="">(Pilih Port Serial)</option>
+                  </select>
+                  <select id="customer-display-baud-rate" name="customer_display_baud_rate">
+                    <option value="9600">9600</option>
+                    <option value="19200">19200</option>
+                    <option value="38400">38400</option>
+                    <option value="115200">115200</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            <div class="btn-group" style="margin-top: 8px;">
+              <button type="button" id="btn-toggle-secondary-display">Buka / Tutup Layar Kedua</button>
+              <button type="button" id="btn-test-customer-display">Uji Tampil Pelanggan</button>
+            </div>
+          </div>
+
+          <div style="padding-top: 12px; border-top: 1px solid var(--border);">
+            <div class="grid-2">
+              <div class="field">
+                <label for="barcode-hid-mode">Mode Barcode Scanner</label>
+                <select id="barcode-hid-mode" name="barcode_hid_mode">
+                  <option value="wedge">Keyboard Wedge (&lt;35ms)</option>
+                  <option value="serial">Serial Virtual-COM</option>
+                  <option value="raw_hid">USB Raw HID (Device Pinning)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="barcode-hid-vid-pid">VID:PID Scanner (Raw HID)</label>
+                <input id="barcode-hid-vid-pid" name="barcode_hid_vid_pid" type="text" autocomplete="off" spellcheck="false" placeholder="05e0:1200">
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label for="barcode-serial-port">Port Serial Barcode &amp; Baud Rate</label>
+                <div class="grid-2">
+                  <select id="barcode-serial-port" name="barcode_serial_port">
+                    <option value="">(Pilih Port Serial)</option>
+                  </select>
+                  <select id="barcode-baud-rate" name="barcode_baud_rate">
+                    <option value="9600">9600</option>
+                    <option value="19200">19200</option>
+                    <option value="38400">38400</option>
+                    <option value="115200">115200</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label for="barcode-device-select">Perangkat Terdeteksi</label>
+                <div class="printer-row">
+                  <select id="barcode-device-select">
+                    <option value="">(Muat daftar perangkat...)</option>
+                  </select>
+                  <button type="button" id="btn-refresh-barcode-devices">Scan</button>
+                </div>
+              </div>
+            </div>
+          </div>
         </fieldset>
       </section>
 
@@ -641,6 +785,17 @@
             </div>
           </div>
           <div class="update-status" id="update-status">Status updater: Siap memeriksa pembaruan.</div>
+        </fieldset>
+      </section>
+
+      <section class="card">
+        <fieldset>
+          <div class="card-header-row">
+            <legend style="margin-bottom: 0;">Diagnostik &amp; Log Aplikasi</legend>
+            <button type="button" id="btn-refresh-logs">Muat Diagnostik Log</button>
+          </div>
+          <div class="update-status" id="log-diag-meta">Log lokal berputar otomatis (maks 2 MB x 5 file).</div>
+          <pre id="log-diag-lines" style="margin: 10px 0 0; padding: 10px; max-height: 180px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; white-space: pre-wrap;"></pre>
         </fieldset>
       </section>
 

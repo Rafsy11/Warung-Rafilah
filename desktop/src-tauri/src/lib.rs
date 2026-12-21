@@ -8,11 +8,14 @@ mod sqlite_wal;
 mod system;
 mod updater;
 
-use config::{DesktopConfig, CONFIG_FILE_NAME};
+use config::{
+    BarcodeCaptureMode, CustomerDisplayMode, DesktopConfig, ScaleProtocol, CONFIG_FILE_NAME,
+};
 use kiosk::KioskState;
 use offline_catalog::{
-    LocalDiscountInput, LocalDiscountRecord, LocalProductInput, LocalProductRecord,
-    LocalScopeInput, OfflineBootstrapPayload, OfflineCashCheckoutInput, OfflineCashCheckoutResult,
+    LocalCustomerRecord, LocalDailyReportSummary, LocalDiscountInput, LocalDiscountRecord,
+    LocalLoyaltyProgramRecord, LocalProductInput, LocalProductRecord, LocalScopeInput,
+    OfflineBootstrapPayload, OfflineCashCheckoutInput, OfflineCashCheckoutResult,
     OfflineCatalogStore,
 };
 use offline_sync::{OfflineSyncEngine, OfflineSyncLoginResult, OfflineSyncReport};
@@ -20,29 +23,39 @@ use outbox::{
     OutboxEnqueueInput, OutboxEntryRecord, OutboxStore, OutboxSummary, SYNCED_MAX_ROWS_PER_SCOPE,
     SYNCED_RETENTION_DAYS,
 };
+use pos_core::kiosk_pin::{KioskPinManager, KioskPinStatus};
+use pos_core::logging::{LogDiagnostics, RotatingFileLogger};
+use pos_hardware::{
+    BarcodeDeviceInfo, BarcodeListenerHandle, CustomerDisplayPayload, ScaleReading,
+};
 use printer::{NativePrintResult, NativePrinterOverride, NativePrintersResponse};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlite_wal::SqliteWalDb;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use system::SystemProfile;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::{
-    AppHandle, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, Manager, PhysicalPosition, State, Url, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, WindowEvent,
 };
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use updater::{UpdateCheckResult, UpdateInstallResult};
 
 const MAIN_WINDOW_LABEL: &str = "main";
+const CUSTOMER_DISPLAY_LABEL: &str = "customer-display";
 const SQLITE_DB_FILE_NAME: &str = "fahinex-pos.db";
 const SYNC_SESSION_FILE_NAME: &str = "sync-session.dat";
 const WINDOW_WIDTH: f64 = 1280.0;
 const WINDOW_HEIGHT: f64 = 800.0;
 const WINDOW_MIN_WIDTH: f64 = 960.0;
 const WINDOW_MIN_HEIGHT: f64 = 640.0;
+const CUSTOMER_DISPLAY_DEFAULT_W: f64 = 800.0;
+const CUSTOMER_DISPLAY_DEFAULT_H: f64 = 600.0;
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(4);
 const TRAY_OPEN_ID: &str = "open";
 const TRAY_KIOSK_ID: &str = "toggle_kiosk";
@@ -57,11 +70,13 @@ pub(crate) struct AppState {
     pub(crate) config_path: PathBuf,
     pub(crate) config: Mutex<DesktopConfig>,
     pub(crate) profile: Mutex<SystemProfile>,
-    #[allow(dead_code)]
     pub(crate) db: SqliteWalDb,
     pub(crate) outbox: OutboxStore,
     pub(crate) catalog: OfflineCatalogStore,
     pub(crate) sync: OfflineSyncEngine,
+    pub(crate) kiosk_pin: KioskPinManager,
+    pub(crate) logger: RotatingFileLogger,
+    pub(crate) barcode_listener: Mutex<Option<BarcodeListenerHandle>>,
     pub(crate) app_exiting: AtomicBool,
 }
 
@@ -70,6 +85,88 @@ struct ServerHealthResult {
     ok: bool,
     status: u16,
     message: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ScaleOverride {
+    pub scale_port: Option<String>,
+    pub scale_baud_rate: Option<u32>,
+    pub scale_protocol: Option<ScaleProtocol>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct BarcodeOverride {
+    pub barcode_hid_mode: Option<BarcodeCaptureMode>,
+    pub barcode_serial_port: Option<String>,
+    pub barcode_baud_rate: Option<u32>,
+    pub barcode_hid_vid_pid: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct MonitorInfo {
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    pub x: i32,
+    pub y: i32,
+    pub scale_factor: f64,
+    pub is_primary: bool,
+}
+
+fn to_hw_scale_protocol(proto: ScaleProtocol) -> pos_hardware::ScaleProtocol {
+    match proto {
+        ScaleProtocol::Auto => pos_hardware::ScaleProtocol::Auto,
+        ScaleProtocol::Cas => pos_hardware::ScaleProtocol::Cas,
+        ScaleProtocol::Toledo => pos_hardware::ScaleProtocol::Toledo,
+        ScaleProtocol::Generic => pos_hardware::ScaleProtocol::GenericAscii,
+    }
+}
+
+fn is_pin_configured_safe(kiosk_pin: &KioskPinManager, logger: &RotatingFileLogger) -> bool {
+    match kiosk_pin.is_configured() {
+        Ok(configured) => configured,
+        Err(err) => {
+            logger.warn(
+                "kiosk_pin",
+                &format!("Vault PIN tidak tersedia, fallback ke non-PIN agar operator tidak terkunci: {err}"),
+            );
+            false
+        }
+    }
+}
+
+fn verify_kiosk_exit_if_required(
+    kiosk_active: bool,
+    next_kiosk_enabled: bool,
+    pin: Option<&str>,
+    kiosk_pin: &KioskPinManager,
+    logger: &RotatingFileLogger,
+) -> Result<(), String> {
+    if kiosk_active && !next_kiosk_enabled && is_pin_configured_safe(kiosk_pin, logger) {
+        kiosk_pin.verify_against_stored_at(pin, Instant::now())?;
+    }
+    Ok(())
+}
+
+fn is_kiosk_lock_weakened(prev: &DesktopConfig, next: &DesktopConfig) -> bool {
+    prev.kiosk_mode
+        && (!next.kiosk_mode
+            || (prev.kiosk_shortcut_guard && !next.kiosk_shortcut_guard)
+            || (prev.kiosk_hide_decorations && !next.kiosk_hide_decorations)
+            || (prev.kiosk_always_on_top && !next.kiosk_always_on_top))
+}
+
+fn verify_kiosk_config_change_if_required(
+    prev: &DesktopConfig,
+    next: &DesktopConfig,
+    pin: Option<&str>,
+    kiosk_pin: &KioskPinManager,
+    logger: &RotatingFileLogger,
+) -> Result<(), String> {
+    if is_kiosk_lock_weakened(prev, next) && is_pin_configured_safe(kiosk_pin, logger) {
+        kiosk_pin.verify_against_stored_at(pin, Instant::now())?;
+    }
+    Ok(())
 }
 
 fn launcher_setup_url() -> Result<Url, String> {
@@ -90,11 +187,136 @@ fn focus_main_window(app: &AppHandle) {
     }
 }
 
+fn dispatch_kiosk_exit_request(app: &AppHandle, action: &str) {
+    focus_main_window(app);
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+        let safe_action = match action {
+            "quit" => "quit",
+            "settings" => "settings",
+            _ => "kiosk",
+        };
+        let _ = window.eval(&format!(
+            "window.dispatchEvent(new CustomEvent('fahinex-kiosk-exit-request', {{ detail: {{ action: '{safe_action}' }} }}));"
+        ));
+    }
+}
+
 fn navigate_window_to_launcher(window: &WebviewWindow) -> Result<(), String> {
     let url = launcher_setup_url()?;
     window
         .navigate(url)
         .map_err(|err| format!("Gagal membuka pengaturan server desktop: {err}"))
+}
+
+fn apply_autostart_safely(app: &AppHandle, enabled: bool, logger: &RotatingFileLogger) {
+    let autolaunch = app.autolaunch();
+    let current = autolaunch.is_enabled().ok();
+    if current == Some(enabled) {
+        return;
+    }
+    let res = if enabled {
+        autolaunch.enable()
+    } else {
+        autolaunch.disable()
+    };
+    if let Err(err) = res {
+        logger.warn(
+            "autostart",
+            &format!("Gagal menyinkronkan status autostart ({enabled}): {err}"),
+        );
+    }
+}
+
+fn stop_active_barcode_listener(state: &AppState) {
+    if let Ok(mut guard) = state.barcode_listener.lock() {
+        if let Some(mut handle) = guard.take() {
+            handle.stop();
+        }
+    }
+}
+
+fn close_secondary_display_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window(CUSTOMER_DISPLAY_LABEL) {
+        let _ = win.close();
+    }
+}
+
+fn cleanup_on_exit(app: &AppHandle, state: &AppState) {
+    state.app_exiting.store(true, Ordering::SeqCst);
+    stop_active_barcode_listener(state);
+    close_secondary_display_window(app);
+    if let Err(err) = state.db.checkpoint_truncate() {
+        state
+            .logger
+            .warn("sqlite", &format!("Checkpoint SQLite saat keluar gagal: {err}"));
+    }
+    state.logger.info("shutdown", "Fahinex POS desktop berhenti.");
+}
+
+fn apply_barcode_listener_config(
+    app: &AppHandle,
+    state: &AppState,
+    cfg: &DesktopConfig,
+    override_cfg: Option<&BarcodeOverride>,
+) -> Result<bool, String> {
+    stop_active_barcode_listener(state);
+
+    let mode = override_cfg
+        .and_then(|o| o.barcode_hid_mode)
+        .unwrap_or(cfg.barcode_hid_mode);
+    let serial_port = override_cfg
+        .and_then(|o| o.barcode_serial_port.clone())
+        .unwrap_or_else(|| cfg.barcode_serial_port.clone());
+    let baud_rate = override_cfg
+        .and_then(|o| o.barcode_baud_rate)
+        .unwrap_or(cfg.barcode_baud_rate);
+    let vid_pid = override_cfg
+        .and_then(|o| o.barcode_hid_vid_pid.clone())
+        .unwrap_or_else(|| cfg.barcode_hid_vid_pid.clone());
+
+    let main_win = app.get_webview_window(MAIN_WINDOW_LABEL);
+    let raw_hid_pinned = mode == BarcodeCaptureMode::RawHid && !vid_pid.trim().is_empty();
+
+    match mode {
+        BarcodeCaptureMode::Wedge => {
+            if let Some(ref w) = main_win {
+                kiosk::sync_raw_hid_pinned_to_window(w, false);
+            }
+            Ok(false)
+        }
+        BarcodeCaptureMode::Serial => {
+            let app_emit = app.clone();
+            let handle =
+                pos_hardware::start_serial_barcode_listener(&serial_port, baud_rate, move |ev| {
+                    let _ = app_emit.emit("fahinex://barcode-scanned", &ev);
+                })?;
+            if let Ok(mut guard) = state.barcode_listener.lock() {
+                *guard = Some(handle);
+            }
+            if let Some(ref w) = main_win {
+                kiosk::sync_raw_hid_pinned_to_window(w, false);
+            }
+            Ok(true)
+        }
+        BarcodeCaptureMode::RawHid => {
+            let filter = if vid_pid.trim().is_empty() {
+                None
+            } else {
+                Some(vid_pid.trim().to_string())
+            };
+            let app_emit = app.clone();
+            let handle = pos_hardware::start_raw_hid_listener(filter, move |ev| {
+                let _ = app_emit.emit("fahinex://barcode-scanned", &ev);
+            })?;
+            if let Ok(mut guard) = state.barcode_listener.lock() {
+                *guard = Some(handle);
+            }
+            if let Some(ref w) = main_win {
+                kiosk::sync_raw_hid_pinned_to_window(w, raw_hid_pinned);
+            }
+            Ok(true)
+        }
+    }
 }
 
 #[tauri::command]
@@ -124,9 +346,25 @@ fn get_desktop_config(state: State<'_, AppState>) -> Result<DesktopConfig, Strin
 #[tauri::command]
 fn save_desktop_config(
     config: DesktopConfig,
+    app: AppHandle,
     window: WebviewWindow,
     state: State<'_, AppState>,
 ) -> Result<DesktopConfig, String> {
+    let prev_cfg = state
+        .config
+        .lock()
+        .map(|cfg| cfg.clone())
+        .map_err(|_| "Gagal mengunci state konfigurasi desktop.".to_string())?;
+
+    if is_kiosk_lock_weakened(&prev_cfg, &config)
+        && is_pin_configured_safe(&state.kiosk_pin, &state.logger)
+    {
+        return Err(
+            "Mode Kiosk aktif dan dilindungi PIN. Gunakan tombol Keluar Kiosk (Ctrl+Shift+K) dengan PIN sebelum menonaktifkan atau melemahkan proteksi kiosk."
+                .to_string(),
+        );
+    }
+
     let saved = config::save_config_to_path(&state.config_path, &config)?;
     let updated_profile = system::collect_system_profile(saved.low_spec_mode);
 
@@ -145,7 +383,21 @@ fn save_desktop_config(
         *profile = updated_profile;
     }
 
-    let _ = kiosk::apply_kiosk_to_window(&window, &saved);
+    apply_autostart_safely(&app, saved.autostart_enabled, &state.logger);
+
+    let pin_configured = is_pin_configured_safe(&state.kiosk_pin, &state.logger);
+    let _ = kiosk::apply_kiosk_to_window(&window, &saved, pin_configured);
+
+    if saved.customer_display_mode != CustomerDisplayMode::SecondaryWindow {
+        close_secondary_display_window(&app);
+    }
+
+    if let Err(err) = apply_barcode_listener_config(&app, &state, &saved, None) {
+        state.logger.warn(
+            "barcode_hid",
+            &format!("Listener barcode gagal dimulai saat simpan konfigurasi: {err}"),
+        );
+    }
 
     Ok(saved)
 }
@@ -232,7 +484,23 @@ async fn open_cash_drawer(
 }
 
 #[tauri::command]
-fn open_desktop_launcher(window: WebviewWindow) -> Result<(), String> {
+fn open_desktop_launcher(
+    pin: Option<String>,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let kiosk_active = state
+        .config
+        .lock()
+        .map(|cfg| cfg.kiosk_mode)
+        .map_err(|_| "Gagal membaca konfigurasi kiosk desktop.".to_string())?;
+    verify_kiosk_exit_if_required(
+        kiosk_active,
+        false,
+        pin.as_deref(),
+        &state.kiosk_pin,
+        &state.logger,
+    )?;
     navigate_window_to_launcher(&window)
 }
 
@@ -387,7 +655,8 @@ fn get_kiosk_state(
         .map(|c| c.clone())
         .map_err(|_| "Gagal membaca konfigurasi kiosk desktop.".to_string())?;
     let is_fullscreen = window.is_fullscreen().unwrap_or(cfg.kiosk_mode);
-    Ok(kiosk::state_from_config(&cfg, is_fullscreen))
+    let pin_configured = is_pin_configured_safe(&state.kiosk_pin, &state.logger);
+    Ok(kiosk::state_from_config(&cfg, is_fullscreen, pin_configured))
 }
 
 #[tauri::command]
@@ -396,6 +665,7 @@ fn set_kiosk_mode(
     always_on_top: Option<bool>,
     hide_decorations: Option<bool>,
     shortcut_guard: Option<bool>,
+    pin: Option<String>,
     window: WebviewWindow,
     state: State<'_, AppState>,
 ) -> Result<KioskState, String> {
@@ -415,6 +685,13 @@ fn set_kiosk_mode(
         if let Some(v) = shortcut_guard {
             updated.kiosk_shortcut_guard = v;
         }
+        verify_kiosk_config_change_if_required(
+            &current,
+            &updated,
+            pin.as_deref(),
+            &state.kiosk_pin,
+            &state.logger,
+        )?;
         updated
     };
 
@@ -427,7 +704,123 @@ fn set_kiosk_mode(
         *current = saved.clone();
     }
 
-    kiosk::apply_kiosk_to_window(&window, &saved)
+    let pin_configured = is_pin_configured_safe(&state.kiosk_pin, &state.logger);
+    kiosk::apply_kiosk_to_window(&window, &saved, pin_configured)
+}
+
+#[tauri::command]
+fn set_kiosk_pin(
+    current_pin: Option<String>,
+    new_pin: String,
+    state: State<'_, AppState>,
+) -> Result<KioskPinStatus, String> {
+    let kiosk_active = state
+        .config
+        .lock()
+        .map(|cfg| cfg.kiosk_mode)
+        .map_err(|_| "Gagal membaca state kiosk desktop.".to_string())?;
+    let res = state
+        .kiosk_pin
+        .set_pin(current_pin.as_deref(), &new_pin, kiosk_active)?;
+    state.logger.info("kiosk_pin", "PIN keluar kiosk diperbarui.");
+    Ok(res)
+}
+
+#[tauri::command]
+fn clear_kiosk_pin(current_pin: String, state: State<'_, AppState>) -> Result<KioskPinStatus, String> {
+    let kiosk_active = state
+        .config
+        .lock()
+        .map(|cfg| cfg.kiosk_mode)
+        .map_err(|_| "Gagal membaca state kiosk desktop.".to_string())?;
+    let res = state.kiosk_pin.clear_pin(&current_pin, kiosk_active)?;
+    state.logger.info("kiosk_pin", "PIN keluar kiosk dihapus.");
+    Ok(res)
+}
+
+#[tauri::command]
+fn exit_app_with_pin(
+    pin: Option<String>,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let kiosk_active = state
+        .config
+        .lock()
+        .map(|cfg| cfg.kiosk_mode)
+        .map_err(|_| "Gagal membaca state kiosk desktop.".to_string())?;
+    verify_kiosk_exit_if_required(
+        kiosk_active,
+        false,
+        pin.as_deref(),
+        &state.kiosk_pin,
+        &state.logger,
+    )?;
+    cleanup_on_exit(&app, &state);
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+fn get_autostart_status(app: AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
+    match app.autolaunch().is_enabled() {
+        Ok(enabled) => Ok(enabled),
+        Err(err) => {
+            state
+                .logger
+                .warn("autostart", &format!("Gagal membaca status autostart OS: {err}"));
+            state
+                .config
+                .lock()
+                .map(|cfg| cfg.autostart_enabled)
+                .map_err(|_| "Gagal membaca konfigurasi autostart.".to_string())
+        }
+    }
+}
+
+#[tauri::command]
+fn set_autostart_enabled(
+    enabled: bool,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    let autolaunch = app.autolaunch();
+    if enabled {
+        autolaunch
+            .enable()
+            .map_err(|err| format!("Gagal mengaktifkan autostart sistem: {err}"))?;
+    } else {
+        autolaunch
+            .disable()
+            .map_err(|err| format!("Gagal menonaktifkan autostart sistem: {err}"))?;
+    }
+
+    let next_cfg = {
+        let current = state
+            .config
+            .lock()
+            .map_err(|_| "Gagal mengunci konfigurasi autostart.".to_string())?;
+        let mut updated = current.clone();
+        updated.autostart_enabled = enabled;
+        updated
+    };
+    let saved = config::save_config_to_path(&state.config_path, &next_cfg)?;
+    if let Ok(mut guard) = state.config.lock() {
+        *guard = saved;
+    }
+
+    state
+        .logger
+        .info("autostart", &format!("Autostart diubah ke {enabled}."));
+    Ok(enabled)
+}
+
+#[tauri::command]
+fn get_log_diagnostics(
+    max_lines: Option<usize>,
+    state: State<'_, AppState>,
+) -> Result<LogDiagnostics, String> {
+    state.logger.get_diagnostics(max_lines)
 }
 
 #[tauri::command]
@@ -508,6 +901,41 @@ async fn offline_checkout_cash(
 }
 
 #[tauri::command]
+async fn offline_search_customers(
+    scope_key: String,
+    query: String,
+    limit: Option<usize>,
+    state: State<'_, AppState>,
+) -> Result<Vec<LocalCustomerRecord>, String> {
+    let catalog = state.catalog.clone();
+    tauri::async_runtime::spawn_blocking(move || catalog.search_customers(&scope_key, &query, limit))
+        .await
+        .map_err(|err| format!("Task offline_search_customers gagal: {err}"))?
+}
+
+#[tauri::command]
+async fn offline_get_loyalty_program(
+    scope_key: String,
+    state: State<'_, AppState>,
+) -> Result<Option<LocalLoyaltyProgramRecord>, String> {
+    let catalog = state.catalog.clone();
+    tauri::async_runtime::spawn_blocking(move || catalog.get_loyalty_program(&scope_key))
+        .await
+        .map_err(|err| format!("Task offline_get_loyalty_program gagal: {err}"))?
+}
+
+#[tauri::command]
+async fn offline_get_local_daily_report(
+    scope_key: String,
+    state: State<'_, AppState>,
+) -> Result<LocalDailyReportSummary, String> {
+    let catalog = state.catalog.clone();
+    tauri::async_runtime::spawn_blocking(move || catalog.get_local_daily_report(&scope_key))
+        .await
+        .map_err(|err| format!("Task offline_get_local_daily_report gagal: {err}"))?
+}
+
+#[tauri::command]
 async fn offline_sync_login(
     username: String,
     pin: String,
@@ -566,6 +994,255 @@ async fn offline_open_shift(
         .map_err(|err| format!("Task offline_open_shift gagal: {err}"))?
 }
 
+#[tauri::command]
+async fn read_scale_weight(
+    override_config: Option<ScaleOverride>,
+    state: State<'_, AppState>,
+) -> Result<ScaleReading, String> {
+    let cfg = state
+        .config
+        .lock()
+        .map(|c| c.clone())
+        .map_err(|_| "Gagal membaca konfigurasi timbangan desktop.".to_string())?;
+    let port = override_config
+        .as_ref()
+        .and_then(|o| o.scale_port.clone())
+        .unwrap_or(cfg.scale_port);
+    let baud = override_config
+        .as_ref()
+        .and_then(|o| o.scale_baud_rate)
+        .unwrap_or(cfg.scale_baud_rate);
+    let protocol = to_hw_scale_protocol(
+        override_config
+            .as_ref()
+            .and_then(|o| o.scale_protocol)
+            .unwrap_or(cfg.scale_protocol),
+    );
+
+    tauri::async_runtime::spawn_blocking(move || {
+        pos_hardware::read_scale_weight_serial(&port, baud, protocol)
+    })
+    .await
+    .map_err(|err| format!("Task baca timbangan gagal: {err}"))?
+}
+
+#[tauri::command]
+async fn tare_scale(
+    override_config: Option<ScaleOverride>,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    let cfg = state
+        .config
+        .lock()
+        .map(|c| c.clone())
+        .map_err(|_| "Gagal membaca konfigurasi timbangan desktop.".to_string())?;
+    let port = override_config
+        .as_ref()
+        .and_then(|o| o.scale_port.clone())
+        .unwrap_or(cfg.scale_port);
+    let baud = override_config
+        .as_ref()
+        .and_then(|o| o.scale_baud_rate)
+        .unwrap_or(cfg.scale_baud_rate);
+
+    tauri::async_runtime::spawn_blocking(move || pos_hardware::tare_scale_serial(&port, baud))
+        .await
+        .map_err(|err| format!("Task tare timbangan gagal: {err}"))?
+}
+
+#[tauri::command]
+async fn update_customer_display(
+    payload: CustomerDisplayPayload,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    let cfg = state
+        .config
+        .lock()
+        .map(|c| c.clone())
+        .map_err(|_| "Gagal membaca konfigurasi customer display.".to_string())?;
+
+    match cfg.customer_display_mode {
+        CustomerDisplayMode::Off => Ok(false),
+        CustomerDisplayMode::SerialVfd => {
+            let port = cfg.customer_display_port;
+            let baud = cfg.customer_display_baud_rate;
+            tauri::async_runtime::spawn_blocking(move || {
+                pos_hardware::write_pole_display_serial(&port, baud, &payload).map(|_| true)
+            })
+            .await
+            .map_err(|err| format!("Task update pole display gagal: {err}"))?
+        }
+        CustomerDisplayMode::SecondaryWindow => {
+            if let Some(win) = app.get_webview_window(CUSTOMER_DISPLAY_LABEL) {
+                let json = serde_json::to_string(&payload)
+                    .map_err(|err| format!("Gagal serialisasi payload layar pelanggan: {err}"))?;
+                win.eval(&format!(
+                    "if (typeof window.__FAHINEX_UPDATE_DISPLAY__ === 'function') window.__FAHINEX_UPDATE_DISPLAY__({json});"
+                ))
+                .map_err(|err| format!("Gagal memperbarui layar pelanggan: {err}"))?;
+                Ok(true)
+            } else {
+                Ok(false)
+            }
+        }
+    }
+}
+
+#[tauri::command]
+async fn clear_customer_display(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    let cfg = state
+        .config
+        .lock()
+        .map(|c| c.clone())
+        .map_err(|_| "Gagal membaca konfigurasi customer display.".to_string())?;
+
+    match cfg.customer_display_mode {
+        CustomerDisplayMode::Off => Ok(false),
+        CustomerDisplayMode::SerialVfd => {
+            let port = cfg.customer_display_port;
+            let baud = cfg.customer_display_baud_rate;
+            tauri::async_runtime::spawn_blocking(move || {
+                pos_hardware::clear_pole_display_serial(&port, baud).map(|_| true)
+            })
+            .await
+            .map_err(|err| format!("Task bersihkan pole display gagal: {err}"))?
+        }
+        CustomerDisplayMode::SecondaryWindow => {
+            if let Some(win) = app.get_webview_window(CUSTOMER_DISPLAY_LABEL) {
+                win.eval(
+                    "if (typeof window.__FAHINEX_CLEAR_DISPLAY__ === 'function') window.__FAHINEX_CLEAR_DISPLAY__();",
+                )
+                .map_err(|err| format!("Gagal membersihkan layar pelanggan: {err}"))?;
+                Ok(true)
+            } else {
+                Ok(false)
+            }
+        }
+    }
+}
+
+#[tauri::command]
+fn list_monitors(app: AppHandle) -> Result<Vec<MonitorInfo>, String> {
+    let monitors = app
+        .available_monitors()
+        .map_err(|err| format!("Gagal membaca daftar monitor: {err}"))?;
+    let primary = app.primary_monitor().ok().flatten();
+
+    Ok(monitors
+        .into_iter()
+        .enumerate()
+        .map(|(idx, mon)| {
+            let pos = mon.position();
+            let size = mon.size();
+            let name = mon
+                .name()
+                .cloned()
+                .unwrap_or_else(|| format!("Monitor {}", idx + 1));
+            let is_primary = primary
+                .as_ref()
+                .is_some_and(|p| p.position() == pos && p.size() == size);
+            MonitorInfo {
+                name,
+                width: size.width,
+                height: size.height,
+                x: pos.x,
+                y: pos.y,
+                scale_factor: mon.scale_factor(),
+                is_primary,
+            }
+        })
+        .collect())
+}
+
+#[tauri::command]
+fn toggle_secondary_display(open: bool, app: AppHandle) -> Result<bool, String> {
+    if !open {
+        close_secondary_display_window(&app);
+        return Ok(false);
+    }
+
+    if let Some(existing) = app.get_webview_window(CUSTOMER_DISPLAY_LABEL) {
+        let _ = existing.unminimize();
+        let _ = existing.show();
+        return Ok(true);
+    }
+
+    let primary = app.primary_monitor().ok().flatten();
+    let secondary = app
+        .available_monitors()
+        .unwrap_or_default()
+        .into_iter()
+        .find(|m| {
+            primary
+                .as_ref()
+                .is_none_or(|p| p.position() != m.position() || p.size() != m.size())
+        });
+
+    let mut builder = WebviewWindowBuilder::new(
+        &app,
+        CUSTOMER_DISPLAY_LABEL,
+        WebviewUrl::App("customer-display.html".into()),
+    )
+    .title("Fahinex POS — Layar Pelanggan")
+    .inner_size(CUSTOMER_DISPLAY_DEFAULT_W, CUSTOMER_DISPLAY_DEFAULT_H)
+    .skip_taskbar(false);
+
+    if let Some(mon) = secondary {
+        let pos = mon.position();
+        let size = mon.size();
+        let sf = mon.scale_factor().max(1.0);
+        let logical_w = (size.width as f64 / sf).max(640.0);
+        let logical_h = (size.height as f64 / sf).max(480.0);
+        builder = builder
+            .position(pos.x as f64 / sf, pos.y as f64 / sf)
+            .inner_size(logical_w, logical_h)
+            .decorations(false);
+    } else {
+        builder = builder.decorations(true);
+    }
+
+    let win = builder
+        .build()
+        .map_err(|err| format!("Gagal membuka jendela layar pelanggan: {err}"))?;
+
+    if let Some(mon) = app.available_monitors().ok().and_then(|list| {
+        let p = app.primary_monitor().ok().flatten();
+        list.into_iter().find(|m| {
+            p.as_ref()
+                .is_none_or(|pm| pm.position() != m.position() || pm.size() != m.size())
+        })
+    }) {
+        let _ = win.set_position(PhysicalPosition::new(mon.position().x, mon.position().y));
+    }
+
+    Ok(true)
+}
+
+#[tauri::command]
+async fn list_barcode_devices() -> Result<Vec<BarcodeDeviceInfo>, String> {
+    tauri::async_runtime::spawn_blocking(pos_hardware::list_barcode_devices)
+        .await
+        .map_err(|err| format!("Task daftar perangkat barcode gagal: {err}"))
+}
+
+#[tauri::command]
+fn start_barcode_listener(
+    override_config: Option<BarcodeOverride>,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    let cfg = state
+        .config
+        .lock()
+        .map(|c| c.clone())
+        .map_err(|_| "Gagal membaca konfigurasi barcode scanner.".to_string())?;
+    apply_barcode_listener_config(&app, &state, &cfg, override_config.as_ref())
+}
+
 #[cfg(target_os = "linux")]
 fn apply_linux_webkit_env() {
     if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
@@ -611,6 +1288,18 @@ fn setup_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             TRAY_KIOSK_ID => {
                 if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
                     let state = app.state::<AppState>();
+                    let pin_configured = is_pin_configured_safe(&state.kiosk_pin, &state.logger);
+                    let currently_kiosk = state
+                        .config
+                        .lock()
+                        .map(|cfg| cfg.kiosk_mode)
+                        .unwrap_or(false);
+
+                    if currently_kiosk && pin_configured {
+                        dispatch_kiosk_exit_request(app, "kiosk");
+                        return;
+                    }
+
                     let toggled = {
                         state.config.lock().ok().map(|cfg| {
                             let mut next = cfg.clone();
@@ -625,7 +1314,7 @@ fn setup_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
                             if let Ok(mut guard) = state.config.lock() {
                                 *guard = saved.clone();
                             }
-                            let _ = kiosk::apply_kiosk_to_window(&window, &saved);
+                            let _ = kiosk::apply_kiosk_to_window(&window, &saved, pin_configured);
                         }
                     }
                     let _ = window.unminimize();
@@ -635,6 +1324,17 @@ fn setup_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             }
             TRAY_SETTINGS_ID => {
                 if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+                    let state = app.state::<AppState>();
+                    let currently_kiosk = state
+                        .config
+                        .lock()
+                        .map(|cfg| cfg.kiosk_mode)
+                        .unwrap_or(false);
+                    let pin_configured = is_pin_configured_safe(&state.kiosk_pin, &state.logger);
+                    if currently_kiosk && pin_configured {
+                        dispatch_kiosk_exit_request(app, "settings");
+                        return;
+                    }
                     let _ = navigate_window_to_launcher(&window);
                     let _ = window.unminimize();
                     let _ = window.show();
@@ -643,7 +1343,19 @@ fn setup_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             }
             TRAY_QUIT_ID => {
                 let state = app.state::<AppState>();
-                state.app_exiting.store(true, Ordering::SeqCst);
+                let currently_kiosk = state
+                    .config
+                    .lock()
+                    .map(|cfg| cfg.kiosk_mode)
+                    .unwrap_or(false);
+                let pin_configured = is_pin_configured_safe(&state.kiosk_pin, &state.logger);
+
+                if currently_kiosk && pin_configured {
+                    dispatch_kiosk_exit_request(app, "quit");
+                    return;
+                }
+
+                cleanup_on_exit(app, &state);
                 app.exit(0);
             }
             _ => {}
@@ -663,6 +1375,10 @@ pub fn run() {
     apply_linux_webkit_env();
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            None,
+        ))
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             focus_main_window(app);
         }))
@@ -676,26 +1392,50 @@ pub fn run() {
             if window.label() != MAIN_WINDOW_LABEL {
                 return;
             }
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                let state = window.app_handle().state::<AppState>();
-                let exiting = state.app_exiting.load(Ordering::SeqCst);
-                let should_block = state
-                    .config
-                    .lock()
-                    .map(|cfg| kiosk::should_block_close(&cfg, exiting))
-                    .unwrap_or(false);
-                if should_block {
-                    api.prevent_close();
+            match event {
+                WindowEvent::CloseRequested { api, .. } => {
+                    let app_handle = window.app_handle();
+                    let state = app_handle.state::<AppState>();
+                    let exiting = state.app_exiting.load(Ordering::SeqCst);
+                    let pin_configured = is_pin_configured_safe(&state.kiosk_pin, &state.logger);
+                    let should_block = state
+                        .config
+                        .lock()
+                        .map(|cfg| kiosk::should_block_close(&cfg, pin_configured, exiting))
+                        .unwrap_or(false);
+                    if should_block {
+                        api.prevent_close();
+                    } else {
+                        cleanup_on_exit(app_handle, &state);
+                    }
                 }
+                WindowEvent::Destroyed => {
+                    let app_handle = window.app_handle();
+                    let state = app_handle.state::<AppState>();
+                    cleanup_on_exit(app_handle, &state);
+                }
+                _ => {}
             }
         })
         .setup(|app| {
+            let log_dir = app.path().app_log_dir()?;
+            let logger = RotatingFileLogger::with_defaults(log_dir)
+                .map_err(|err| std::io::Error::new(std::io::ErrorKind::Other, err))?;
+            logger.install_panic_hook();
+            logger.info(
+                "startup",
+                &format!("Fahinex POS v{} memulai...", env!("CARGO_PKG_VERSION")),
+            );
+
             let config_dir = app.path().app_config_dir()?;
             let config_path = config_dir.join(CONFIG_FILE_NAME);
             let initial_config = config::load_config_from_path(&config_path);
             let initial_profile = system::collect_system_profile(initial_config.low_spec_mode);
             let low_spec_active = initial_profile.low_spec_mode_active;
             let initial_guard = kiosk::is_guard_active(&initial_config);
+            let initial_raw_hid_pinned = initial_config.barcode_hid_mode
+                == BarcodeCaptureMode::RawHid
+                && !initial_config.barcode_hid_vid_pid.trim().is_empty();
 
             let data_dir = app.path().app_data_dir()?;
             let db_path = data_dir.join(SQLITE_DB_FILE_NAME);
@@ -704,31 +1444,40 @@ pub fn run() {
                 .map_err(|err| std::io::Error::new(std::io::ErrorKind::Other, err))?;
             let outbox = OutboxStore::new(db.clone());
             if let Err(err) = outbox.recover_interrupted_syncing() {
-                eprintln!("[fahinex-desktop] outbox syncing recovery warning: {err}");
+                logger.warn("outbox", &format!("outbox syncing recovery warning: {err}"));
             }
             if let Err(err) = outbox.prune_synced(SYNCED_RETENTION_DAYS, SYNCED_MAX_ROWS_PER_SCOPE)
             {
-                eprintln!("[fahinex-desktop] outbox prune warning: {err}");
+                logger.warn("outbox", &format!("outbox prune warning: {err}"));
             }
             if let Err(err) = db.checkpoint_truncate() {
-                eprintln!("[fahinex-desktop] sqlite checkpoint warning: {err}");
+                logger.warn("sqlite", &format!("sqlite checkpoint warning: {err}"));
             }
 
             let catalog = OfflineCatalogStore::new(db.clone(), outbox.clone());
             let sync = OfflineSyncEngine::new(catalog.clone(), session_path);
+            let kiosk_pin = KioskPinManager::new(sync.vault().clone());
+            let pin_configured = is_pin_configured_safe(&kiosk_pin, &logger);
             let sync_for_bg = sync.clone();
 
             let config_for_window = initial_config.clone();
             app.manage(AppState {
                 config_path,
-                config: Mutex::new(initial_config),
+                config: Mutex::new(initial_config.clone()),
                 profile: Mutex::new(initial_profile),
                 db,
                 outbox,
                 catalog,
                 sync,
+                kiosk_pin,
+                logger: logger.clone(),
+                barcode_listener: Mutex::new(None),
                 app_exiting: AtomicBool::new(false),
             });
+
+            if initial_config.autostart_enabled {
+                apply_autostart_safely(app.handle(), true, &logger);
+            }
 
             let app_handle_url = app.handle().clone();
             let app_handle_exit = app.handle().clone();
@@ -759,7 +1508,10 @@ pub fn run() {
             .inner_size(WINDOW_WIDTH, WINDOW_HEIGHT)
             .min_inner_size(WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT)
             .background_throttling(BackgroundThrottlingPolicy::Throttle)
-            .initialization_script(&kiosk::kiosk_initialization_script(initial_guard));
+            .initialization_script(&kiosk::kiosk_initialization_script(
+                initial_guard,
+                initial_raw_hid_pinned,
+            ));
 
             #[cfg(target_os = "windows")]
             let builder = if low_spec_active {
@@ -772,9 +1524,24 @@ pub fn run() {
             let _ = low_spec_active;
 
             let window = builder.build()?;
-            if let Err(err) = kiosk::apply_kiosk_to_window(&window, &config_for_window) {
-                eprintln!("[fahinex-desktop] kiosk startup apply warning: {err}");
+            if let Err(err) =
+                kiosk::apply_kiosk_to_window(&window, &config_for_window, pin_configured)
+            {
+                logger.warn("kiosk", &format!("kiosk startup apply warning: {err}"));
             }
+
+            if config_for_window.barcode_hid_mode != BarcodeCaptureMode::Wedge {
+                let state = app.state::<AppState>();
+                if let Err(err) =
+                    apply_barcode_listener_config(app.handle(), &state, &config_for_window, None)
+                {
+                    logger.warn(
+                        "barcode_hid",
+                        &format!("Listener barcode startup warning: {err}"),
+                    );
+                }
+            }
+
             setup_tray(app)?;
 
             Ok(())
@@ -801,17 +1568,194 @@ pub fn run() {
             install_app_update,
             get_kiosk_state,
             set_kiosk_mode,
+            set_kiosk_pin,
+            clear_kiosk_pin,
+            exit_app_with_pin,
+            get_autostart_status,
+            set_autostart_enabled,
+            get_log_diagnostics,
             offline_get_bootstrap,
             offline_cache_snapshot,
             offline_search_products,
             offline_lookup_barcode,
             offline_list_discounts,
             offline_checkout_cash,
+            offline_search_customers,
+            offline_get_loyalty_program,
+            offline_get_local_daily_report,
             offline_sync_login,
             offline_sync_logout,
             offline_sync_now,
             offline_open_shift,
+            read_scale_weight,
+            tare_scale,
+            update_customer_display,
+            clear_customer_display,
+            list_monitors,
+            toggle_secondary_display,
+            list_barcode_devices,
+            start_barcode_listener,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Fahinex POS desktop application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pos_core::vault::{MemorySessionVault, SessionVault};
+    use std::collections::BTreeSet;
+    use std::sync::Arc;
+
+    struct FailingVault;
+    impl SessionVault for FailingVault {
+        fn get_secret(&self, _key: &str) -> Result<Option<String>, String> {
+            Err("Secret Service D-Bus tidak aktif".to_string())
+        }
+        fn set_secret(&self, _key: &str, _value: &str) -> Result<(), String> {
+            Err("Secret Service D-Bus tidak aktif".to_string())
+        }
+        fn delete_secret(&self, _key: &str) -> Result<(), String> {
+            Err("Secret Service D-Bus tidak aktif".to_string())
+        }
+    }
+
+    #[test]
+    fn build_rs_capabilities_and_lib_commands_are_100_percent_synced() {
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let build_rs = std::fs::read_to_string(manifest_dir.join("build.rs")).unwrap();
+        let cap_json =
+            std::fs::read_to_string(manifest_dir.join("capabilities/desktop-pos.json")).unwrap();
+        let lib_rs = std::fs::read_to_string(manifest_dir.join("src/lib.rs")).unwrap();
+
+        let cap_val: serde_json::Value = serde_json::from_str(&cap_json).unwrap();
+        let cap_cmds: BTreeSet<String> = cap_val["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v.as_str())
+            .filter_map(|s| s.strip_prefix("allow-"))
+            .map(|s| s.replace('-', "_"))
+            .collect();
+
+        let start = build_rs.find(".commands(&[").unwrap();
+        let end = build_rs[start..].find("])").unwrap() + start;
+        let build_cmds: BTreeSet<String> = build_rs[start..end]
+            .split('"')
+            .enumerate()
+            .filter(|(idx, _)| idx % 2 == 1)
+            .map(|(_, s)| s.to_string())
+            .collect();
+
+        assert_eq!(build_cmds, cap_cmds, "build.rs and desktop-pos.json must match");
+
+        let handler_start = lib_rs.find("tauri::generate_handler![").unwrap();
+        let handler_end = lib_rs[handler_start..].find("])").unwrap() + handler_start;
+        let handler_cmds: BTreeSet<String> = lib_rs[handler_start..handler_end]
+            .lines()
+            .skip(1)
+            .map(|line| line.trim().trim_end_matches(',').to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+
+        assert_eq!(
+            handler_cmds, build_cmds,
+            "lib.rs invoke_handler and build.rs commands must match"
+        );
+    }
+
+    #[test]
+    fn kiosk_exit_requires_valid_pin_when_configured_and_gracefully_falls_back_on_missing_vault() {
+        let log_dir = std::env::temp_dir().join(format!("fahinex-lib-test-{}", std::process::id()));
+        let logger = RotatingFileLogger::with_defaults(log_dir.clone()).unwrap();
+
+        let mem_vault = Arc::new(MemorySessionVault::new());
+        let mgr = KioskPinManager::new(mem_vault);
+        mgr.set_pin(None, "2468", false).unwrap();
+
+        // Rejects exit without PIN or with wrong PIN
+        assert!(verify_kiosk_exit_if_required(true, false, None, &mgr, &logger).is_err());
+        assert!(verify_kiosk_exit_if_required(true, false, Some("9999"), &mgr, &logger).is_err());
+        // Allows exit with valid PIN
+        assert!(verify_kiosk_exit_if_required(true, false, Some("2468"), &mgr, &logger).is_ok());
+
+        // Missing Linux Secret Service vault must NOT trap operator inside fullscreen kiosk
+        let failing_mgr = KioskPinManager::new(Arc::new(FailingVault));
+        assert!(!is_pin_configured_safe(&failing_mgr, &logger));
+        assert!(verify_kiosk_exit_if_required(true, false, None, &failing_mgr, &logger).is_ok());
+
+        let _ = std::fs::remove_dir_all(&log_dir);
+    }
+
+    #[test]
+    fn kiosk_guard_and_decoration_downgrade_requires_pin_and_launcher_enforces_pin() {
+        let log_dir = std::env::temp_dir().join(format!("fahinex-lib-downgrade-{}", std::process::id()));
+        let logger = RotatingFileLogger::with_defaults(log_dir.clone()).unwrap();
+
+        let mem_vault = Arc::new(MemorySessionVault::new());
+        let mgr = KioskPinManager::new(mem_vault);
+        mgr.set_pin(None, "2468", false).unwrap();
+
+        let locked = DesktopConfig {
+            kiosk_mode: true,
+            kiosk_always_on_top: true,
+            kiosk_hide_decorations: true,
+            kiosk_shortcut_guard: true,
+            ..DesktopConfig::default()
+        };
+
+        // Weakening shortcut_guard, hide_decorations, or always_on_top while kiosk_mode remains true
+        for mut weakened in [locked.clone(), locked.clone(), locked.clone()] {
+            weakened.kiosk_shortcut_guard = false;
+            assert!(is_kiosk_lock_weakened(&locked, &weakened));
+            assert!(
+                verify_kiosk_config_change_if_required(&locked, &weakened, None, &mgr, &logger)
+                    .is_err()
+            );
+            assert!(
+                verify_kiosk_config_change_if_required(
+                    &locked,
+                    &weakened,
+                    Some("0000"),
+                    &mgr,
+                    &logger
+                )
+                .is_err()
+            );
+            assert!(
+                verify_kiosk_config_change_if_required(
+                    &locked,
+                    &weakened,
+                    Some("2468"),
+                    &mgr,
+                    &logger
+                )
+                .is_ok()
+            );
+            break;
+        }
+
+        let mut no_decor = locked.clone();
+        no_decor.kiosk_hide_decorations = false;
+        assert!(is_kiosk_lock_weakened(&locked, &no_decor));
+        assert!(verify_kiosk_config_change_if_required(&locked, &no_decor, None, &mgr, &logger).is_err());
+
+        let mut no_top = locked.clone();
+        no_top.kiosk_always_on_top = false;
+        assert!(is_kiosk_lock_weakened(&locked, &no_top));
+        assert!(verify_kiosk_config_change_if_required(&locked, &no_top, None, &mgr, &logger).is_err());
+
+        // Non-kiosk config changes (e.g. server_url) without weakening kiosk are allowed without PIN
+        let mut benign = locked.clone();
+        benign.server_url = "https://pos.fahinex.com".to_string();
+        assert!(!is_kiosk_lock_weakened(&locked, &benign));
+        assert!(verify_kiosk_config_change_if_required(&locked, &benign, None, &mgr, &logger).is_ok());
+
+        // Opening launcher while kiosk + PIN are active requires valid PIN
+        assert!(verify_kiosk_exit_if_required(true, false, None, &mgr, &logger).is_err());
+        assert!(verify_kiosk_exit_if_required(true, false, Some("1111"), &mgr, &logger).is_err());
+        assert!(verify_kiosk_exit_if_required(true, false, Some("2468"), &mgr, &logger).is_ok());
+
+        let _ = std::fs::remove_dir_all(&log_dir);
+    }
 }

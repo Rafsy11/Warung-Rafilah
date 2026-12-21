@@ -801,6 +801,9 @@ def test_desktop_url_validation_config_and_doctor(tmp_path: Path, monkeypatch: p
         "http://172.32.0.1:3000",
         "http://8.8.8.8:3000",
         "http://[2001:db8::1]:3000",
+        "https://user:pass@app.fahinex.com",
+        "http://admin:secret@localhost:3000",
+        "https://token@app.fahinex.com",
     ):
         with pytest.raises(ValueError):
             desktop_ops.validate_server_url(bad_url)
@@ -823,10 +826,22 @@ def test_desktop_url_validation_config_and_doctor(tmp_path: Path, monkeypatch: p
         "auto_update_enabled": True,
         "updater_endpoints": [],
         "updater_pubkey": "",
+        "autostart_enabled": False,
+        "scale_enabled": False,
+        "scale_port": "",
+        "scale_baud_rate": 9600,
+        "scale_protocol": "auto",
+        "customer_display_mode": "off",
+        "customer_display_port": "",
+        "customer_display_baud_rate": 9600,
+        "barcode_hid_mode": "wedge",
+        "barcode_serial_port": "",
+        "barcode_baud_rate": 9600,
+        "barcode_hid_vid_pid": "",
     }
     assert not cfg_path.exists()
 
-    # 3b. Legacy 8-key config migrates cleanly with kiosk & updater defaults
+    # 3b. Legacy 8-key config migrates cleanly with kiosk, updater & hardware defaults
     cfg_path.write_text(
         json.dumps(
             {
@@ -848,6 +863,45 @@ def test_desktop_url_validation_config_and_doctor(tmp_path: Path, monkeypatch: p
     assert migrated["kiosk_shortcut_guard"] is True
     assert migrated["auto_update_enabled"] is True
     assert migrated["updater_endpoints"] == []
+    assert migrated["autostart_enabled"] is False
+    assert migrated["scale_enabled"] is False
+    assert migrated["scale_protocol"] == "auto"
+    assert migrated["customer_display_mode"] == "off"
+    assert migrated["barcode_hid_mode"] == "wedge"
+    cfg_path.unlink()
+
+    # 3c. Legacy 15-key config migrates cleanly with autostart & hardware defaults
+    cfg_path.write_text(
+        json.dumps(
+            {
+                "server_url": "https://legacy15.fahinex.com",
+                "low_spec_mode": "off",
+                "printer_transport": "tcp",
+                "printer_name": "TM-T82",
+                "printer_tcp_host": "192.168.1.99",
+                "printer_tcp_port": 9100,
+                "printer_serial_port": "",
+                "printer_baud_rate": 9600,
+                "kiosk_mode": True,
+                "kiosk_always_on_top": True,
+                "kiosk_hide_decorations": False,
+                "kiosk_shortcut_guard": True,
+                "auto_update_enabled": False,
+                "updater_endpoints": ["https://releases.fahinex.com/latest.json"],
+                "updater_pubkey": "abc",
+            }
+        ),
+        encoding="utf-8",
+    )
+    migrated_15 = desktop_ops.read_desktop_config(cfg_path)
+    assert migrated_15["server_url"] == "https://legacy15.fahinex.com"
+    assert migrated_15["kiosk_mode"] is True
+    assert migrated_15["auto_update_enabled"] is False
+    assert migrated_15["autostart_enabled"] is False
+    assert migrated_15["scale_baud_rate"] == 9600
+    assert migrated_15["customer_display_baud_rate"] == 9600
+    assert migrated_15["barcode_baud_rate"] == 9600
+    assert migrated_15["barcode_hid_vid_pid"] == ""
     cfg_path.unlink()
 
     # 4. Atomic write + validation guards via Click CLI
@@ -916,6 +970,14 @@ def test_desktop_url_validation_config_and_doctor(tmp_path: Path, monkeypatch: p
         desktop_ops.write_desktop_config({"updater_endpoints": ["http://example.com/latest.json"]})
     with pytest.raises(ValueError):
         desktop_ops.write_desktop_config({"updater_endpoints": ["https://user:pass@example.com/latest.json"]})
+    with pytest.raises(ValueError, match="kredensial"):
+        desktop_ops.write_desktop_config({"server_url": "https://user:pass@app.fahinex.com"})
+    with pytest.raises(ValueError):
+        desktop_ops.write_desktop_config({"scale_baud_rate": 0})
+    with pytest.raises(ValueError):
+        desktop_ops.write_desktop_config({"customer_display_baud_rate": 0})
+    with pytest.raises(ValueError):
+        desktop_ops.write_desktop_config({"barcode_baud_rate": 0})
 
     # 4b. Kiosk & Updater options via Click CLI preserve existing fields
     res_kiosk_upd = runner.invoke(
@@ -948,6 +1010,97 @@ def test_desktop_url_validation_config_and_doctor(tmp_path: Path, monkeypatch: p
     assert kiosk_cfg["auto_update_enabled"] is False
     assert kiosk_cfg["updater_endpoints"] == ["https://releases.fahinex.com/latest.json"]
     assert kiosk_cfg["updater_pubkey"] == "dW50cnVzdGVkIGNvbW1lbnQ6"
+
+    # 4c. Autostart, scale, customer display, barcode HID & COM collision checks
+    res_hw = runner.invoke(
+        cli,
+        [
+            "--json",
+            "--session",
+            sess,
+            "desktop",
+            "config",
+            "set",
+            "--autostart",
+            "--scale-enabled",
+            "--scale-port",
+            "COM4",
+            "--scale-baud-rate",
+            "9600",
+            "--scale-protocol",
+            "cas",
+            "--customer-display-mode",
+            "serial_vfd",
+            "--customer-display-port",
+            "COM5",
+            "--customer-display-baud-rate",
+            "9600",
+            "--barcode-hid-mode",
+            "raw_hid",
+            "--barcode-hid-vid-pid",
+            " 05E0:1200 ",
+        ],
+    )
+    assert res_hw.exit_code == 0, res_hw.output
+    hw_cfg = json.loads(res_hw.output)["config"]
+    assert hw_cfg["autostart_enabled"] is True
+    assert hw_cfg["scale_enabled"] is True
+    assert hw_cfg["scale_port"] == "COM4"
+    assert hw_cfg["scale_protocol"] == "cas"
+    assert hw_cfg["customer_display_mode"] == "serial_vfd"
+    assert hw_cfg["customer_display_port"] == "COM5"
+    assert hw_cfg["barcode_hid_mode"] == "raw_hid"
+    assert hw_cfg["barcode_hid_vid_pid"] == "05e0:1200"
+
+    # Disabled serial transport sharing COM4 does not collide with active scale on COM4
+    no_collision = desktop_ops.write_desktop_config(
+        {"printer_transport": "spooler", "printer_serial_port": "COM4"}
+    )
+    assert no_collision["printer_serial_port"] == "COM4"
+
+    # Enabling a second active serial device on the same COM port (case-insensitive) fails
+    with pytest.raises(ValueError, match="Port serial"):
+        desktop_ops.write_desktop_config(
+            {"printer_transport": "serial", "printer_serial_port": "com4"}
+        )
+    with pytest.raises(ValueError, match="Port serial"):
+        desktop_ops.write_desktop_config(
+            {"barcode_hid_mode": "serial", "barcode_serial_port": "com5"}
+        )
+
+    res_cli_collision = runner.invoke(
+        cli,
+        [
+            "--json",
+            "--session",
+            sess,
+            "desktop",
+            "config",
+            "set",
+            "--barcode-hid-mode",
+            "serial",
+            "--barcode-serial-port",
+            "COM4",
+        ],
+    )
+    assert res_cli_collision.exit_code != 0
+    assert json.loads(res_cli_collision.output)["ok"] is False
+
+    res_cli_creds = runner.invoke(
+        cli,
+        [
+            "--json",
+            "--session",
+            sess,
+            "desktop",
+            "config",
+            "set",
+            "--server-url",
+            "https://cashier:1234@app.fahinex.com",
+        ],
+    )
+    assert res_cli_creds.exit_code != 0
+    assert json.loads(res_cli_creds.output)["ok"] is False
 
     # 5. Desktop doctor returns structured diagnostic output
     fake_workspace = tmp_path / "workspace"

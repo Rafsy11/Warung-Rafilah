@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-offline-get-local-daily-report"
+description = "Enables the offline_get_local_daily_report command without any pre-configured scope."
+commands.allow = ["offline_get_local_daily_report"]
+
+[[permission]]
+identifier = "deny-offline-get-local-daily-report"
+description = "Denies the offline_get_local_daily_report command without any pre-configured scope."
+commands.deny = ["offline_get_local_daily_report"]

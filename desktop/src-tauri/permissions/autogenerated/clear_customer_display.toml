@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-clear-customer-display"
+description = "Enables the clear_customer_display command without any pre-configured scope."
+commands.allow = ["clear_customer_display"]
+
+[[permission]]
+identifier = "deny-clear-customer-display"
+description = "Denies the clear_customer_display command without any pre-configured scope."
+commands.deny = ["clear_customer_display"]

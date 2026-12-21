@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-exit-app-with-pin"
+description = "Enables the exit_app_with_pin command without any pre-configured scope."
+commands.allow = ["exit_app_with_pin"]
+
+[[permission]]
+identifier = "deny-exit-app-with-pin"
+description = "Denies the exit_app_with_pin command without any pre-configured scope."
+commands.deny = ["exit_app_with_pin"]

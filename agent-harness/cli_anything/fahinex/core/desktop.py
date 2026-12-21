@@ -19,6 +19,9 @@ CONFIG_DIR_ENV_VAR = "FAHINEX_DESKTOP_CONFIG_DIR"
 
 VALID_LOW_SPEC_MODES = ("auto", "on", "off")
 VALID_PRINTER_TRANSPORTS = ("spooler", "tcp", "serial")
+VALID_SCALE_PROTOCOLS = ("auto", "cas", "toledo", "generic")
+VALID_CUSTOMER_DISPLAY_MODES = ("off", "serial_vfd", "secondary_window")
+VALID_BARCODE_HID_MODES = ("wedge", "serial", "raw_hid")
 
 MIN_TCP_PORT = 1
 MAX_TCP_PORT = 65535
@@ -59,6 +62,18 @@ DEFAULT_DESKTOP_CONFIG: dict[str, Any] = {
     "auto_update_enabled": True,
     "updater_endpoints": [],
     "updater_pubkey": "",
+    "autostart_enabled": False,
+    "scale_enabled": False,
+    "scale_port": "",
+    "scale_baud_rate": 9600,
+    "scale_protocol": "auto",
+    "customer_display_mode": "off",
+    "customer_display_port": "",
+    "customer_display_baud_rate": 9600,
+    "barcode_hid_mode": "wedge",
+    "barcode_serial_port": "",
+    "barcode_baud_rate": 9600,
+    "barcode_hid_vid_pid": "",
 }
 
 _CONFIG_KEYS = frozenset(DEFAULT_DESKTOP_CONFIG.keys())
@@ -68,6 +83,14 @@ _BOOL_CONFIG_KEYS = (
     "kiosk_hide_decorations",
     "kiosk_shortcut_guard",
     "auto_update_enabled",
+    "autostart_enabled",
+    "scale_enabled",
+)
+_BAUD_RATE_FIELDS = (
+    "printer_baud_rate",
+    "scale_baud_rate",
+    "customer_display_baud_rate",
+    "barcode_baud_rate",
 )
 
 
@@ -150,6 +173,9 @@ def validate_server_url(url: str) -> str:
     if scheme not in ("http", "https"):
         raise ValueError("server_url harus menggunakan skema http:// atau https://.")
 
+    if parsed.username is not None or parsed.password is not None or "@" in (parsed.netloc or ""):
+        raise ValueError("server_url tidak boleh menyertakan kredensial login.")
+
     hostname = parsed.hostname
     if not hostname:
         raise ValueError("server_url harus menyertakan hostname yang valid.")
@@ -205,7 +231,7 @@ def validate_updater_endpoint(url: str) -> str:
     scheme = parsed.scheme.lower()
     if scheme not in ("http", "https"):
         raise ValueError(f"Endpoint updater '{cleaned}' harus menggunakan https://.")
-    if parsed.username or parsed.password:
+    if parsed.username is not None or parsed.password is not None or "@" in (parsed.netloc or ""):
         raise ValueError(f"Endpoint updater '{cleaned}' tidak boleh mengandung kredensial user:pass@.")
     hostname = parsed.hostname
     if not hostname:
@@ -215,6 +241,30 @@ def validate_updater_endpoint(url: str) -> str:
             f"Endpoint updater '{cleaned}' wajib menggunakan https:// (http:// hanya untuk loopback lokal)."
         )
     return cleaned
+
+
+def _validate_unique_serial_ports(cfg: dict[str, Any]) -> None:
+    """Ensure enabled serial ports are pairwise distinct (case-insensitive for COMx)."""
+    active_ports: list[tuple[str, str]] = []
+    if cfg.get("printer_transport") == "serial":
+        active_ports.append(("printer_serial_port", str(cfg.get("printer_serial_port", "")).strip()))
+    if cfg.get("scale_enabled") is True:
+        active_ports.append(("scale_port", str(cfg.get("scale_port", "")).strip()))
+    if cfg.get("customer_display_mode") == "serial_vfd":
+        active_ports.append(("customer_display_port", str(cfg.get("customer_display_port", "")).strip()))
+    if cfg.get("barcode_hid_mode") == "serial":
+        active_ports.append(("barcode_serial_port", str(cfg.get("barcode_serial_port", "")).strip()))
+
+    seen: dict[str, str] = {}
+    for field_name, port in active_ports:
+        if not port:
+            continue
+        key = port.upper() if (sys.platform == "win32" or port.upper().startswith("COM")) else port
+        if key in seen:
+            raise ValueError(
+                f"Port serial '{port}' tidak boleh digunakan bersamaan oleh '{seen[key]}' dan '{field_name}'."
+            )
+        seen[key] = field_name
 
 
 def _normalize_config(raw: dict[str, Any]) -> dict[str, Any]:
@@ -319,10 +369,41 @@ def write_desktop_config(patch: dict[str, Any], path: str | Path | None = None) 
         )
     if "printer_serial_port" in patch:
         merged["printer_serial_port"] = str(patch["printer_serial_port"]).strip()
-    if "printer_baud_rate" in patch:
-        merged["printer_baud_rate"] = _validate_int_range(
-            "printer_baud_rate", patch["printer_baud_rate"], MIN_BAUD_RATE, MAX_BAUD_RATE
-        )
+    if "scale_port" in patch:
+        merged["scale_port"] = str(patch["scale_port"]).strip()
+    if "scale_protocol" in patch:
+        protocol = str(patch["scale_protocol"]).strip().lower()
+        if protocol not in VALID_SCALE_PROTOCOLS:
+            raise ValueError(
+                f"scale_protocol harus salah satu dari: {', '.join(VALID_SCALE_PROTOCOLS)}."
+            )
+        merged["scale_protocol"] = protocol
+    if "customer_display_mode" in patch:
+        display_mode = str(patch["customer_display_mode"]).strip().lower()
+        if display_mode not in VALID_CUSTOMER_DISPLAY_MODES:
+            raise ValueError(
+                "customer_display_mode harus salah satu dari: "
+                f"{', '.join(VALID_CUSTOMER_DISPLAY_MODES)}."
+            )
+        merged["customer_display_mode"] = display_mode
+    if "customer_display_port" in patch:
+        merged["customer_display_port"] = str(patch["customer_display_port"]).strip()
+    if "barcode_hid_mode" in patch:
+        hid_mode = str(patch["barcode_hid_mode"]).strip().lower()
+        if hid_mode not in VALID_BARCODE_HID_MODES:
+            raise ValueError(
+                f"barcode_hid_mode harus salah satu dari: {', '.join(VALID_BARCODE_HID_MODES)}."
+            )
+        merged["barcode_hid_mode"] = hid_mode
+    if "barcode_serial_port" in patch:
+        merged["barcode_serial_port"] = str(patch["barcode_serial_port"]).strip()
+    if "barcode_hid_vid_pid" in patch:
+        merged["barcode_hid_vid_pid"] = str(patch["barcode_hid_vid_pid"]).strip().lower()
+    for baud_key in _BAUD_RATE_FIELDS:
+        if baud_key in patch:
+            merged[baud_key] = _validate_int_range(
+                baud_key, patch[baud_key], MIN_BAUD_RATE, MAX_BAUD_RATE
+            )
     for bool_key in _BOOL_CONFIG_KEYS:
         if bool_key in patch:
             if not isinstance(patch[bool_key], bool):
@@ -337,6 +418,8 @@ def write_desktop_config(patch: dict[str, Any], path: str | Path | None = None) 
         if not isinstance(patch["updater_pubkey"], str):
             raise ValueError("updater_pubkey harus berupa string.")
         merged["updater_pubkey"] = patch["updater_pubkey"].strip()
+
+    _validate_unique_serial_ports(merged)
 
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp_path: str | None = None

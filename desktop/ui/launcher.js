@@ -28,6 +28,33 @@
     kioskAlwaysOnTop: document.getElementById('kiosk-always-on-top'),
     kioskHideDecorations: document.getElementById('kiosk-hide-decorations'),
     kioskShortcutGuard: document.getElementById('kiosk-shortcut-guard'),
+    kioskPinStatus: document.getElementById('kiosk-pin-status'),
+    kioskCurrentPin: document.getElementById('kiosk-current-pin'),
+    kioskNewPin: document.getElementById('kiosk-new-pin'),
+    btnSetKioskPin: document.getElementById('btn-set-kiosk-pin'),
+    btnClearKioskPin: document.getElementById('btn-clear-kiosk-pin'),
+    autostartEnabled: document.getElementById('autostart-enabled'),
+    scaleEnabled: document.getElementById('scale-enabled'),
+    scalePort: document.getElementById('scale-port'),
+    scaleBaudRate: document.getElementById('scale-baud-rate'),
+    scaleProtocol: document.getElementById('scale-protocol'),
+    btnTestScale: document.getElementById('btn-test-scale'),
+    btnTareScale: document.getElementById('btn-tare-scale'),
+    scaleTestResult: document.getElementById('scale-test-result'),
+    customerDisplayMode: document.getElementById('customer-display-mode'),
+    customerDisplayPort: document.getElementById('customer-display-port'),
+    customerDisplayBaudRate: document.getElementById('customer-display-baud-rate'),
+    btnToggleSecondaryDisplay: document.getElementById('btn-toggle-secondary-display'),
+    btnTestCustomerDisplay: document.getElementById('btn-test-customer-display'),
+    barcodeHidMode: document.getElementById('barcode-hid-mode'),
+    barcodeSerialPort: document.getElementById('barcode-serial-port'),
+    barcodeBaudRate: document.getElementById('barcode-baud-rate'),
+    barcodeHidVidPid: document.getElementById('barcode-hid-vid-pid'),
+    barcodeDeviceSelect: document.getElementById('barcode-device-select'),
+    btnRefreshBarcodeDevices: document.getElementById('btn-refresh-barcode-devices'),
+    btnRefreshLogs: document.getElementById('btn-refresh-logs'),
+    logDiagMeta: document.getElementById('log-diag-meta'),
+    logDiagLines: document.getElementById('log-diag-lines'),
     autoUpdateEnabled: document.getElementById('auto-update-enabled'),
     updaterEndpoints: document.getElementById('updater-endpoints'),
     updaterPubkey: document.getElementById('updater-pubkey'),
@@ -45,6 +72,8 @@
   };
 
   var loadedConfig = {};
+  var secondaryDisplayOpen = false;
+  var kioskPinConfigured = false;
 
   function getInvoke() {
     var tauri = window.__TAURI__;
@@ -89,10 +118,14 @@
     var modeInput = el.form.querySelector('input[name="low_spec_mode"]:checked');
     var tcpPort = Number.parseInt(el.printerTcpPort.value, 10);
     var baudRate = Number.parseInt(el.printerBaudRate.value, 10);
+    var scaleBaud = Number.parseInt(el.scaleBaudRate.value, 10);
+    var cdBaud = Number.parseInt(el.customerDisplayBaudRate.value, 10);
+    var bcBaud = Number.parseInt(el.barcodeBaudRate.value, 10);
 
     return Object.assign({}, loadedConfig, {
       server_url: el.serverUrl.value.trim(),
       low_spec_mode: modeInput ? modeInput.value : 'auto',
+      autostart_enabled: Boolean(el.autostartEnabled && el.autostartEnabled.checked),
       printer_transport: el.printerTransport.value,
       printer_name: el.printerName.value,
       printer_tcp_host: el.printerTcpHost.value.trim(),
@@ -106,6 +139,17 @@
       auto_update_enabled: Boolean(el.autoUpdateEnabled.checked),
       updater_endpoints: parseEndpoints(el.updaterEndpoints.value),
       updater_pubkey: el.updaterPubkey.value.trim(),
+      scale_enabled: Boolean(el.scaleEnabled && el.scaleEnabled.checked),
+      scale_port: el.scalePort ? el.scalePort.value : '',
+      scale_baud_rate: Number.isFinite(scaleBaud) && scaleBaud > 0 ? scaleBaud : 9600,
+      scale_protocol: el.scaleProtocol ? el.scaleProtocol.value : 'auto',
+      customer_display_mode: el.customerDisplayMode ? el.customerDisplayMode.value : 'off',
+      customer_display_port: el.customerDisplayPort ? el.customerDisplayPort.value : '',
+      customer_display_baud_rate: Number.isFinite(cdBaud) && cdBaud > 0 ? cdBaud : 9600,
+      barcode_hid_mode: el.barcodeHidMode ? el.barcodeHidMode.value : 'wedge',
+      barcode_serial_port: el.barcodeSerialPort ? el.barcodeSerialPort.value : '',
+      barcode_baud_rate: Number.isFinite(bcBaud) && bcBaud > 0 ? bcBaud : 9600,
+      barcode_hid_vid_pid: el.barcodeHidVidPid ? el.barcodeHidVidPid.value.trim() : '',
     });
   }
 
@@ -138,6 +182,16 @@
     el.kioskHideDecorations.checked = Boolean(cfg.kiosk_hide_decorations);
     el.kioskShortcutGuard.checked = cfg.kiosk_shortcut_guard !== false;
 
+    if (el.autostartEnabled) el.autostartEnabled.checked = Boolean(cfg.autostart_enabled);
+    if (el.scaleEnabled) el.scaleEnabled.checked = Boolean(cfg.scale_enabled);
+    if (el.scaleBaudRate) el.scaleBaudRate.value = String(cfg.scale_baud_rate || 9600);
+    if (el.scaleProtocol) el.scaleProtocol.value = cfg.scale_protocol || 'auto';
+    if (el.customerDisplayMode) el.customerDisplayMode.value = cfg.customer_display_mode || 'off';
+    if (el.customerDisplayBaudRate) el.customerDisplayBaudRate.value = String(cfg.customer_display_baud_rate || 9600);
+    if (el.barcodeHidMode) el.barcodeHidMode.value = cfg.barcode_hid_mode || 'wedge';
+    if (el.barcodeBaudRate) el.barcodeBaudRate.value = String(cfg.barcode_baud_rate || 9600);
+    if (el.barcodeHidVidPid) el.barcodeHidVidPid.value = cfg.barcode_hid_vid_pid || '';
+
     el.autoUpdateEnabled.checked = cfg.auto_update_enabled !== false;
     el.updaterEndpoints.value = Array.isArray(cfg.updater_endpoints)
       ? cfg.updater_endpoints.join('\n')
@@ -149,11 +203,15 @@
 
   function applyKioskState(kiosk) {
     if (!kiosk) return;
+    kioskPinConfigured = Boolean(kiosk.pin_configured);
     el.kioskMode.checked = Boolean(kiosk.kiosk_mode);
     el.kioskAlwaysOnTop.checked = Boolean(kiosk.kiosk_always_on_top);
     el.kioskHideDecorations.checked = Boolean(kiosk.kiosk_hide_decorations);
     el.kioskShortcutGuard.checked = kiosk.kiosk_shortcut_guard !== false;
     el.btnToggleKiosk.textContent = kiosk.kiosk_mode ? 'Keluar Kiosk' : 'Aktifkan Kiosk';
+    if (el.kioskPinStatus) {
+      el.kioskPinStatus.textContent = kioskPinConfigured ? 'PIN aktif' : 'PIN belum diatur';
+    }
   }
 
   function applyProfile(profile) {
@@ -221,6 +279,39 @@
     }
     el.printerSerialPort.replaceChildren.apply(el.printerSerialPort, serialOptions);
     el.printerSerialPort.value = preferredSerial || '';
+
+    fillSerialPortSelect(el.scalePort, serials, loadedConfig.scale_port || '');
+    fillSerialPortSelect(el.customerDisplayPort, serials, loadedConfig.customer_display_port || '');
+    fillSerialPortSelect(el.barcodeSerialPort, serials, loadedConfig.barcode_serial_port || '');
+  }
+
+  function fillSerialPortSelect(selectEl, serials, preferredVal) {
+    if (!selectEl) return;
+    var opts = [];
+    var emptyOpt = document.createElement('option');
+    emptyOpt.value = '';
+    emptyOpt.textContent = '(Pilih Port Serial)';
+    opts.push(emptyOpt);
+
+    serials.forEach(function (port) {
+      var opt = document.createElement('option');
+      opt.value = port.port_name;
+      opt.textContent = port.port_name + (port.description ? ' — ' + port.description : '');
+      opts.push(opt);
+    });
+    if (
+      preferredVal &&
+      !serials.some(function (p) {
+        return p.port_name === preferredVal;
+      })
+    ) {
+      var savedOpt = document.createElement('option');
+      savedOpt.value = preferredVal;
+      savedOpt.textContent = preferredVal + ' (tersimpan)';
+      opts.push(savedOpt);
+    }
+    selectEl.replaceChildren.apply(selectEl, opts);
+    selectEl.value = preferredVal || '';
   }
 
   function buildTestReceiptBase64() {
@@ -364,9 +455,13 @@
   async function handleToggleKiosk() {
     var invoke = getInvoke();
     if (!invoke) return;
+    var nextEnabled = !el.kioskMode.checked;
+    if (!nextEnabled && kioskPinConfigured) {
+      window.dispatchEvent(new CustomEvent('fahinex-kiosk-exit-request', { detail: { action: 'kiosk' } }));
+      return;
+    }
     setBusy(true);
     try {
-      var nextEnabled = !el.kioskMode.checked;
       var updated = await invoke('set_kiosk_mode', {
         enabled: nextEnabled,
         alwaysOnTop: Boolean(el.kioskAlwaysOnTop.checked),
@@ -391,6 +486,176 @@
       setStatus('Gagal mengubah mode Kiosk: ' + String(err), 'error', 'KIOSK');
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleSetKioskPin() {
+    var invoke = getInvoke();
+    if (!invoke) return;
+    var currentPin = el.kioskCurrentPin ? el.kioskCurrentPin.value : '';
+    var newPin = el.kioskNewPin ? el.kioskNewPin.value : '';
+    try {
+      var res = await invoke('set_kiosk_pin', {
+        currentPin: currentPin ? currentPin : null,
+        newPin: newPin,
+      });
+      kioskPinConfigured = Boolean(res && res.configured);
+      if (el.kioskPinStatus) {
+        el.kioskPinStatus.textContent = kioskPinConfigured ? 'PIN aktif' : 'PIN belum diatur';
+      }
+      if (el.kioskCurrentPin) el.kioskCurrentPin.value = '';
+      if (el.kioskNewPin) el.kioskNewPin.value = '';
+      setStatus('PIN Keluar Mode Kiosk berhasil disimpan.', 'ok', 'KIOSK PIN');
+    } catch (err) {
+      setStatus('Gagal menyimpan PIN Kiosk: ' + String(err), 'error', 'KIOSK PIN');
+    }
+  }
+
+  async function handleClearKioskPin() {
+    var invoke = getInvoke();
+    if (!invoke) return;
+    var currentPin = el.kioskCurrentPin ? el.kioskCurrentPin.value : '';
+    try {
+      var res = await invoke('clear_kiosk_pin', { currentPin: currentPin });
+      kioskPinConfigured = Boolean(res && res.configured);
+      if (el.kioskPinStatus) {
+        el.kioskPinStatus.textContent = kioskPinConfigured ? 'PIN aktif' : 'PIN belum diatur';
+      }
+      if (el.kioskCurrentPin) el.kioskCurrentPin.value = '';
+      setStatus('PIN Keluar Mode Kiosk dihapus.', 'info', 'KIOSK PIN');
+    } catch (err) {
+      setStatus('Gagal menghapus PIN Kiosk: ' + String(err), 'error', 'KIOSK PIN');
+    }
+  }
+
+  async function handleTestScale() {
+    var invoke = getInvoke();
+    if (!invoke) return;
+    try {
+      var reading = await invoke('read_scale_weight', {
+        overrideConfig: {
+          scale_port: el.scalePort ? el.scalePort.value : '',
+          scale_baud_rate: Number.parseInt(el.scaleBaudRate ? el.scaleBaudRate.value : '9600', 10) || 9600,
+          scale_protocol: el.scaleProtocol ? el.scaleProtocol.value : 'auto',
+        },
+      });
+      var label =
+        Number(reading.weight_kg).toFixed(3) +
+        ' kg (' +
+        (reading.stable ? 'Stabil' : 'Belum stabil') +
+        ' · ' +
+        reading.protocol +
+        ')';
+      if (el.scaleTestResult) el.scaleTestResult.textContent = label;
+      setStatus('Pembacaan timbangan: ' + label, 'ok', 'SCALE');
+    } catch (err) {
+      if (el.scaleTestResult) el.scaleTestResult.textContent = String(err);
+      setStatus('Uji timbangan gagal: ' + String(err), 'error', 'SCALE');
+    }
+  }
+
+  async function handleTareScale() {
+    var invoke = getInvoke();
+    if (!invoke) return;
+    try {
+      await invoke('tare_scale', {
+        overrideConfig: {
+          scale_port: el.scalePort ? el.scalePort.value : '',
+          scale_baud_rate: Number.parseInt(el.scaleBaudRate ? el.scaleBaudRate.value : '9600', 10) || 9600,
+          scale_protocol: el.scaleProtocol ? el.scaleProtocol.value : 'auto',
+        },
+      });
+      setStatus('Perintah Tare (Nol) dikirim ke timbangan.', 'ok', 'SCALE');
+    } catch (err) {
+      setStatus('Tare timbangan gagal: ' + String(err), 'error', 'SCALE');
+    }
+  }
+
+  async function handleToggleSecondaryDisplay() {
+    var invoke = getInvoke();
+    if (!invoke) return;
+    try {
+      var opened = await invoke('toggle_secondary_display', { open: !secondaryDisplayOpen });
+      secondaryDisplayOpen = Boolean(opened);
+      setStatus(
+        secondaryDisplayOpen ? 'Layar pelanggan kedua dibuka.' : 'Layar pelanggan kedua ditutup.',
+        'info',
+        'DISPLAY'
+      );
+    } catch (err) {
+      setStatus('Gagal mengatur layar kedua: ' + String(err), 'error', 'DISPLAY');
+    }
+  }
+
+  async function handleTestCustomerDisplay() {
+    var invoke = getInvoke();
+    if (!invoke) return;
+    try {
+      await saveMergedConfig(invoke);
+      var ok = await invoke('update_customer_display', {
+        payload: {
+          line1: 'SELAMAT DATANG',
+          line2: 'FAHINEX POS READY',
+          status: 'UJI TAMPIL',
+          total: 25000,
+        },
+      });
+      setStatus(
+        ok ? 'Uji tampil customer display terkirim.' : 'Customer display tidak aktif atau belum dibuka.',
+        ok ? 'ok' : 'info',
+        'DISPLAY'
+      );
+    } catch (err) {
+      setStatus('Uji customer display gagal: ' + String(err), 'error', 'DISPLAY');
+    }
+  }
+
+  async function refreshBarcodeDevices() {
+    var invoke = getInvoke();
+    if (!invoke || !el.barcodeDeviceSelect) return;
+    try {
+      var devices = await invoke('list_barcode_devices');
+      var opts = [];
+      var head = document.createElement('option');
+      head.value = '';
+      head.textContent = '(' + (devices ? devices.length : 0) + ' perangkat terdeteksi)';
+      opts.push(head);
+      (devices || []).forEach(function (dev) {
+        var opt = document.createElement('option');
+        opt.value = dev.vid_pid || dev.device_id;
+        opt.textContent = dev.name + ' [' + dev.transport + ']';
+        opt.dataset.transport = dev.transport;
+        opt.dataset.deviceId = dev.device_id;
+        opt.dataset.vidPid = dev.vid_pid || '';
+        opts.push(opt);
+      });
+      el.barcodeDeviceSelect.replaceChildren.apply(el.barcodeDeviceSelect, opts);
+    } catch (err) {
+      setStatus('Gagal memindai perangkat barcode: ' + String(err), 'error', 'BARCODE');
+    }
+  }
+
+  async function refreshLogDiagnostics() {
+    var invoke = getInvoke();
+    if (!invoke) return;
+    try {
+      var diag = await invoke('get_log_diagnostics', { maxLines: 50 });
+      if (el.logDiagMeta) {
+        var crashText =
+          diag.crash_files && diag.crash_files.length > 0
+            ? ' | Crash dumps: ' + diag.crash_files.join(', ')
+            : ' | Crash dumps: 0';
+        el.logDiagMeta.textContent =
+          diag.active_log_path + ' (' + diag.active_log_bytes + ' byte)' + crashText;
+      }
+      if (el.logDiagLines) {
+        el.logDiagLines.textContent =
+          diag.recent_lines && diag.recent_lines.length > 0
+            ? diag.recent_lines.join('\n')
+            : '(Belum ada baris log)';
+      }
+    } catch (err) {
+      if (el.logDiagMeta) el.logDiagMeta.textContent = 'Gagal memuat diagnostik log: ' + String(err);
     }
   }
 
@@ -447,9 +712,49 @@
     el.btnTestPrint.addEventListener('click', handleTestPrint);
     el.btnTestDrawer.addEventListener('click', handleTestDrawer);
     el.btnToggleKiosk.addEventListener('click', handleToggleKiosk);
+    if (el.btnSetKioskPin) el.btnSetKioskPin.addEventListener('click', handleSetKioskPin);
+    if (el.btnClearKioskPin) el.btnClearKioskPin.addEventListener('click', handleClearKioskPin);
+    if (el.btnTestScale) el.btnTestScale.addEventListener('click', handleTestScale);
+    if (el.btnTareScale) el.btnTareScale.addEventListener('click', handleTareScale);
+    if (el.btnToggleSecondaryDisplay) {
+      el.btnToggleSecondaryDisplay.addEventListener('click', handleToggleSecondaryDisplay);
+    }
+    if (el.btnTestCustomerDisplay) {
+      el.btnTestCustomerDisplay.addEventListener('click', handleTestCustomerDisplay);
+    }
+    if (el.btnRefreshBarcodeDevices) {
+      el.btnRefreshBarcodeDevices.addEventListener('click', refreshBarcodeDevices);
+    }
+    if (el.barcodeDeviceSelect) {
+      el.barcodeDeviceSelect.addEventListener('change', function () {
+        var opt = el.barcodeDeviceSelect.options[el.barcodeDeviceSelect.selectedIndex];
+        if (!opt || !opt.value) return;
+        if (opt.dataset.transport === 'raw_hid' && el.barcodeHidVidPid && opt.dataset.vidPid) {
+          el.barcodeHidMode.value = 'raw_hid';
+          el.barcodeHidVidPid.value = opt.dataset.vidPid;
+        } else if (opt.dataset.transport === 'serial' && el.barcodeSerialPort && opt.dataset.deviceId) {
+          el.barcodeHidMode.value = 'serial';
+          el.barcodeSerialPort.value = opt.dataset.deviceId;
+        }
+      });
+    }
+    if (el.btnRefreshLogs) el.btnRefreshLogs.addEventListener('click', refreshLogDiagnostics);
     el.btnCheckUpdate.addEventListener('click', handleCheckUpdate);
     el.btnInstallUpdate.addEventListener('click', handleInstallUpdate);
     el.btnOpenOfflinePos.addEventListener('click', navigateToOfflinePos);
+
+    window.addEventListener('fahinex-kiosk-state-changed', function (ev) {
+      var nextState = ev && ev.detail;
+      if (nextState && typeof nextState === 'object') {
+        applyKioskState(nextState);
+        loadedConfig = Object.assign({}, loadedConfig, {
+          kiosk_mode: Boolean(nextState.kiosk_mode),
+          kiosk_always_on_top: Boolean(nextState.kiosk_always_on_top),
+          kiosk_hide_decorations: Boolean(nextState.kiosk_hide_decorations),
+          kiosk_shortcut_guard: nextState.kiosk_shortcut_guard !== false,
+        });
+      }
+    });
 
     if (isSetupMode) {
       el.setupHint.textContent = 'Mode pengaturan aktif (auto-connect ditunda).';
@@ -486,6 +791,8 @@
         await checkAndMaybeNavigate(config.server_url, true, true);
       } else {
         setStatus('Siap mengatur koneksi server, printer, kiosk, dan updater.', 'info', 'SETUP');
+        void refreshBarcodeDevices();
+        void refreshLogDiagnostics();
       }
     } catch (err) {
       setStatus('Gagal memuat konfigurasi desktop: ' + String(err), 'error', 'INIT');

@@ -6,6 +6,9 @@
 
 export type LowSpecModeSetting = 'auto' | 'on' | 'off';
 export type PrinterTransport = 'spooler' | 'tcp' | 'serial';
+export type ScaleProtocol = 'auto' | 'cas' | 'toledo' | 'generic';
+export type CustomerDisplayMode = 'off' | 'serial_vfd' | 'secondary_window';
+export type BarcodeCaptureMode = 'wedge' | 'serial' | 'raw_hid';
 export type OutboxStatus = 'queued' | 'syncing' | 'conflict' | 'synced' | 'dead_letter';
 export type OfflineSyncStatus =
   | 'idle'
@@ -43,6 +46,18 @@ export interface DesktopConfig {
   auto_update_enabled?: boolean;
   updater_endpoints?: string[];
   updater_pubkey?: string;
+  autostart_enabled?: boolean;
+  scale_enabled?: boolean;
+  scale_port?: string;
+  scale_baud_rate?: number;
+  scale_protocol?: ScaleProtocol;
+  customer_display_mode?: CustomerDisplayMode;
+  customer_display_port?: string;
+  customer_display_baud_rate?: number;
+  barcode_hid_mode?: BarcodeCaptureMode;
+  barcode_serial_port?: string;
+  barcode_baud_rate?: number;
+  barcode_hid_vid_pid?: string;
 }
 
 export interface ServerHealthResult {
@@ -106,6 +121,8 @@ export interface OutboxSalePayload {
   payment_received: number;
   change_given: number;
   items: OutboxSaleItemPayload[];
+  customer_id?: string | null;
+  redeem_loyalty_reward?: boolean;
 }
 
 export interface OutboxReceiptSnapshot {
@@ -175,6 +192,7 @@ export interface KioskState {
   kiosk_hide_decorations: boolean;
   kiosk_shortcut_guard: boolean;
   is_fullscreen: boolean;
+  pin_configured?: boolean;
 }
 
 export interface SetKioskModeOptions {
@@ -182,6 +200,115 @@ export interface SetKioskModeOptions {
   alwaysOnTop?: boolean | null;
   hideDecorations?: boolean | null;
   shortcutGuard?: boolean | null;
+  pin?: string | null;
+}
+
+export interface KioskPinStatus {
+  configured: boolean;
+}
+
+export interface LogDiagnostics {
+  log_dir: string;
+  active_log_path: string;
+  active_log_bytes: number;
+  recent_lines: string[];
+  crash_files: string[];
+}
+
+export interface LocalCustomerRecord {
+  id: string;
+  name: string;
+  phone: string;
+  phone_normalized: string;
+  stamp_balance: number;
+  lifetime_stamps: number;
+  total_visits: number;
+  updated_at?: string | null;
+}
+
+export interface LocalLoyaltyProgramRecord {
+  enabled: boolean;
+  program_name: string;
+  stamps_target: number;
+  min_spend_per_stamp: number;
+  reward_discount_amount: number;
+  earn_on_redemption: boolean;
+  updated_at?: string | null;
+}
+
+export interface LocalDailyReportTx {
+  checkout_key: string;
+  offline_receipt_code: string;
+  created_at: string;
+  status: OutboxStatus;
+  total_amount: number;
+  discount: number;
+  payable_amount: number;
+  cashier: string;
+  items_count: number;
+  customer_id?: string | null;
+}
+
+export interface LocalDailyReportSummary {
+  scope_key: string;
+  date_wib: string;
+  tx_count: number;
+  total_cash_sales: number;
+  total_discount: number;
+  queued_count: number;
+  synced_count: number;
+  conflict_count: number;
+  dead_letter_count: number;
+  transactions: LocalDailyReportTx[];
+}
+
+export interface ScaleOverride {
+  scale_port?: string | null;
+  scale_baud_rate?: number | null;
+  scale_protocol?: ScaleProtocol | null;
+}
+
+export interface ScaleReading {
+  weight_kg: number;
+  raw_unit: string;
+  raw_frame: string;
+  stable: boolean;
+  protocol: string;
+}
+
+export interface CustomerDisplayPayload {
+  line1?: string;
+  line2?: string;
+  item_name?: string | null;
+  item_price?: number | null;
+  total?: number | null;
+  paid?: number | null;
+  change?: number | null;
+  status?: string | null;
+}
+
+export interface MonitorInfo {
+  name: string;
+  width: number;
+  height: number;
+  x: number;
+  y: number;
+  scale_factor: number;
+  is_primary: boolean;
+}
+
+export interface BarcodeDeviceInfo {
+  name: string;
+  device_id: string;
+  vid_pid?: string | null;
+  transport: string;
+}
+
+export interface BarcodeOverride {
+  barcode_hid_mode?: BarcodeCaptureMode | null;
+  barcode_serial_port?: string | null;
+  barcode_baud_rate?: number | null;
+  barcode_hid_vid_pid?: string | null;
 }
 
 export interface LocalScopeInput {
@@ -265,6 +392,8 @@ export interface OfflineCashCheckoutInput {
   payment_received: number;
   change_given: number;
   items: OutboxSaleItemPayload[];
+  customer_id?: string | null;
+  redeem_loyalty_reward?: boolean;
 }
 
 export interface OfflineCashCheckoutResult {
@@ -660,12 +789,16 @@ export async function getKioskState(): Promise<KioskState> {
  */
 export async function setKioskMode(options: SetKioskModeOptions): Promise<KioskState> {
   const invoke = requireTauriInvoke();
-  return invoke<KioskState>('set_kiosk_mode', {
+  const args: Record<string, unknown> = {
     enabled: options.enabled,
     alwaysOnTop: options.alwaysOnTop ?? null,
     hideDecorations: options.hideDecorations ?? null,
     shortcutGuard: options.shortcutGuard ?? null,
-  });
+  };
+  if (options.pin !== undefined) {
+    args.pin = options.pin;
+  }
+  return invoke<KioskState>('set_kiosk_mode', args);
 }
 
 // ── Track 2: Offline Cold-Start POS & Native Sync IPC ─────────────────────────
@@ -834,4 +967,242 @@ export async function offlineSyncNow(scopeKey?: string | null): Promise<OfflineS
 export async function offlineOpenShift(startingCash: number): Promise<Record<string, unknown>> {
   const invoke = requireTauriInvoke();
   return invoke<Record<string, unknown>>('offline_open_shift', { startingCash });
+}
+
+// ── Track 3: Kiosk Exit PIN, Autostart, Logs, Offline Parity & POS Hardware ───
+
+/**
+ * Sets or updates the salted PBKDF2 Kiosk Exit PIN stored in the OS Credential Vault.
+ *
+ * @param currentPin - Existing PIN when updating (pass `null` on initial setup).
+ * @param newPin - New 4–32 character non-whitespace PIN.
+ * @returns Updated PIN configuration status.
+ * @example
+ * await setKioskPin(null, '2580');
+ */
+export async function setKioskPin(
+  currentPin: string | null,
+  newPin: string
+): Promise<KioskPinStatus> {
+  const invoke = requireTauriInvoke();
+  return invoke<KioskPinStatus>('set_kiosk_pin', { currentPin, newPin });
+}
+
+/**
+ * Clears the Kiosk Exit PIN from the OS Credential Vault after verifying the current PIN.
+ *
+ * @param currentPin - Active Kiosk Exit PIN.
+ * @returns Updated PIN configuration status (`configured: false`).
+ * @example
+ * await clearKioskPin('2580');
+ */
+export async function clearKioskPin(currentPin: string): Promise<KioskPinStatus> {
+  const invoke = requireTauriInvoke();
+  return invoke<KioskPinStatus>('clear_kiosk_pin', { currentPin });
+}
+
+/**
+ * Exits the desktop application, enforcing Kiosk Exit PIN verification if kiosk mode and PIN are active.
+ *
+ * @param pin - Optional Kiosk Exit PIN when exiting from PIN-protected kiosk mode.
+ * @example
+ * await exitAppWithPin('2580');
+ */
+export async function exitAppWithPin(pin?: string | null): Promise<void> {
+  const invoke = requireTauriInvoke();
+  await invoke<void>('exit_app_with_pin', { pin: pin ?? null });
+}
+
+/**
+ * Queries whether OS boot autostart is currently enabled for Fahinex POS.
+ *
+ * @returns `true` if autostart is enabled.
+ * @example
+ * const enabled = await getAutostartStatus();
+ */
+export async function getAutostartStatus(): Promise<boolean> {
+  const invoke = requireTauriInvoke();
+  return invoke<boolean>('get_autostart_status');
+}
+
+/**
+ * Enables or disables OS boot autostart and persists the setting in desktop config.
+ *
+ * @param enabled - Desired autostart state.
+ * @returns Effective autostart state.
+ * @example
+ * await setAutostartEnabled(true);
+ */
+export async function setAutostartEnabled(enabled: boolean): Promise<boolean> {
+  const invoke = requireTauriInvoke();
+  return invoke<boolean>('set_autostart_enabled', { enabled });
+}
+
+/**
+ * Reads rotating local log diagnostics and panic crash dump filenames from the OS log directory.
+ *
+ * @param maxLines - Optional maximum number of recent log lines to return.
+ * @returns Log directory path, active log size, recent lines, and crash dump filenames.
+ * @example
+ * const diag = await getLogDiagnostics(50);
+ */
+export async function getLogDiagnostics(maxLines?: number | null): Promise<LogDiagnostics> {
+  const invoke = requireTauriInvoke();
+  return invoke<LogDiagnostics>('get_log_diagnostics', { maxLines: maxLines ?? null });
+}
+
+/**
+ * Searches locally cached Loyalty Stamp customers by name or phone number for offline attach-to-earn.
+ *
+ * @param scopeKey - Partition key (`tenant_id:outlet_id`).
+ * @param query - Customer name or phone fragment.
+ * @param limit - Optional maximum result count.
+ * @returns Matching local customer records.
+ * @example
+ * const members = await offlineSearchCustomers('t1:o1', 'budi', 20);
+ */
+export async function offlineSearchCustomers(
+  scopeKey: string,
+  query: string,
+  limit?: number | null
+): Promise<LocalCustomerRecord[]> {
+  const invoke = requireTauriInvoke();
+  return invoke<LocalCustomerRecord[]>('offline_search_customers', {
+    scopeKey,
+    query,
+    limit: limit ?? null,
+  });
+}
+
+/**
+ * Fetches cached Loyalty Stamp program rules for a scope from Rust SQLite WAL.
+ *
+ * @param scopeKey - Partition key (`tenant_id:outlet_id`).
+ * @returns Loyalty program settings or `null` if not cached.
+ * @example
+ * const loyalty = await offlineGetLoyaltyProgram('t1:o1');
+ */
+export async function offlineGetLoyaltyProgram(
+  scopeKey: string
+): Promise<LocalLoyaltyProgramRecord | null> {
+  const invoke = requireTauriInvoke();
+  return invoke<LocalLoyaltyProgramRecord | null>('offline_get_loyalty_program', { scopeKey });
+}
+
+/**
+ * Computes today's (WIB +07:00) offline daily cash report from SQLite WAL outbox entries.
+ *
+ * @param scopeKey - Partition key (`tenant_id:outlet_id` or `'default'`).
+ * @returns Aggregated local daily sales summary and transaction list.
+ * @example
+ * const report = await offlineGetLocalDailyReport('t1:o1');
+ */
+export async function offlineGetLocalDailyReport(
+  scopeKey: string
+): Promise<LocalDailyReportSummary> {
+  const invoke = requireTauriInvoke();
+  return invoke<LocalDailyReportSummary>('offline_get_local_daily_report', { scopeKey });
+}
+
+/**
+ * Reads a normalized weight measurement (in kg) from an RS-232 digital scale.
+ *
+ * @param overrideConfig - Optional unsaved scale port/baud/protocol override for testing.
+ * @returns Scale reading normalized to kg with stability flag.
+ * @example
+ * const reading = await readScaleWeight();
+ */
+export async function readScaleWeight(overrideConfig?: ScaleOverride | null): Promise<ScaleReading> {
+  const invoke = requireTauriInvoke();
+  return invoke<ScaleReading>('read_scale_weight', { overrideConfig: overrideConfig ?? null });
+}
+
+/**
+ * Sends a tare (`T\r\n`) zeroing command to an RS-232 digital scale.
+ *
+ * @param overrideConfig - Optional unsaved scale port/baud override.
+ * @returns `true` if tare command was flushed to the scale.
+ * @example
+ * await tareScale();
+ */
+export async function tareScale(overrideConfig?: ScaleOverride | null): Promise<boolean> {
+  const invoke = requireTauriInvoke();
+  return invoke<boolean>('tare_scale', { overrideConfig: overrideConfig ?? null });
+}
+
+/**
+ * Updates the configured customer display (serial 2x20 VFD pole display or secondary monitor window).
+ *
+ * @param payload - Item/total/payment lines to render on the customer display.
+ * @returns `true` if an active display target was updated.
+ * @example
+ * await updateCustomerDisplay({ item_name: 'Kopi Susu', item_price: 12000, total: 12000 });
+ */
+export async function updateCustomerDisplay(payload: CustomerDisplayPayload): Promise<boolean> {
+  const invoke = requireTauriInvoke();
+  return invoke<boolean>('update_customer_display', { payload });
+}
+
+/**
+ * Clears the configured customer display back to idle state.
+ *
+ * @returns `true` if an active display target was cleared.
+ * @example
+ * await clearCustomerDisplay();
+ */
+export async function clearCustomerDisplay(): Promise<boolean> {
+  const invoke = requireTauriInvoke();
+  return invoke<boolean>('clear_customer_display');
+}
+
+/**
+ * Lists connected display monitors reported by the OS windowing system.
+ *
+ * @returns Array of monitor metadata including bounds and primary flag.
+ * @example
+ * const monitors = await listMonitors();
+ */
+export async function listMonitors(): Promise<MonitorInfo[]> {
+  const invoke = requireTauriInvoke();
+  return invoke<MonitorInfo[]>('list_monitors');
+}
+
+/**
+ * Opens or closes the secondary-monitor customer display window (`customer-display.html`).
+ *
+ * @param open - `true` to open/focus the secondary display window, `false` to close it.
+ * @returns `true` if the secondary display window is open after the call.
+ * @example
+ * await toggleSecondaryDisplay(true);
+ */
+export async function toggleSecondaryDisplay(open: boolean): Promise<boolean> {
+  const invoke = requireTauriInvoke();
+  return invoke<boolean>('toggle_secondary_display', { open });
+}
+
+/**
+ * Enumerates attached serial Virtual-COM ports and USB Raw HID barcode scanner devices.
+ *
+ * @returns List of discovered scanner devices with optional `VID:PID`.
+ * @example
+ * const devices = await listBarcodeDevices();
+ */
+export async function listBarcodeDevices(): Promise<BarcodeDeviceInfo[]> {
+  const invoke = requireTauriInvoke();
+  return invoke<BarcodeDeviceInfo[]>('list_barcode_devices');
+}
+
+/**
+ * Starts or reconfigures the native background barcode capture listener (`serial` or `raw_hid`).
+ *
+ * @param overrideConfig - Optional unsaved barcode capture mode/port/VID:PID override.
+ * @returns `true` if a background listener thread is active (`false` for `wedge` mode).
+ * @example
+ * await startBarcodeListener({ barcode_hid_mode: 'raw_hid', barcode_hid_vid_pid: '05e0:1200' });
+ */
+export async function startBarcodeListener(
+  overrideConfig?: BarcodeOverride | null
+): Promise<boolean> {
+  const invoke = requireTauriInvoke();
+  return invoke<boolean>('start_barcode_listener', { overrideConfig: overrideConfig ?? null });
 }

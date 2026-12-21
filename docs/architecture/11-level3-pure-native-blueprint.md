@@ -6,13 +6,12 @@ Level 3 transitions Fahinex POS from a Tauri v2 WebView shell (`desktop/`) into 
 
 ### 1.1 Non-Negotiable Product & Domain Invariants
 
-1. **Permanent Retirement of Bon/Kasbon**: Consistent with commit `65033ff` and `app/app/api/sales/route.ts`, `BON`, `KASBON`, and `DEBT` remain **permanently retired**.
-   - **Online mode** supports strictly **`CASH`**, **`QRIS`**, **`TRANSFER`**, and **`SPLIT`** (with `TRANSFER` and `SPLIT` gated by `StoreSettings` flags from migration `029_payment_and_device_settings.sql`).
-   - **Offline cold-start mode & SQLite WAL outbox** support **`CASH` ONLY** (`OutboxSalePayload.payment_method == "CASH"`).
-   - Zero Bon/Kasbon UI screens, debt ledgers, SQLite columns, or API calls may exist in Level 3.
-2. **Strict Warung vs. Agent Ledger Separation**: Mirroring `01-system-architecture.md` § 7 and `db/init/001_schema.sql`, `warung.*` retail sales and `agent.*` AmarthaFin virtual float transactions operate as isolated domain modules and views—never merged into a single blended revenue figure.
-3. **Offline Privilege Safety**: Because local SQLite never stores plaintext PINs or JWT secrets, offline cold-start manual discounts are capped at `MAX_OFFLINE_MANUAL_DISCOUNT_PCT = 25%` (matching `DEFAULT_MAX_CASHIER_DISCOUNT_PCT` in `app/app/api/sales/route.ts`) or active synced `local_discounts` global promos.
-4. **Low-Spec Hardware First**: Designed around `desktop/src-tauri/src/system.rs` (`total_ram_mb <= 4096 || cpu_cores <= 2`: 2–4 GB RAM, Intel Celeron / older i3, HDD, legacy integrated GPUs).
+1. **Permanent Retirement of Bon/Kasbon & Agen PPOB / AmarthaFin**: Consistent with commit `65033ff`, `app/app/api/sales/route.ts`, and `app/lib/pos/mode.ts`, **Bon/Kasbon** (`BON`, `KASBON`, `DEBT`) and **Agen PPOB / AmarthaFin** workflows remain **permanently retired** and must never be reintroduced in UI, CLI, SQLite, or native Rust modules.
+   - **Online mode** supports strictly **`CASH`**, **`QRIS`**, **`TRANSFER`**, and **`SPLIT`** (with `TRANSFER` and `SPLIT` gated by `StoreSettings` flags from migration `029_payment_and_device_settings.sql`), across active workspace modes `Warung POS` and `Admin & Warehouse` (`app/lib/pos/mode.ts`: `'warung' | 'admin' | 'warehouse'`).
+   - **Offline cold-start mode & SQLite WAL outbox** support **`CASH` ONLY** (`OutboxSalePayload.payment_method == "CASH"`) across `Warung POS`, `Stock` (read-only), `Local Reports`, `Outbox Sync`, and `Settings/Hardware`.
+   - Zero Bon/Kasbon or Agen PPOB / AmarthaFin UI screens, debt/float ledgers, SQLite columns, or API calls may exist in Level 3.
+2. **Offline Privilege Safety**: Because local SQLite never stores plaintext PINs or JWT secrets, offline cold-start manual discounts are capped at `MAX_OFFLINE_MANUAL_DISCOUNT_PCT = 25%` (matching `DEFAULT_MAX_CASHIER_DISCOUNT_PCT` in `app/app/api/sales/route.ts`) or active synced `local_discounts` global promos.
+3. **Low-Spec Hardware First**: Designed around `desktop/src-tauri/src/system.rs` (`total_ram_mb <= 4096 || cpu_cores <= 2`: 2–4 GB RAM, Intel Celeron / older i3, HDD, legacy integrated GPUs).
 
 ---
 
@@ -43,7 +42,7 @@ Cargo.toml                          # Workspace root ([workspace.members])
 │   │   └── src/preview.rs          # Structured line-by-line thermal preview model for UI canvas
 │   │
 │   ├── pos-sync/                   # Reused from Level 1/2 offline_sync.rs + online REST client
-│   │   ├── src/session.rs          # 0600 OS-user-private sync-session.dat (zero PIN/JWT in SQLite)
+│   │   ├── src/session.rs          # SessionVault / OsKeyringVault (OS Credential Vault) + legacy sync-session.dat migration (zero PIN/JWT/session in SQLite)
 │   │   ├── src/client.rs           # ureq (rustls-tls) client for /api/auth/login, /api/sales, /api/cashier-sessions
 │   │   ├── src/engine.rs           # Single-flight FIFO push + catalog pull + pending stock subtraction
 │   │   └── src/updater.rs          # Ed25519/Minisign signed self-updater via HTTPS endpoints
@@ -56,7 +55,7 @@ Cargo.toml                          # Workspace root ([workspace.members])
 │       ├── src/state.rs            # Unidirectional Elm AppModel + Msg + Update
 │       ├── src/subscriptions.rs    # HID scanner <35ms, hotkeys, 45s background sync tick, kiosk guard
 │       ├── src/tray_kiosk.rs       # Native tray icon (tray-icon) + fullscreen/always-on-top + Ctrl+Shift+K
-│       └── src/views/              # Login, WarungWorkspace, AgentWorkspace, PaymentModal, OutboxDrawer, Settings
+│       └── src/views/              # Login, WarungWorkspace, StockView, LocalReportsView, OutboxSyncView, SettingsHardware
 │
 └── desktop/src-tauri/              # Level 2 Tauri v2 thin IPC adapter calling pos-core/sqlite/printer/sync
 ```
@@ -108,7 +107,7 @@ Level 3 implements The Elm Architecture (`Model -> Msg -> Update -> Task -> View
 
 ```rust
 pub struct AppModel {
-    pub route: ActiveRoute,               // BootSplash | Login | WarungPos | AgentPos | Reports | Settings
+    pub route: ActiveRoute,               // BootSplash | Login | WarungPos | Stock | LocalReports | OutboxSync | Settings
     pub connectivity: ConnectivityState,  // Online | OfflineColdStart | Syncing
     pub theme_mode: ThemeMode,            // ObsidianDark (default) | NeutralSlateLight
     pub system_profile: SystemProfile,    // LowSpecMode status & RAM/CPU metadata
@@ -116,10 +115,10 @@ pub struct AppModel {
     pub active_shift: Option<CashierSessionSummary>,
     pub store_settings: StoreSettings,    // split_payment_enabled, transfer_payment_enabled, receipt_paper_width
 
-    // Warung Retail State (strictly isolated from Agent)
+    // Warung Retail & Stock State
     pub warung: WarungPosState,           // cart, search_query, search_results, payment_modal, manual_discount
-    // Agent Float State (strictly isolated from Warung)
-    pub agent: AgentPosState,             // float_balance, service_type, recent_txs (online only)
+    pub stock: StockViewState,            // read-only local stock & low-stock monitor
+    pub reports: LocalReportsState,       // today's WIB offline Z-report & summary
     // Shared Offline Resilience & Hardware
     pub outbox: OutboxPanelState,         // queued/conflict/dead_letter counts & entries
     pub scanner: HidScannerState,         // <35ms inter-keystroke state machine
@@ -144,7 +143,7 @@ Replicating `app/lib/keyboard/useGlobalHotkeys.ts` at the `iced::event::listen_w
 
 1. **Global Function & Modifier Keys (Always Active, Even Inside Focused Inputs)**:
    - `F1`: Switch to `WarungPos`
-   - `F2`: Switch to `AgentPos` (online mode only; displays clear offline notice if disconnected)
+   - `F2`: Switch to `Stock` (local read-only stock monitor; `Admin & Warehouse` controls when online)
    - `F3` / `F4`: Reports (owner-gated) / Clear Cart (with confirmation modal)
    - `F6`–`F10`: Quick-pick focus, Hold/Recall Cart, Outbox Drawer, Sync Now, Printer/Settings
    - `Alt+1` / `Alt+2` / `Alt+3` / `Alt+4`: Select `CASH` / `QRIS` / `TRANSFER` / `SPLIT` (ignoring disabled online methods when offline)
@@ -194,7 +193,7 @@ Replicating `app/lib/keyboard/useGlobalHotkeys.ts` at the `iced::event::listen_w
 ### 6.2 Credential & Transport Security
 
 - **Zero Secrets in SQLite**: SQLite WAL stores only non-sensitive operational snapshots (`local_scopes`, `local_products`, `local_discounts`, `local_store_settings`, `offline_outbox`). Plaintext PINs, passwords, and JWT secrets are **never** written to SQLite.
-- **Session Storage (`0600`)**: Sync `pos_session` cookie lives exclusively in an OS-user-private `sync-session.dat` file (`chmod 0600` on Unix / user-profile AppData ACL on Windows) or in-memory state. Logout (`offline_sync_logout`) deletes `sync-session.dat` and wipes catalog tables inside `BEGIN IMMEDIATE` while preserving unsynced `offline_outbox` entries.
+- **OS Credential Vault (`SessionVault` / `OsKeyringVault`)**: Sync `pos_session` cookie and PBKDF2 kiosk exit PIN hash live exclusively in the OS Credential Vault (`"com.fahinex.pos"` via Windows Credential Manager, macOS Keychain, or Linux Secret Service) or in-memory test vault (`MemorySessionVault`). Any legacy `sync-session.dat` file is automatically migrated once into `OsKeyringVault` and wiped/deleted. Logout (`offline_sync_logout`) deletes the vault `pos_session` entry (plus any lingering `sync-session.dat`) and wipes catalog/customer PII tables inside `BEGIN IMMEDIATE` while preserving unsynced `offline_outbox` entries.
 - **Strict URL & TLS Policy**: `pos_core::config` enforces `https://` for remote POS servers and all release updater endpoints (`http://` allowed solely for `localhost`, `127.0.0.1`, `::1`, or RFC1918 LAN IPv4 for local server deployments), rejecting embedded `user:pass@` URLs.
 - **Signed Auto-Updater (`pos-updater`)**: Verifies Ed25519/Minisign signatures (`TAURI_SIGNING_PUBLIC_KEY` / `FAHINEX_UPDATER_PUBKEY` format compatibility) over `https://` before atomic binary replacement. Private keys live strictly in CI secrets.
 
@@ -211,5 +210,5 @@ Replicating `app/lib/keyboard/useGlobalHotkeys.ts` at the `iced::event::listen_w
 | **Phase 0: Workspace & Crate Extraction** | Split `desktop/src-tauri/src/{config,system,sqlite_wal,outbox,offline_catalog,offline_sync,printer,updater}.rs` into `crates/pos-core`, `pos-sqlite-wal`, `pos-printer-escpos`, `pos-sync`. Keep `desktop/src-tauri` as a thin Tauri IPC wrapper. | `cargo test --workspace` passes; zero regression in Level 2 Tauri builds on Win/macOS/Linux. |
 | **Phase 1: Core Domain Parity** | Port `computeUnitPrice` (`cart-stock.ts`), `id-ID` `Rp` formatter, 25% offline discount cap, `<35ms` HID scanner state machine, and native ESC/POS builder (`escpos.ts`) into `pos-core` & `pos-printer-escpos`. | Golden-vector unit tests confirm 100% numeric/byte parity between TypeScript and Rust (`0` `409 price_mismatch` on sync). |
 | **Phase 2: `iced` Shell & Offline Cash MVP** | Build `crates/pos-desktop-native` with auto `wgpu` -> `tiny-skia` fallback, `DESIGN.md` Obsidian/Light themes, embedded fonts, `WarungPos` offline `CASH` checkout, Outbox drawer, and thermal preview. | Cold start `< 300 ms`, idle RSS `< 50 MB`, binary `< 25 MB` measured on 2–4 GB Celeron test rig; full keyboard-only offline sale + print verified. |
-| **Phase 3: Online Modes & Agent Mode** | Implement online `CASH`/`QRIS`/`TRANSFER`/`SPLIT` checkout (`POST /api/sales`), shift open/close (`/api/cashier-sessions/open`), QRIS modal, and isolated `AgentPos` workspace (`agent.*`). Confirm Bon/Kasbon remains non-existent. | End-to-end integration tests against Next.js/PostgreSQL verify Warung/Agent isolation and zero Bon/Kasbon codepaths. |
+| **Phase 3: Online Modes, Admin & Warehouse** | Implement online `CASH`/`QRIS`/`TRANSFER`/`SPLIT` checkout (`POST /api/sales`), shift open/close (`/api/cashier-sessions/open`), QRIS modal, and online `Admin & Warehouse` views. Confirm retired Bon/Kasbon and Agen PPOB / AmarthaFin remain non-existent. | End-to-end integration tests against Next.js/PostgreSQL verify online payment parity and zero retired module codepaths. |
 | **Phase 4: Kiosk, Updater & Canary Rollout** | Wire `tray-icon`, `Ctrl+Shift+K` kiosk mode, and Ed25519 signed self-updater; ship parallel Level 3 canary installers (`nsis`, `dmg`, `deb`, `appimage`) alongside Level 2 before retiring WebView builds. | Signed update roundtrip succeeds on Win/macOS/Linux; 7-day counter soak test shows zero memory leaks or outbox loss. |

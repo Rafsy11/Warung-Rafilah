@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-offline-search-customers"
+description = "Enables the offline_search_customers command without any pre-configured scope."
+commands.allow = ["offline_search_customers"]
+
+[[permission]]
+identifier = "deny-offline-search-customers"
+description = "Denies the offline_search_customers command without any pre-configured scope."
+commands.deny = ["offline_search_customers"]

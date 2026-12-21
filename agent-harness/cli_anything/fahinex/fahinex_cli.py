@@ -1715,6 +1715,33 @@ def desktop_config_show(ctx: CliContext) -> None:
 @click.option("--updater-endpoint", "updater_endpoints", multiple=True, help="HTTPS updater manifest URL (repeatable).")
 @click.option("--clear-updater-endpoints", is_flag=True, default=False, help="Clear configured updater manifest endpoints.")
 @click.option("--updater-pubkey", default=None, help="Minisign public key string for signed updates.")
+@click.option("--autostart/--no-autostart", "autostart_enabled", default=None, help="Enable or disable OS login autostart.")
+@click.option("--scale-enabled/--no-scale-enabled", "scale_enabled", default=None, help="Enable or disable RS-232 digital scale.")
+@click.option("--scale-port", default=None, help="Serial COM/tty port for digital scale.")
+@click.option("--scale-baud-rate", type=int, default=None, help="Digital scale baud rate (300-921600).")
+@click.option(
+    "--scale-protocol",
+    type=click.Choice(list(desktop_ops.VALID_SCALE_PROTOCOLS)),
+    default=None,
+    help="Digital scale protocol: auto, cas, toledo, or generic.",
+)
+@click.option(
+    "--customer-display-mode",
+    type=click.Choice(list(desktop_ops.VALID_CUSTOMER_DISPLAY_MODES)),
+    default=None,
+    help="Customer display mode: off, serial_vfd, or secondary_window.",
+)
+@click.option("--customer-display-port", default=None, help="Serial COM/tty port for VFD pole display.")
+@click.option("--customer-display-baud-rate", type=int, default=None, help="VFD pole display baud rate (300-921600).")
+@click.option(
+    "--barcode-hid-mode",
+    type=click.Choice(list(desktop_ops.VALID_BARCODE_HID_MODES)),
+    default=None,
+    help="Barcode scanner capture mode: wedge, serial, or raw_hid.",
+)
+@click.option("--barcode-serial-port", default=None, help="Serial COM/tty port for barcode scanner.")
+@click.option("--barcode-baud-rate", type=int, default=None, help="Serial barcode scanner baud rate (300-921600).")
+@click.option("--barcode-hid-vid-pid", default=None, help="Pinned USB HID scanner VID:PID (e.g. 05e0:1200).")
 @click.pass_obj
 def desktop_config_set(
     ctx: CliContext,
@@ -1734,6 +1761,18 @@ def desktop_config_set(
     updater_endpoints: tuple[str, ...],
     clear_updater_endpoints: bool,
     updater_pubkey: str | None,
+    autostart_enabled: bool | None,
+    scale_enabled: bool | None,
+    scale_port: str | None,
+    scale_baud_rate: int | None,
+    scale_protocol: str | None,
+    customer_display_mode: str | None,
+    customer_display_port: str | None,
+    customer_display_baud_rate: int | None,
+    barcode_hid_mode: str | None,
+    barcode_serial_port: str | None,
+    barcode_baud_rate: int | None,
+    barcode_hid_vid_pid: str | None,
 ) -> None:
     """Validate and atomically update local desktop-config.json."""
     patch: dict[str, Any] = {}
@@ -1769,6 +1808,30 @@ def desktop_config_set(
         patch["updater_endpoints"] = list(updater_endpoints)
     if updater_pubkey is not None:
         patch["updater_pubkey"] = updater_pubkey
+    if autostart_enabled is not None:
+        patch["autostart_enabled"] = autostart_enabled
+    if scale_enabled is not None:
+        patch["scale_enabled"] = scale_enabled
+    if scale_port is not None:
+        patch["scale_port"] = scale_port
+    if scale_baud_rate is not None:
+        patch["scale_baud_rate"] = scale_baud_rate
+    if scale_protocol is not None:
+        patch["scale_protocol"] = scale_protocol
+    if customer_display_mode is not None:
+        patch["customer_display_mode"] = customer_display_mode
+    if customer_display_port is not None:
+        patch["customer_display_port"] = customer_display_port
+    if customer_display_baud_rate is not None:
+        patch["customer_display_baud_rate"] = customer_display_baud_rate
+    if barcode_hid_mode is not None:
+        patch["barcode_hid_mode"] = barcode_hid_mode
+    if barcode_serial_port is not None:
+        patch["barcode_serial_port"] = barcode_serial_port
+    if barcode_baud_rate is not None:
+        patch["barcode_baud_rate"] = barcode_baud_rate
+    if barcode_hid_vid_pid is not None:
+        patch["barcode_hid_vid_pid"] = barcode_hid_vid_pid
     if not patch:
         _handle_error(ctx, ValueError("Sertakan minimal satu opsi untuk diperbarui."))
     try:

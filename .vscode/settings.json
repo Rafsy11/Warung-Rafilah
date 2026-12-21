@@ -2,5 +2,6 @@
   "css.lint.unknownAtRules": "ignore",
   "python.terminal.useEnvFile": true,
   "python.defaultInterpreterPath": "C:\\Users\\lenov\\AppData\\Local\\Python\\pythoncore-3.15-64\\python.exe",
-  "python.analysis.extraPaths": ["./agent-harness"]
+  "python.analysis.extraPaths": ["./agent-harness"],
+  "git.ignoreLimitWarning": true
 }
