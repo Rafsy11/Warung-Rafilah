@@ -25,11 +25,7 @@ import {
   offlineCheckoutCash,
   offlineGetBootstrap,
   offlineGetLocalDailyReport,
-  offlineGetLoyaltyProgram,
-  offlineListDiscounts,
   offlineLookupBarcode,
-  offlineOpenShift,
-  offlineSearchCustomers,
   offlineSearchProducts,
   offlineSyncLogin,
   offlineSyncLogout,
@@ -308,7 +304,6 @@ test('tauri-bridge exposes Track 1 outbox/kiosk/updater and Track 2 offline IPC 
     );
     await offlineSearchProducts('t1:o1', 'kopi', 20);
     await offlineLookupBarcode('t1:o1', '899001');
-    await offlineListDiscounts('t1:o1');
     await offlineCheckoutCash({
       scope_key: 't1:o1',
       cashier_name: 'Kasir 1',
@@ -321,7 +316,6 @@ test('tauri-bridge exposes Track 1 outbox/kiosk/updater and Track 2 offline IPC 
     await offlineSyncLogin('kasir', '123456');
     await offlineSyncLogout();
     await offlineSyncNow('t1:o1');
-    await offlineOpenShift(150000);
 
     assert.deepEqual(
       calls.map(c => c.cmd),
@@ -344,12 +338,10 @@ test('tauri-bridge exposes Track 1 outbox/kiosk/updater and Track 2 offline IPC 
         'offline_cache_snapshot',
         'offline_search_products',
         'offline_lookup_barcode',
-        'offline_list_discounts',
         'offline_checkout_cash',
         'offline_sync_login',
         'offline_sync_logout',
         'offline_sync_now',
-        'offline_open_shift',
       ]
     );
 
@@ -392,10 +384,6 @@ test('tauri-bridge exposes Track 1 outbox/kiosk/updater and Track 2 offline IPC 
         discounts: [],
         storeSettingsJson: '{"receipt_paper_width":58}',
       },
-    });
-    assert.deepEqual(calls[23], {
-      cmd: 'offline_open_shift',
-      args: { startingCash: 150000 },
     });
   } finally {
     if (originalWindow === undefined) {
@@ -612,7 +600,7 @@ test('desktop/ui/pos-app.js keeps #sync-login-form visible after auth_required e
               },
             };
           }
-          if (cmd === 'offline_search_products' || cmd === 'offline_list_discounts' || cmd === 'outbox_list_sales') {
+          if (cmd === 'offline_search_products' || cmd === 'outbox_list_sales') {
             return [];
           }
           if (cmd === 'outbox_summary') {
@@ -759,8 +747,6 @@ test('tauri-bridge exposes Track 3 kiosk PIN, autostart, logs, offline parity, a
     await getAutostartStatus();
     await setAutostartEnabled(true);
     await getLogDiagnostics(50);
-    await offlineSearchCustomers('t1:o1', 'budi', 15);
-    await offlineGetLoyaltyProgram('t1:o1');
     await offlineGetLocalDailyReport('t1:o1');
     await readScaleWeight({ scale_port: 'COM4', scale_protocol: 'cas' });
     await tareScale();
@@ -782,8 +768,6 @@ test('tauri-bridge exposes Track 3 kiosk PIN, autostart, logs, offline parity, a
         'get_autostart_status',
         'set_autostart_enabled',
         'get_log_diagnostics',
-        'offline_search_customers',
-        'offline_get_loyalty_program',
         'offline_get_local_daily_report',
         'read_scale_weight',
         'tare_scale',
@@ -807,8 +791,8 @@ test('tauri-bridge exposes Track 3 kiosk PIN, autostart, logs, offline parity, a
       },
     });
     assert.deepEqual(calls[8], {
-      cmd: 'offline_search_customers',
-      args: { scopeKey: 't1:o1', query: 'budi', limit: 15 },
+      cmd: 'offline_get_local_daily_report',
+      args: { scopeKey: 't1:o1' },
     });
   } finally {
     if (originalWindow === undefined) {
@@ -819,13 +803,28 @@ test('tauri-bridge exposes Track 3 kiosk PIN, autostart, logs, offline parity, a
   }
 });
 
-test('desktop/ui/pos-app.js supports attach-to-earn loyalty checkout, scale read, local stock, and local daily report', async () => {
+test('desktop/ui/pos-app.js runs single-screen cash register, blocks logout with pending outbox, and shows daily summary in outbox modal', async () => {
   const source = await readFile(path.resolve('../desktop/ui/pos-app.js'), 'utf8');
   const posHtml = await readFile(path.resolve('../desktop/ui/pos.html'), 'utf8');
 
   // Permanent domain exclusion check in desktop UI
   for (const forbidden of [/kasbon/i, /\bbon\b/i, /amarthafin/i, /agentpos/i]) {
     assert.equal(forbidden.test(posHtml), false, `Forbidden domain term matched ${forbidden}`);
+  }
+  // Trimmed unnecessary offline UI elements check
+  for (const removedId of [
+    'pos-mode-navigation',
+    'panel-stock',
+    'panel-report',
+    'panel-diag',
+    'pos-loyalty-disclosure-btn',
+    'customer-search-input',
+    'offline-promo-pills',
+    'open-shift-form',
+    'btn-sync-logout',
+    'btn-bulk-remove-cart',
+  ]) {
+    assert.equal(posHtml.includes(`id="${removedId}"`), false, `Removed element ${removedId} must not exist in pos.html`);
   }
 
   class MockClassList {
@@ -1000,29 +999,6 @@ test('desktop/ui/pos-app.js supports attach-to-earn loyalty checkout, scale read
               },
             ];
           }
-          if (cmd === 'offline_get_loyalty_program') {
-            return {
-              enabled: true,
-              program_name: 'Kartu Stempel Demo',
-              stamps_target: 10,
-              min_spend_per_stamp: 10000,
-              reward_discount_amount: 5000,
-              earn_on_redemption: false,
-            };
-          }
-          if (cmd === 'offline_search_customers') {
-            return [
-              {
-                id: '22222222-2222-4222-8222-222222222222',
-                name: 'Ibu Siti',
-                phone: '08123456789',
-                phone_normalized: '08123456789',
-                stamp_balance: 4,
-                lifetime_stamps: 14,
-                total_visits: 5,
-              },
-            ];
-          }
           if (cmd === 'read_scale_weight') {
             return {
               weight_kg: 2.0,
@@ -1067,13 +1043,14 @@ test('desktop/ui/pos-app.js supports attach-to-earn loyalty checkout, scale read
               ],
             };
           }
-          if (cmd === 'get_log_diagnostics') {
+          if (cmd === 'outbox_summary') {
             return {
-              log_dir: 'C:\\logs',
-              active_log_path: 'C:\\logs\\fahinex-pos.log',
-              active_log_bytes: 128,
-              recent_lines: ['[INFO] ready'],
-              crash_files: [],
+              scope_key: 't1:o1',
+              queued_count: 1,
+              syncing_count: 0,
+              conflict_count: 0,
+              dead_letter_count: 0,
+              synced_count: 0,
             };
           }
           return [];
@@ -1088,38 +1065,29 @@ test('desktop/ui/pos-app.js supports attach-to-earn loyalty checkout, scale read
 
   await new Promise(resolve => setTimeout(resolve, 30));
 
-  // Add catalog product, read scale weight (qty 2), attach customer, and pay cash
+  // Add catalog product, read scale weight (qty 2), and pay cash (no customer PII offline)
   assert.equal(getEl('catalog-list').children.length, 1);
   await getEl('catalog-list').children[0].dispatchAsync('click');
   await getEl('btn-read-scale').dispatchAsync('click');
   await new Promise(resolve => setTimeout(resolve, 15));
   assert.equal(getEl('scale-weight-badge').textContent, '2.000 kg');
 
-  getEl('customer-search-input').value = 'Siti';
-  await getEl('btn-search-customer').dispatchAsync('click');
-  await new Promise(resolve => setTimeout(resolve, 15));
-  assert.equal(getEl('customer-results-list').children.length, 1);
-  await getEl('customer-results-list').children[0].dispatchAsync('click');
-
   getEl('input-cash-received').value = '50000';
   await getEl('btn-pay-cash').dispatchAsync('click');
   await new Promise(resolve => setTimeout(resolve, 25));
 
   assert.equal(checkoutInputs.length, 1);
-  assert.equal(checkoutInputs[0].customer_id, '22222222-2222-4222-8222-222222222222');
+  assert.equal(checkoutInputs[0].customer_id, null);
   assert.equal(checkoutInputs[0].redeem_loyalty_reward, false);
   assert.equal(checkoutInputs[0].total_amount, 30000);
 
-  // Switch tabs to Stock, Report, and Diagnostics
-  await getEl('tab-btn-stock').dispatchAsync('click');
-  await new Promise(resolve => setTimeout(resolve, 15));
-  assert.equal(getEl('stock-total-sku').textContent, '1 SKU');
-
-  await getEl('tab-btn-report').dispatchAsync('click');
-  await new Promise(resolve => setTimeout(resolve, 15));
-  assert.equal(getEl('report-tx-count').textContent, '1');
-
-  await getEl('tab-btn-diag').dispatchAsync('click');
-  await new Promise(resolve => setTimeout(resolve, 15));
-  assert.ok(invokeCalls.some(c => c.cmd === 'get_log_diagnostics'));
+  // Open outbox modal -> daily summary rendered & logout hard-blocked while pending > 0
+  await getEl('btn-open-outbox').dispatchAsync('click');
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(getEl('outbox-daily-tx-count').textContent, '1');
+  assert.equal(getEl('outbox-daily-pending-count').textContent, '1');
+  assert.equal(getEl('btn-account-logout').disabled, true);
+  await getEl('btn-account-logout').dispatchAsync('click');
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(invokeCalls.some(c => c.cmd === 'offline_sync_logout'), false);
 });

@@ -13,9 +13,8 @@ use config::{
 };
 use kiosk::KioskState;
 use offline_catalog::{
-    LocalCustomerRecord, LocalDailyReportSummary, LocalDiscountInput, LocalDiscountRecord,
-    LocalLoyaltyProgramRecord, LocalProductInput, LocalProductRecord, LocalScopeInput,
-    OfflineBootstrapPayload, OfflineCashCheckoutInput, OfflineCashCheckoutResult,
+    LocalDailyReportSummary, LocalDiscountInput, LocalProductInput, LocalProductRecord,
+    LocalScopeInput, OfflineBootstrapPayload, OfflineCashCheckoutInput, OfflineCashCheckoutResult,
     OfflineCatalogStore,
 };
 use offline_sync::{
@@ -1017,17 +1016,6 @@ async fn offline_lookup_barcode(
 }
 
 #[tauri::command]
-async fn offline_list_discounts(
-    scope_key: String,
-    state: State<'_, AppState>,
-) -> Result<Vec<LocalDiscountRecord>, String> {
-    let catalog = state.catalog.clone();
-    tauri::async_runtime::spawn_blocking(move || catalog.list_discounts(&scope_key))
-        .await
-        .map_err(|err| format!("Task offline_list_discounts gagal: {err}"))?
-}
-
-#[tauri::command]
 async fn offline_checkout_cash(
     input: OfflineCashCheckoutInput,
     state: State<'_, AppState>,
@@ -1036,30 +1024,6 @@ async fn offline_checkout_cash(
     tauri::async_runtime::spawn_blocking(move || catalog.checkout_cash(input))
         .await
         .map_err(|err| format!("Task offline_checkout_cash gagal: {err}"))?
-}
-
-#[tauri::command]
-async fn offline_search_customers(
-    scope_key: String,
-    query: String,
-    limit: Option<usize>,
-    state: State<'_, AppState>,
-) -> Result<Vec<LocalCustomerRecord>, String> {
-    let catalog = state.catalog.clone();
-    tauri::async_runtime::spawn_blocking(move || catalog.search_customers(&scope_key, &query, limit))
-        .await
-        .map_err(|err| format!("Task offline_search_customers gagal: {err}"))?
-}
-
-#[tauri::command]
-async fn offline_get_loyalty_program(
-    scope_key: String,
-    state: State<'_, AppState>,
-) -> Result<Option<LocalLoyaltyProgramRecord>, String> {
-    let catalog = state.catalog.clone();
-    tauri::async_runtime::spawn_blocking(move || catalog.get_loyalty_program(&scope_key))
-        .await
-        .map_err(|err| format!("Task offline_get_loyalty_program gagal: {err}"))?
 }
 
 #[tauri::command]
@@ -1130,22 +1094,6 @@ async fn offline_sync_now(
     })
     .await
     .map_err(|err| format!("Task offline_sync_now gagal: {err}"))?
-}
-
-#[tauri::command]
-async fn offline_open_shift(
-    starting_cash: f64,
-    state: State<'_, AppState>,
-) -> Result<serde_json::Value, String> {
-    let server_url = state
-        .config
-        .lock()
-        .map(|cfg| cfg.server_url.clone())
-        .map_err(|_| "Gagal membaca konfigurasi server desktop.".to_string())?;
-    let sync = state.sync.clone();
-    tauri::async_runtime::spawn_blocking(move || sync.open_shift(&server_url, starting_cash))
-        .await
-        .map_err(|err| format!("Task offline_open_shift gagal: {err}"))?
 }
 
 #[tauri::command]
@@ -1776,16 +1724,12 @@ pub fn run() {
             offline_cache_snapshot,
             offline_search_products,
             offline_lookup_barcode,
-            offline_list_discounts,
             offline_checkout_cash,
-            offline_search_customers,
-            offline_get_loyalty_program,
             offline_get_local_daily_report,
             offline_sync_login,
             offline_sync_exchange_grant,
             offline_sync_logout,
             offline_sync_now,
-            offline_open_shift,
             read_scale_weight,
             tare_scale,
             update_customer_display,

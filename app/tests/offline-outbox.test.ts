@@ -418,7 +418,8 @@ test('offline-db and product-cache delegate to Rust SQLite WAL when isTauriDeskt
     assert.equal(snapshotArgs.scope.scope_key, scopeKey);
     assert.equal(snapshotArgs.scope.outlet_name, 'Cabang Utama');
     assert.equal(snapshotArgs.products[0]?.pricing_tiers[0]?.tier_price, 15000);
-    assert.equal(snapshotArgs.discounts[0]?.id, 'disc-1');
+    // Auto-promos are intentionally excluded from offline SQLite WAL snapshots.
+    assert.deepEqual(snapshotArgs.discounts, []);
     assert.match(snapshotArgs.storeSettingsJson, /Toko Tauri/);
   } finally {
     clearProductCache();

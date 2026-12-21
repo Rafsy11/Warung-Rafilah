@@ -13,8 +13,6 @@ pub const SCANNER_IDLE_RESET_MS: u64 = 50;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HotkeyAction {
     RouteWarung,
-    RouteStock,
-    RouteReports,
     RouteOutbox,
     RouteSettings,
     FocusSearch,
@@ -100,11 +98,7 @@ impl RootScannerPipeline {
             }
             Key::Named(Named::F2) => {
                 self.reset();
-                return Some(ScannerAction::Hotkey(HotkeyAction::RouteStock));
-            }
-            Key::Named(Named::F3) => {
-                self.reset();
-                return Some(ScannerAction::Hotkey(HotkeyAction::RouteReports));
+                return Some(ScannerAction::Hotkey(HotkeyAction::RouteOutbox));
             }
             Key::Named(Named::F4) => {
                 self.reset();
@@ -113,10 +107,6 @@ impl RootScannerPipeline {
             Key::Named(Named::F7) => {
                 self.reset();
                 return Some(ScannerAction::Hotkey(HotkeyAction::FocusSearch));
-            }
-            Key::Named(Named::F8) => {
-                self.reset();
-                return Some(ScannerAction::Hotkey(HotkeyAction::RouteOutbox));
             }
             Key::Named(Named::F9) => {
                 self.reset();
@@ -422,6 +412,16 @@ mod tests {
                 now
             ),
             Some(ScannerAction::Hotkey(HotkeyAction::RouteWarung))
+        );
+        assert_eq!(
+            pipeline.process_key_at(
+                &Key::Named(Named::F2),
+                None,
+                Modifiers::empty(),
+                true,
+                now
+            ),
+            Some(ScannerAction::Hotkey(HotkeyAction::RouteOutbox))
         );
         assert_eq!(
             pipeline.process_key_at(

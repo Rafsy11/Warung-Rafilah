@@ -6,9 +6,7 @@
   var SEARCH_DEBOUNCE_MS = 180;
   var KASIR_SEARCH_MIN_CHARS = 2;
   var KASIR_DROPDOWN_LIMIT = 20;
-  var LOW_STOCK_THRESHOLD = 5;
   var BARCODE_DEDUP_MS = 400;
-  var MAX_SEGMENT_DOTS = 10;
   var QUICK_PICK_STORAGE_KEY = 'pos_quick_pick_open';
   var HELD_CARTS_PREFIX = 'fahinex_offline_held_carts:';
   var THEME_STORAGE_KEY = 'theme';
@@ -31,32 +29,24 @@
       synced_count: 0,
     },
     totalPendingAllScopes: 0,
+    outboxEntries: [],
     catalog: [],
     catalogCategory: 'Semua',
     quickPickOpen: false,
     searchResults: [],
     searchSelectedIdx: -1,
     browseAllOpen: false,
-    discounts: [],
     cart: [],
-    selectedCartIds: [],
     heldCarts: [],
     discount: 0,
     lastReceipt: null,
     kioskState: null,
     desktopConfig: null,
-    loyaltyProgram: null,
-    selectedCustomer: null,
-    customerResults: [],
-    loyaltyExpanded: false,
-    stockItems: [],
     localReport: null,
-    activeTab: 'panel-pos',
     utilityMenuOpen: false,
     accountMenuOpen: false,
     themePreference: 'dark',
     resolvedTheme: 'dark',
-    secondaryDisplayOpen: false,
     lastBarcodeScan: { code: '', at: 0 },
     busyCheckout: false,
     busySync: false,
@@ -64,7 +54,6 @@
 
   var searchTimer = null;
   var dropdownTimer = null;
-  var stockSearchTimer = null;
   var toastTimer = null;
   var clockTimer = null;
 
@@ -98,20 +87,12 @@
     accountEmailLine: document.getElementById('account-email-line'),
     accountPlanBadge: document.getElementById('account-plan-badge'),
     accountPendingBadge: document.getElementById('account-pending-badge'),
-    btnAccountLogin: document.getElementById('btn-account-login'),
-    btnAccountSync: document.getElementById('btn-account-sync'),
+    accountLogoutHint: document.getElementById('account-logout-hint'),
     btnAccountLogout: document.getElementById('btn-account-logout'),
     userProfilePill: document.getElementById('user-profile-pill'),
     userInitials: document.getElementById('user-initials'),
     userDisplayName: document.getElementById('user-display-name'),
-    tabBtnPos: document.getElementById('tab-btn-pos'),
-    tabBtnStock: document.getElementById('tab-btn-stock'),
-    tabBtnReport: document.getElementById('tab-btn-report'),
-    tabBtnDiag: document.getElementById('tab-btn-diag'),
     panelPos: document.getElementById('panel-pos'),
-    panelStock: document.getElementById('panel-stock'),
-    panelReport: document.getElementById('panel-report'),
-    panelDiag: document.getElementById('panel-diag'),
     barcodeScanForm: document.getElementById('barcode-scan-form'),
     searchInput: document.getElementById('barcode-search-input'),
     btnClearSearch: document.getElementById('btn-clear-search'),
@@ -128,28 +109,13 @@
     scaleWeightBadge: document.getElementById('scale-weight-badge'),
     btnOpenManual: document.getElementById('btn-open-manual'),
     btnHoldCart: document.getElementById('btn-hold-cart'),
-    btnBulkRemoveCart: document.getElementById('btn-bulk-remove-cart'),
-    bulkRemoveLabel: document.getElementById('bulk-remove-label'),
     heldCartsStrip: document.getElementById('held-carts-quick-strip'),
     heldCartsLabel: document.getElementById('held-carts-label'),
     heldCartsList: document.getElementById('held-carts-list'),
-    checkboxSelectAllCart: document.getElementById('checkbox-select-all-cart'),
     catalogMeta: document.getElementById('catalog-meta'),
     catalogList: document.getElementById('catalog-list'),
     cartList: document.getElementById('cart-list'),
     btnClearCart: document.getElementById('btn-clear-cart'),
-    loyaltyDisclosureBtn: document.getElementById('pos-loyalty-disclosure-btn'),
-    loyaltyExpandedPanel: document.getElementById('pos-loyalty-expanded-panel'),
-    btnCloseLoyalty: document.getElementById('btn-close-loyalty'),
-    customerSearchInput: document.getElementById('customer-search-input'),
-    btnSearchCustomer: document.getElementById('btn-search-customer'),
-    customerResultsList: document.getElementById('customer-results-list'),
-    selectedCustomerBox: document.getElementById('selected-customer-box'),
-    selectedCustomerName: document.getElementById('selected-customer-name'),
-    selectedCustomerStamps: document.getElementById('selected-customer-stamps'),
-    selectedCustomerStampDots: document.getElementById('selected-customer-stamp-dots'),
-    btnClearCustomer: document.getElementById('btn-clear-customer'),
-    loyaltyEarnPreview: document.getElementById('loyalty-earn-preview'),
     summarySubtotalRow: document.getElementById('summary-subtotal-row'),
     summarySubtotal: document.getElementById('summary-subtotal'),
     summaryDiscountRow: document.getElementById('summary-discount-row'),
@@ -159,7 +125,6 @@
     discountDetails: document.getElementById('pos-discount-details'),
     inputDiscount: document.getElementById('input-discount'),
     btnClearDiscount: document.getElementById('btn-clear-discount'),
-    offlinePromoPills: document.getElementById('offline-promo-pills'),
     summaryTotal: document.getElementById('summary-total'),
     inputCashReceived: document.getElementById('input-cash-received'),
     quickCashGrid: document.getElementById('quick-cash-grid'),
@@ -182,41 +147,21 @@
     btnCancelManual: document.getElementById('btn-cancel-manual'),
     outboxDialog: document.getElementById('outbox-dialog'),
     btnCloseOutbox: document.getElementById('btn-close-outbox'),
+    outboxDailyTxCount: document.getElementById('outbox-daily-tx-count'),
+    outboxDailyCashTotal: document.getElementById('outbox-daily-cash-total'),
+    outboxDailyPendingCount: document.getElementById('outbox-daily-pending-count'),
     syncScopeLabel: document.getElementById('sync-scope-label'),
     syncSummaryLabel: document.getElementById('sync-summary-label'),
     syncLoginForm: document.getElementById('sync-login-form'),
     syncUsername: document.getElementById('sync-username'),
     syncPin: document.getElementById('sync-pin'),
     btnSyncLogin: document.getElementById('btn-sync-login'),
-    openShiftForm: document.getElementById('open-shift-form'),
-    shiftStartingCash: document.getElementById('shift-starting-cash'),
-    btnOpenShift: document.getElementById('btn-open-shift'),
+    shiftRequiredNotice: document.getElementById('shift-required-notice'),
+    btnOpenOnlineForShift: document.getElementById('btn-open-online-for-shift'),
     btnSyncNow: document.getElementById('btn-sync-now'),
-    btnSyncLogout: document.getElementById('btn-sync-logout'),
+    btnExportOutboxJson: document.getElementById('btn-export-outbox-json'),
     syncStatusMessage: document.getElementById('sync-status-message'),
     outboxEntriesList: document.getElementById('outbox-entries-list'),
-    stockSearchInput: document.getElementById('stock-search-input'),
-    btnRefreshStock: document.getElementById('btn-refresh-stock'),
-    stockTotalSku: document.getElementById('stock-total-sku'),
-    stockLowCount: document.getElementById('stock-low-count'),
-    stockTableBody: document.getElementById('stock-table-body'),
-    reportDateWib: document.getElementById('report-date-wib'),
-    reportTxCount: document.getElementById('report-tx-count'),
-    reportTotalSales: document.getElementById('report-total-sales'),
-    reportTotalDiscount: document.getElementById('report-total-discount'),
-    reportPendingSync: document.getElementById('report-pending-sync'),
-    btnRefreshReport: document.getElementById('btn-refresh-report'),
-    reportTableBody: document.getElementById('report-table-body'),
-    diagKioskStatus: document.getElementById('diag-kiosk-status'),
-    diagAutostartStatus: document.getElementById('diag-autostart-status'),
-    diagHwSummary: document.getElementById('diag-hw-summary'),
-    diagCrashCount: document.getElementById('diag-crash-count'),
-    diagLogPath: document.getElementById('diag-log-path'),
-    diagCrashList: document.getElementById('diag-crash-list'),
-    diagLogLines: document.getElementById('diag-log-lines'),
-    btnDiagToggleDisplay: document.getElementById('btn-diag-toggle-display'),
-    btnDiagTareScale: document.getElementById('btn-diag-tare-scale'),
-    btnDiagRefresh: document.getElementById('btn-diag-refresh'),
   };
 
   function getInvoke() {
@@ -248,11 +193,7 @@
   }
 
   function focusBarcodeInput() {
-    if (
-      state.activeTab === 'panel-pos' &&
-      el.searchInput &&
-      typeof el.searchInput.focus === 'function'
-    ) {
+    if (el.searchInput && typeof el.searchInput.focus === 'function') {
       el.searchInput.focus();
     }
   }
@@ -289,20 +230,15 @@
       el.btnPayCash,
       el.btnSyncNow,
       el.btnSyncLogin,
-      el.btnSyncLogout,
-      el.btnOpenShift,
+      el.btnOpenOnlineForShift,
+      el.btnExportOutboxJson,
       el.btnCheckOnline,
       el.btnReprintLast,
       el.btnKickDrawer,
       el.btnKioskToggle,
       el.btnOpenLauncher,
       el.btnReadScale,
-      el.btnAccountLogin,
-      el.btnAccountSync,
       el.btnAccountLogout,
-      el.btnDiagRefresh,
-      el.btnDiagTareScale,
-      el.btnDiagToggleDisplay,
     ];
     for (var i = 0; i < disableIds.length; i += 1) {
       if (disableIds[i]) disableIds[i].disabled = true;
@@ -566,22 +502,7 @@
     if (totalAmount <= 0) return 0;
     var pctCap =
       Math.round(((totalAmount * MAX_OFFLINE_MANUAL_DISCOUNT_PCT) / PERCENT_DIVISOR) * 100) / 100;
-    var maxAllowed = pctCap;
-
-    for (var i = 0; i < state.discounts.length; i += 1) {
-      var d = state.discounts[i];
-      if (!d || d.is_active === false || d.discount_type !== 'global') continue;
-      if (Number(d.min_purchase_amount || 0) > totalAmount) continue;
-      var promoAmt =
-        d.value_type === 'percentage'
-          ? Math.round(((totalAmount * Number(d.discount_value)) / PERCENT_DIVISOR) * 100) / 100
-          : Number(d.discount_value);
-      if (promoAmt > maxAllowed) {
-        maxAllowed = promoAmt;
-      }
-    }
-
-    return Math.min(totalAmount, maxAllowed);
+    return Math.min(totalAmount, pctCap);
   }
 
   function getCartSubtotal() {
@@ -656,7 +577,6 @@
         state.cart = Array.isArray(entry.items) ? entry.items.slice() : [];
         state.discount = Number(entry.discount || 0);
         el.inputDiscount.value = formatMoneyInput(state.discount);
-        state.selectedCartIds = [];
         state.heldCarts = state.heldCarts.filter(function (h) {
           return h.id !== entry.id;
         });
@@ -703,7 +623,6 @@
     saveHeldCarts();
     state.cart = [];
     state.discount = 0;
-    state.selectedCartIds = [];
     el.inputDiscount.value = '';
     renderHeldCarts();
     renderCart();
@@ -825,13 +744,13 @@
       if (el.userProfilePill) {
         el.userProfilePill.setAttribute('title', outletLabel + ' · ' + userLabel);
       }
-      el.offlineModeBadge.textContent = 'Offline · Lokal';
+      el.offlineModeBadge.textContent = 'Offline · Tunai';
     } else {
       el.scopeSubtitle.textContent = 'Belum dipasangkan · Mode manual';
       if (el.userProfilePill) {
         el.userProfilePill.setAttribute('title', 'Belum dipasangkan — klik untuk menu akun');
       }
-      el.offlineModeBadge.textContent = 'Offline';
+      el.offlineModeBadge.textContent = 'Offline · Tunai';
     }
 
     var pendingTotal = getScopePendingCount();
@@ -866,18 +785,21 @@
       el.accountPendingBadge.textContent = pendingAll + ' transaksi belum sinkron';
       el.accountPendingBadge.classList.toggle('hidden', pendingAll <= 0);
     }
-    if (el.btnAccountLogin) {
-      el.btnAccountLogin.classList.toggle('hidden', state.paired && state.hasSyncSession && !state.authRequired);
-    }
-    if (el.btnAccountSync) {
-      el.btnAccountSync.disabled =
-        !state.paired ||
-        !state.hasSyncSession ||
-        pendingTotal <= 0 ||
-        (typeof navigator !== 'undefined' && navigator.onLine === false);
+    if (el.accountLogoutHint) {
+      var showLogoutGuard = (state.paired || state.hasSyncSession) && pendingAll > 0;
+      el.accountLogoutHint.textContent = showLogoutGuard
+        ? 'Sinkronkan ' + pendingAll + ' transaksi tertunda sebelum logout.'
+        : '';
+      el.accountLogoutHint.classList.toggle('hidden', !showLogoutGuard);
     }
     if (el.btnAccountLogout) {
-      el.btnAccountLogout.classList.toggle('hidden', !state.paired && !state.hasSyncSession);
+      var showLogout = state.paired || state.hasSyncSession;
+      el.btnAccountLogout.classList.toggle('hidden', !showLogout);
+      el.btnAccountLogout.disabled = pendingAll > 0 || !getInvoke();
+      el.btnAccountLogout.title =
+        pendingAll > 0
+          ? 'Sinkronkan ' + pendingAll + ' transaksi tertunda sebelum logout.'
+          : 'Logout & bersihkan cache katalog lokal';
     }
 
     if (el.userDisplayName) {
@@ -1186,128 +1108,6 @@
     void invoke('update_customer_display', { payload: payload }).catch(function () {});
   }
 
-  function renderLoyaltyBox() {
-    if (!el.selectedCustomerBox || !el.loyaltyEarnPreview) return;
-
-    var hasMember = Boolean(state.selectedCustomer);
-    if (el.loyaltyDisclosureBtn) {
-      el.loyaltyDisclosureBtn.classList.toggle('hidden', hasMember || state.loyaltyExpanded);
-      el.loyaltyDisclosureBtn.setAttribute(
-        'aria-expanded',
-        !hasMember && state.loyaltyExpanded ? 'true' : 'false'
-      );
-    }
-    if (el.loyaltyExpandedPanel) {
-      el.loyaltyExpandedPanel.classList.toggle('hidden', hasMember || !state.loyaltyExpanded);
-    }
-
-    if (hasMember) {
-      el.selectedCustomerBox.classList.remove('hidden');
-      if (el.selectedCustomerName) {
-        el.selectedCustomerName.textContent =
-          state.selectedCustomer.name +
-          (state.selectedCustomer.phone ? ' (' + state.selectedCustomer.phone + ')' : '');
-      }
-      var target =
-        (state.loyaltyProgram && Number(state.loyaltyProgram.stamps_target)) || 10;
-      var current = Number(state.selectedCustomer.stamp_balance || 0);
-      var subtotal = getCartSubtotal();
-      var finalTotal = Math.max(0, Math.round((subtotal - state.discount) * 100) / 100);
-      var minSpend =
-        (state.loyaltyProgram && Number(state.loyaltyProgram.min_spend_per_stamp)) || 10000;
-      var incoming = state.loyaltyProgram && state.loyaltyProgram.enabled && minSpend > 0
-        ? Math.floor(finalTotal / minSpend)
-        : 0;
-      if (el.selectedCustomerStamps) {
-        el.selectedCustomerStamps.textContent =
-          String(current) +
-          '/' +
-          String(target) +
-          ' stempel' +
-          (incoming > 0 ? ' (+' + incoming + ')' : '');
-      }
-      if (el.selectedCustomerStampDots) {
-        if (target <= MAX_SEGMENT_DOTS) {
-          var dotsWrap = document.createElement('div');
-          dotsWrap.className = 'stamp-dots-grid';
-          dotsWrap.style.gridTemplateColumns = 'repeat(' + target + ', minmax(0, 1fr))';
-          for (var d = 0; d < target; d += 1) {
-            var dot = document.createElement('span');
-            dot.className = 'stamp-dot';
-            if (d < current) dot.className += ' is-filled';
-            else if (d < current + incoming) dot.className += ' is-incoming';
-            dotsWrap.appendChild(dot);
-          }
-          el.selectedCustomerStampDots.replaceChildren(dotsWrap);
-        } else {
-          var track = document.createElement('div');
-          track.className = 'stamp-bar-track';
-          var fill = document.createElement('div');
-          fill.className = 'stamp-bar-fill';
-          fill.style.width = Math.min(100, Math.round(((current + incoming) / target) * 100)) + '%';
-          track.appendChild(fill);
-          el.selectedCustomerStampDots.replaceChildren(track);
-        }
-      }
-    } else {
-      el.selectedCustomerBox.classList.add('hidden');
-    }
-
-    var netSubtotal = getCartSubtotal();
-    var netTotal = Math.max(0, Math.round((netSubtotal - state.discount) * 100) / 100);
-    if (state.loyaltyProgram && state.loyaltyProgram.enabled) {
-      var minSp = Number(state.loyaltyProgram.min_spend_per_stamp || 10000);
-      var estStamps = minSp > 0 ? Math.floor(netTotal / minSp) : 0;
-      el.loyaltyEarnPreview.textContent = hasMember
-        ? 'Estimasi +' +
-          estStamps +
-          ' stempel saat sinkron (penukaran hadiah hanya online).'
-        : state.loyaltyProgram.program_name +
-          ' aktif · Min ' +
-          formatRp(minSp) +
-          '/stempel (penukaran hadiah hanya online).';
-    } else {
-      el.loyaltyEarnPreview.textContent =
-        'Kaitkan member untuk catat stempel saat sinkron (penukaran hadiah hanya online).';
-    }
-  }
-
-  function renderOfflinePromoPills() {
-    if (!el.offlinePromoPills) return;
-    var subtotal = getCartSubtotal();
-    var globals = [];
-    for (var i = 0; i < state.discounts.length; i += 1) {
-      var d = state.discounts[i];
-      if (d && d.is_active !== false && d.discount_type === 'global') {
-        globals.push(d);
-      }
-    }
-    var pills = globals.slice(0, 3).map(function (promo) {
-      var meetsMin = !promo.min_purchase_amount || subtotal >= Number(promo.min_purchase_amount);
-      var b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'promo-pill-btn';
-      b.disabled = !meetsMin;
-      b.textContent =
-        promo.name +
-        ' (' +
-        (promo.value_type === 'percentage'
-          ? promo.discount_value + '%'
-          : formatRp(promo.discount_value)) +
-        ')';
-      b.addEventListener('click', function () {
-        var amount =
-          promo.value_type === 'percentage'
-            ? Math.round((subtotal * Number(promo.discount_value)) / PERCENT_DIVISOR)
-            : Number(promo.discount_value);
-        el.inputDiscount.value = formatMoneyInput(Math.min(computeMaxAllowedDiscount(subtotal), amount));
-        renderSummary();
-      });
-      return b;
-    });
-    el.offlinePromoPills.replaceChildren.apply(el.offlinePromoPills, pills);
-  }
-
   function renderQuickCashGrid(finalTotal, received) {
     if (!el.quickCashGrid) return;
     var options = quickCashOptions(finalTotal);
@@ -1342,9 +1142,7 @@
       el.inputDiscount.value = formatMoneyInput(maxAllowed);
       if (subtotal > 0) {
         showToast(
-          'Diskon offline maksimal ' +
-            MAX_OFFLINE_MANUAL_DISCOUNT_PCT +
-            '% atau sesuai promo global aktif.',
+          'Diskon manual offline maksimal ' + MAX_OFFLINE_MANUAL_DISCOUNT_PCT + '%.',
           'warning'
         );
       }
@@ -1368,7 +1166,7 @@
     }
     if (el.discountSummaryLabel) {
       el.discountSummaryLabel.textContent =
-        state.discount > 0 ? 'Diskon diterapkan' : 'Tambahkan diskon';
+        state.discount > 0 ? 'Diskon diterapkan' : 'Tambahkan diskon manual';
     }
     if (el.discountSummaryVal) {
       var isDiscOpen = Boolean(el.discountDetails && el.discountDetails.open);
@@ -1411,8 +1209,6 @@
     }
 
     renderQuickCashGrid(finalTotal, received);
-    renderOfflinePromoPills();
-    renderLoyaltyBox();
 
     if (state.cart.length > 0) {
       var lastItem = state.cart[state.cart.length - 1];
@@ -1429,30 +1225,14 @@
     }
   }
 
-  function syncCartSelectionControls() {
-    var activeIds = state.cart.map(function (it) {
-      return it.id;
-    });
-    state.selectedCartIds = state.selectedCartIds.filter(function (id) {
-      return activeIds.indexOf(id) >= 0;
-    });
+  function syncCartActionControls() {
     var hasItems = state.cart.length > 0;
     if (el.btnHoldCart) el.btnHoldCart.classList.toggle('hidden', !hasItems);
     if (el.btnClearCart) el.btnClearCart.classList.toggle('hidden', !hasItems);
-    if (el.checkboxSelectAllCart) {
-      el.checkboxSelectAllCart.classList.toggle('hidden', !hasItems);
-      el.checkboxSelectAllCart.checked =
-        hasItems && state.selectedCartIds.length === state.cart.length;
-    }
-    if (el.btnBulkRemoveCart && el.bulkRemoveLabel) {
-      var count = state.selectedCartIds.length;
-      el.btnBulkRemoveCart.classList.toggle('hidden', count === 0);
-      el.bulkRemoveLabel.textContent = 'Hapus (' + count + ')';
-    }
   }
 
   function renderCart() {
-    syncCartSelectionControls();
+    syncCartActionControls();
 
     if (state.cart.length === 0) {
       state.discount = 0;
@@ -1491,34 +1271,17 @@
     }
 
     var rowGroups = state.cart.map(function (item, index) {
-      var isSelected = state.selectedCartIds.indexOf(item.id) >= 0;
       var hasCap = !item.is_manual && typeof item.maxStock === 'number';
       var isOut = hasCap && item.maxStock <= 0;
       var isAtMax = hasCap && item.qty >= item.maxStock;
       var isAtMin = item.qty <= 1;
 
       var group = document.createElement('div');
-      group.className = 'cart-row-group' + (isSelected ? ' is-selected' : '');
+      group.className = 'cart-row-group';
 
-      // Desktop 6-Column Grid Row
+      // Desktop 5-Column Grid Row
       var row = document.createElement('article');
       row.className = 'cart-table-view cart-row-desktop';
-
-      var checkCol = document.createElement('div');
-      checkCol.className = 'col-check';
-      var cb = document.createElement('input');
-      cb.type = 'checkbox';
-      cb.className = 'cart-checkbox';
-      cb.checked = isSelected;
-      cb.setAttribute('aria-label', 'Pilih ' + item.name);
-      cb.addEventListener('change', function () {
-        var pos = state.selectedCartIds.indexOf(item.id);
-        if (cb.checked && pos < 0) state.selectedCartIds.push(item.id);
-        else if (!cb.checked && pos >= 0) state.selectedCartIds.splice(pos, 1);
-        syncCartSelectionControls();
-        group.classList.toggle('is-selected', cb.checked);
-      });
-      checkCol.appendChild(cb);
 
       var barcodeCol = document.createElement('div');
       barcodeCol.className = 'cart-row-barcode';
@@ -1629,7 +1392,6 @@
       subCol.appendChild(subText);
       subCol.appendChild(delBtn);
 
-      row.appendChild(checkCol);
       row.appendChild(barcodeCol);
       row.appendChild(nameCol);
       row.appendChild(qtyCol);
@@ -1741,23 +1503,6 @@
       loadHeldCarts();
       renderHeldCarts();
 
-      if (state.paired) {
-        var extra = await Promise.all([
-          invoke('offline_list_discounts', { scopeKey: state.scopeKey }).catch(function () {
-            return [];
-          }),
-          invoke('offline_get_loyalty_program', { scopeKey: state.scopeKey }).catch(function () {
-            return null;
-          }),
-        ]);
-        state.discounts = extra[0] || [];
-        state.loyaltyProgram = extra[1] || null;
-      } else {
-        state.discounts = [];
-        state.loyaltyProgram = null;
-        state.selectedCustomer = null;
-      }
-
       if (el.btnReadScale && state.desktopConfig) {
         el.btnReadScale.classList.toggle('hidden', !state.desktopConfig.scale_enabled);
       }
@@ -1765,13 +1510,6 @@
       renderHeader();
       await refreshCatalog(el.searchInput.value);
       renderCart();
-      if (state.activeTab === 'panel-stock') {
-        await refreshStockTab();
-      } else if (state.activeTab === 'panel-report') {
-        await refreshReportTab();
-      } else if (state.activeTab === 'panel-diag') {
-        await refreshDiagnosticsTab();
-      }
     } catch (err) {
       showToast('Gagal memuat bootstrap offline: ' + String(err), 'error');
     }
@@ -1860,7 +1598,7 @@
           payment_received: received,
           change_given: changeGiven,
           items: payloadItems,
-          customer_id: state.selectedCustomer ? state.selectedCustomer.id : null,
+          customer_id: null,
           redeem_loyalty_reward: false,
         },
       });
@@ -1869,7 +1607,6 @@
         transaction_code:
           (result && result.entry && result.entry.offline_receipt_code) || offlineCode,
         cashier: cashierName,
-        customer_name: state.selectedCustomer ? state.selectedCustomer.name : undefined,
         items: state.cart.map(function (i) {
           return {
             name: i.name,
@@ -1901,16 +1638,7 @@
       await printReceiptNative(receipt, true);
 
       state.cart = [];
-      state.selectedCartIds = [];
       state.discount = 0;
-      state.selectedCustomer = null;
-      state.loyaltyExpanded = false;
-      state.customerResults = [];
-      if (el.customerResultsList) {
-        el.customerResultsList.classList.add('hidden');
-        el.customerResultsList.replaceChildren();
-      }
-      if (el.customerSearchInput) el.customerSearchInput.value = '';
       el.inputDiscount.value = '';
       el.inputCashReceived.value = '';
 
@@ -2013,58 +1741,6 @@
     }
   }
 
-  async function handleSearchCustomers() {
-    var invoke = getInvoke();
-    if (!invoke || !el.customerResultsList) return;
-    if (!state.paired) {
-      showToast('Pasangkan perangkat terlebih dahulu untuk mencari member.', 'warning');
-      return;
-    }
-    var query = el.customerSearchInput ? el.customerSearchInput.value.trim() : '';
-    try {
-      var rows = await invoke('offline_search_customers', {
-        scopeKey: state.scopeKey,
-        query: query,
-        limit: 12,
-      });
-      state.customerResults = Array.isArray(rows) ? rows : [];
-      if (state.customerResults.length === 0) {
-        var empty = document.createElement('div');
-        empty.className = 'hint';
-        empty.style.padding = '0.5rem 0.625rem';
-        empty.textContent = 'Member tidak ditemukan di cache lokal.';
-        el.customerResultsList.replaceChildren(empty);
-        el.customerResultsList.classList.remove('hidden');
-        return;
-      }
-
-      var btns = state.customerResults.map(function (cust) {
-        var b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'customer-result-btn';
-        var left = document.createElement('span');
-        left.textContent = cust.name + (cust.phone ? ' · ' + cust.phone : '');
-        var right = document.createElement('span');
-        right.className = 'mono';
-        right.textContent = String(cust.stamp_balance || 0) + ' stempel';
-        b.appendChild(left);
-        b.appendChild(right);
-        b.addEventListener('click', function () {
-          state.selectedCustomer = cust;
-          state.loyaltyExpanded = false;
-          el.customerResultsList.classList.add('hidden');
-          el.customerResultsList.replaceChildren();
-          renderLoyaltyBox();
-        });
-        return b;
-      });
-      el.customerResultsList.replaceChildren.apply(el.customerResultsList, btns);
-      el.customerResultsList.classList.remove('hidden');
-    } catch (err) {
-      showToast('Gagal mencari member lokal: ' + String(err), 'error');
-    }
-  }
-
   async function handleReadScaleWeight() {
     var invoke = getInvoke();
     if (!invoke) return;
@@ -2103,232 +1779,57 @@
     }
   }
 
-  async function refreshStockTab() {
-    var invoke = getInvoke();
-    if (!invoke || !el.stockTableBody) return;
-    if (!state.paired) {
-      var row = document.createElement('tr');
-      var cell = document.createElement('td');
-      cell.colSpan = 5;
-      cell.className = 'empty-state-cell';
-      cell.textContent = 'Perangkat belum dipasangkan. Login lewat menu Antrean untuk memuat stok lokal.';
-      row.appendChild(cell);
-      el.stockTableBody.replaceChildren(row);
-      if (el.stockTotalSku) el.stockTotalSku.textContent = '0 SKU';
-      if (el.stockLowCount) el.stockLowCount.textContent = '0 menipis';
+  function reprintOutboxEntry(entry) {
+    var snap = entry && entry.receipt_snapshot;
+    if (!snap) {
+      showToast('Snapshot struk tidak tersedia untuk entri ini.', 'warning');
       return;
     }
-    try {
-      var q = el.stockSearchInput ? el.stockSearchInput.value.trim() : '';
-      var items = await invoke('offline_search_products', {
-        scopeKey: state.scopeKey,
-        query: q,
-        limit: 200,
-      });
-      state.stockItems = Array.isArray(items) ? items : [];
-      var lowCount = 0;
-      var rows = state.stockItems.map(function (p) {
-        var stock = Math.max(0, Math.floor(Number(p.effective_stock || 0)));
-        if (stock <= LOW_STOCK_THRESHOLD) lowCount += 1;
-
-        var tr = document.createElement('tr');
-        var th = document.createElement('th');
-        th.textContent = p.name;
-        var tdBarcode = document.createElement('td');
-        tdBarcode.className = 'mono';
-        tdBarcode.textContent = p.barcode || '—';
-        var tdCat = document.createElement('td');
-        tdCat.textContent = p.category || '—';
-        var tdPrice = document.createElement('td');
-        tdPrice.className = 'mono';
-        tdPrice.textContent = formatRp(Number(p.sell_price || 0));
-        var tdStock = document.createElement('td');
-        tdStock.className = 'mono';
-        tdStock.textContent = String(stock) + (p.unit ? ' ' + p.unit : '');
-        if (stock <= LOW_STOCK_THRESHOLD) {
-          tdStock.style.color = stock === 0 ? 'var(--error)' : 'var(--warning)';
-          tdStock.style.fontWeight = '700';
-        }
-        tr.appendChild(th);
-        tr.appendChild(tdBarcode);
-        tr.appendChild(tdCat);
-        tr.appendChild(tdPrice);
-        tr.appendChild(tdStock);
-        return tr;
-      });
-      if (rows.length === 0) {
-        var emptyTr = document.createElement('tr');
-        var emptyTd = document.createElement('td');
-        emptyTd.colSpan = 5;
-        emptyTd.className = 'empty-state-cell';
-        emptyTd.textContent = 'Tidak ada produk yang cocok.';
-        emptyTr.appendChild(emptyTd);
-        rows.push(emptyTr);
-      }
-      el.stockTableBody.replaceChildren.apply(el.stockTableBody, rows);
-      if (el.stockTotalSku) el.stockTotalSku.textContent = state.stockItems.length + ' SKU';
-      if (el.stockLowCount) el.stockLowCount.textContent = lowCount + ' menipis';
-    } catch (err) {
-      showToast('Gagal memuat daftar stok lokal: ' + String(err), 'error');
-    }
+    var receipt = {
+      transaction_code: entry.offline_receipt_code,
+      cashier: snap.cashier || 'Kasir Offline',
+      items: Array.isArray(snap.items) ? snap.items : [],
+      total: Number(snap.total || 0),
+      discount: Number(snap.discount || 0),
+      payment_received: Number(snap.payment_received || snap.total || 0),
+      change: Number(snap.change || 0),
+      timestamp: entry.created_at || new Date().toISOString(),
+      offline_pending: entry.status !== 'synced',
+    };
+    void printReceiptNative(receipt, false);
+    showToast('Mencetak ulang struk ' + entry.offline_receipt_code + '.', 'info');
   }
 
-  async function refreshReportTab() {
-    var invoke = getInvoke();
-    if (!invoke || !el.reportTableBody) return;
+  function exportOutboxJson() {
+    var entries = Array.isArray(state.outboxEntries) ? state.outboxEntries : [];
+    if (entries.length === 0) {
+      showToast('Tidak ada transaksi antrean untuk diekspor.', 'info');
+      return;
+    }
+    var dateStamp = new Date().toISOString().slice(0, 10);
+    var payload = JSON.stringify(
+      {
+        exported_at: new Date().toISOString(),
+        scope_key: state.scopeKey,
+        count: entries.length,
+        entries: entries,
+      },
+      null,
+      2
+    );
     try {
-      var report = await invoke('offline_get_local_daily_report', { scopeKey: state.scopeKey });
-      state.localReport = report;
-      if (!report) return;
-      if (el.reportDateWib) el.reportDateWib.textContent = 'Tanggal WIB: ' + report.date_wib;
-      if (el.reportTxCount) el.reportTxCount.textContent = String(report.tx_count || 0);
-      if (el.reportTotalSales) el.reportTotalSales.textContent = formatRp(report.total_cash_sales || 0);
-      if (el.reportTotalDiscount) el.reportTotalDiscount.textContent = formatRp(report.total_discount || 0);
-      if (el.reportPendingSync) {
-        var qCount = Number(report.queued_count || 0);
-        el.reportPendingSync.textContent =
-          qCount > 0 ? qCount + ' menunggu sinkron' : 'Semua tersinkron';
-      }
-
-      var txs = Array.isArray(report.transactions) ? report.transactions : [];
-      var rows = txs.map(function (tx) {
-        var tr = document.createElement('tr');
-        var thCode = document.createElement('th');
-        thCode.className = 'mono';
-        thCode.textContent = tx.offline_receipt_code;
-        var tdTime = document.createElement('td');
-        tdTime.className = 'mono';
-        tdTime.textContent = tx.created_at
-          ? new Date(tx.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
-          : '—';
-        var tdCashier = document.createElement('td');
-        tdCashier.textContent = tx.cashier || 'Kasir';
-        var tdItems = document.createElement('td');
-        tdItems.className = 'mono';
-        tdItems.textContent = String(tx.items_count || 0);
-        var tdTotal = document.createElement('td');
-        tdTotal.className = 'mono';
-        tdTotal.textContent = formatRp(tx.payable_amount || 0);
-        var tdStatus = document.createElement('td');
-        tdStatus.className = 'mono';
-        tdStatus.textContent = tx.status;
-
-        tr.appendChild(thCode);
-        tr.appendChild(tdTime);
-        tr.appendChild(tdCashier);
-        tr.appendChild(tdItems);
-        tr.appendChild(tdTotal);
-        tr.appendChild(tdStatus);
-        return tr;
-      });
-      if (rows.length === 0) {
-        var emptyTr = document.createElement('tr');
-        var emptyTd = document.createElement('td');
-        emptyTd.colSpan = 6;
-        emptyTd.className = 'empty-state-cell';
-        emptyTd.textContent = 'Belum ada transaksi lokal hari ini.';
-        emptyTr.appendChild(emptyTd);
-        rows.push(emptyTr);
-      }
-      el.reportTableBody.replaceChildren.apply(el.reportTableBody, rows);
+      var blob = new Blob([payload], { type: 'application/json;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'fahinex-outbox-' + dateStamp + '.json';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Antrean diekspor ke fahinex-outbox-' + dateStamp + '.json.', 'success');
     } catch (err) {
-      showToast('Gagal memuat laporan harian lokal: ' + String(err), 'error');
-    }
-  }
-
-  async function refreshDiagnosticsTab() {
-    var invoke = getInvoke();
-    if (!invoke) return;
-    try {
-      var res = await Promise.all([
-        invoke('get_kiosk_state').catch(function () {
-          return null;
-        }),
-        invoke('get_autostart_status').catch(function () {
-          return false;
-        }),
-        invoke('get_log_diagnostics', { maxLines: 40 }).catch(function () {
-          return null;
-        }),
-      ]);
-      var kiosk = res[0];
-      var autostart = res[1];
-      var diag = res[2];
-      if (kiosk) state.kioskState = kiosk;
-
-      if (el.diagKioskStatus) {
-        el.diagKioskStatus.textContent = kiosk
-          ? (kiosk.kiosk_mode ? 'Kiosk Aktif' : 'Normal') +
-            (kiosk.pin_configured ? ' · PIN Terpasang' : ' · Tanpa PIN')
-          : '—';
-      }
-      if (el.diagAutostartStatus) {
-        el.diagAutostartStatus.textContent = autostart ? 'Aktif' : 'Nonaktif';
-      }
-      if (el.diagHwSummary && state.desktopConfig) {
-        el.diagHwSummary.textContent =
-          'Timbangan: ' +
-          (state.desktopConfig.scale_enabled ? state.desktopConfig.scale_port || 'Aktif' : 'Off') +
-          ' | Display: ' +
-          (state.desktopConfig.customer_display_mode || 'off') +
-          ' | Barcode: ' +
-          (state.desktopConfig.barcode_hid_mode || 'wedge');
-      }
-      if (diag) {
-        var crashes = Array.isArray(diag.crash_files) ? diag.crash_files : [];
-        if (el.diagCrashCount) el.diagCrashCount.textContent = String(crashes.length);
-        if (el.diagLogPath) {
-          el.diagLogPath.textContent =
-            diag.active_log_path + ' (' + diag.active_log_bytes + ' byte)';
-        }
-        if (el.diagCrashList) {
-          el.diagCrashList.textContent =
-            crashes.length > 0 ? 'Crash dump: ' + crashes.join(', ') : 'Crash dump: Tidak ada';
-        }
-        if (el.diagLogLines) {
-          el.diagLogLines.textContent =
-            diag.recent_lines && diag.recent_lines.length > 0
-              ? diag.recent_lines.join('\n')
-              : '(Belum ada catatan log)';
-        }
-      }
-    } catch (err) {
-      showToast('Gagal memuat diagnostik: ' + String(err), 'error');
-    }
-  }
-
-  function switchTab(panelId) {
-    state.activeTab = panelId;
-    var tabPairs = [
-      { btn: el.tabBtnPos, panel: el.panelPos, id: 'panel-pos' },
-      { btn: el.tabBtnStock, panel: el.panelStock, id: 'panel-stock' },
-      { btn: el.tabBtnReport, panel: el.panelReport, id: 'panel-report' },
-      { btn: el.tabBtnDiag, panel: el.panelDiag, id: 'panel-diag' },
-    ];
-    for (var i = 0; i < tabPairs.length; i += 1) {
-      var item = tabPairs[i];
-      var selected = item.id === panelId;
-      if (item.btn) {
-        item.btn.setAttribute('aria-selected', selected ? 'true' : 'false');
-      }
-      if (item.panel) {
-        item.panel.hidden = !selected;
-        item.panel.classList.toggle('hidden', !selected);
-      }
-    }
-
-    if (el.btnFooterAltn) {
-      el.btnFooterAltn.classList.toggle('hidden', panelId !== 'panel-pos');
-    }
-
-    if (panelId === 'panel-pos') {
-      focusBarcodeInput();
-    } else if (panelId === 'panel-stock') {
-      void refreshStockTab();
-    } else if (panelId === 'panel-report') {
-      void refreshReportTab();
-    } else if (panelId === 'panel-diag') {
-      void refreshDiagnosticsTab();
+      showToast('Gagal mengekspor JSON antrean: ' + String(err), 'error');
     }
   }
 
@@ -2337,13 +1838,33 @@
     if (!invoke) return;
 
     try {
-      var entries = await invoke('outbox_list_sales', {
-        scopeKey: state.scopeKey,
-        includeSynced: false,
-      });
-      var summary = await invoke('outbox_summary', { scopeKey: state.scopeKey });
+      var results = await Promise.all([
+        invoke('outbox_list_sales', {
+          scopeKey: state.scopeKey,
+          includeSynced: false,
+        }),
+        invoke('outbox_summary', { scopeKey: state.scopeKey }),
+        invoke('offline_get_local_daily_report', { scopeKey: state.scopeKey }).catch(function () {
+          return null;
+        }),
+      ]);
+      var entries = Array.isArray(results[0]) ? results[0] : [];
+      var summary = results[1];
+      var report = results[2];
+      state.outboxEntries = entries;
       state.outboxSummary = summary || state.outboxSummary;
+      state.localReport = report;
       renderHeader();
+
+      if (el.outboxDailyTxCount) {
+        el.outboxDailyTxCount.textContent = String((report && report.tx_count) || 0);
+      }
+      if (el.outboxDailyCashTotal) {
+        el.outboxDailyCashTotal.textContent = formatRp((report && report.total_cash_sales) || 0);
+      }
+      if (el.outboxDailyPendingCount) {
+        el.outboxDailyPendingCount.textContent = String(getEffectivePendingAllScopes());
+      }
 
       var scopeLabel =
         state.paired && state.activeScope
@@ -2375,9 +1896,18 @@
       var isOfflineBrowser = typeof navigator !== 'undefined' && navigator.onLine === false;
       el.btnSyncNow.disabled =
         state.busySync || !state.paired || !state.hasSyncSession || pendingCnt === 0 || isOfflineBrowser;
+      if (el.btnExportOutboxJson) {
+        el.btnExportOutboxJson.disabled = entries.length === 0;
+      }
 
-      el.syncLoginForm.classList.toggle('hidden', state.hasSyncSession && !state.authRequired);
-      el.btnSyncLogout.classList.toggle('hidden', !state.hasSyncSession && !state.paired);
+      var needReauth = Boolean(state.authRequired || !state.hasSyncSession);
+      el.syncLoginForm.classList.toggle('hidden', !needReauth);
+      if (needReauth && el.syncUsername && state.activeScope && state.activeScope.username) {
+        el.syncUsername.value = state.activeScope.username;
+        el.syncUsername.readOnly = getEffectivePendingAllScopes() > 0;
+      } else if (el.syncUsername) {
+        el.syncUsername.readOnly = false;
+      }
 
       if (!entries || entries.length === 0) {
         var empty = document.createElement('div');
@@ -2434,6 +1964,15 @@
 
         var actions = document.createElement('div');
         actions.className = 'outbox-card-actions';
+
+        var printBtn = document.createElement('button');
+        printBtn.type = 'button';
+        printBtn.className = 'btn';
+        printBtn.textContent = 'Cetak Ulang';
+        printBtn.addEventListener('click', function () {
+          reprintOutboxEntry(entry);
+        });
+        actions.appendChild(printBtn);
 
         if (entry.status === 'conflict' || entry.status === 'dead_letter') {
           var retryBtn = document.createElement('button');
@@ -2506,41 +2045,20 @@
     }
   }
 
-  async function handleOpenShift(event) {
-    event.preventDefault();
-    var invoke = getInvoke();
-    if (!invoke || state.busySync) return;
-
-    var startingCash = Math.max(0, Number(el.shiftStartingCash.value) || 0);
-    state.busySync = true;
-    el.btnOpenShift.disabled = true;
-    try {
-      await invoke('offline_open_shift', { startingCash: startingCash });
-      el.openShiftForm.classList.add('hidden');
-      el.syncStatusMessage.textContent = 'Shift dibuka di server. Menjalankan sinkronisasi...';
-      await handleSyncNow();
-    } catch (err) {
-      el.syncStatusMessage.textContent = String(err);
-      showToast('Gagal membuka shift: ' + String(err), 'error');
-    } finally {
-      state.busySync = false;
-      el.btnOpenShift.disabled = false;
-    }
-  }
-
   async function handleSyncNow() {
     var invoke = getInvoke();
     if (!invoke || state.busySync) return;
 
     state.busySync = true;
     el.btnSyncNow.disabled = true;
+    if (el.shiftRequiredNotice) el.shiftRequiredNotice.classList.add('hidden');
     el.syncStatusMessage.textContent = 'Menyinkronkan antrean & memperbarui katalog...';
     try {
       var report = await invoke('offline_sync_now', { scopeKey: state.scopeKey });
       el.syncStatusMessage.textContent = (report && report.message) || 'Sinkronisasi selesai.';
       if (report && report.status === 'shift_required') {
-        el.openShiftForm.classList.remove('hidden');
-        showToast('Buka shift kasir di server terlebih dahulu.', 'warning');
+        if (el.shiftRequiredNotice) el.shiftRequiredNotice.classList.remove('hidden');
+        showToast('Buka shift kasir di Mode Online terlebih dahulu.', 'warning');
       } else if (report && report.status === 'auth_required') {
         state.authRequired = true;
         state.hasSyncSession = false;
@@ -2575,13 +2093,12 @@
     var invoke = getInvoke();
     if (!invoke || state.busySync) return;
     var pendingAll = getEffectivePendingAllScopes();
-    if (pendingAll > 0 && typeof window.confirm === 'function') {
-      var confirmed = window.confirm(
-        'Masih ada ' +
-          pendingAll +
-          ' transaksi offline yang belum tersinkron di semua cabang. Logout akan menghapus cache katalog & sesi, namun antrean transaksi tetap disimpan di SQLite. Lanjutkan logout?'
-      );
-      if (!confirmed) return;
+    if (pendingAll > 0) {
+      var guardMsg =
+        'Sinkronkan ' + pendingAll + ' transaksi offline tertunda sebelum logout.';
+      showToast(guardMsg, 'error');
+      if (el.syncStatusMessage) el.syncStatusMessage.textContent = guardMsg;
+      return;
     }
     state.busySync = true;
     try {
@@ -2589,13 +2106,12 @@
       var result = await invoke('offline_sync_logout', { serverUrl: serverUrl });
       state.authRequired = false;
       state.cart = [];
-      state.selectedCartIds = [];
       state.catalog = [];
-      state.discounts = [];
-      el.openShiftForm.classList.add('hidden');
-      var remaining = result && typeof result.pending_outbox_remaining === 'number'
-        ? result.pending_outbox_remaining
-        : pendingAll;
+      if (el.shiftRequiredNotice) el.shiftRequiredNotice.classList.add('hidden');
+      var remaining =
+        result && typeof result.pending_outbox_remaining === 'number'
+          ? result.pending_outbox_remaining
+          : 0;
       var msg =
         'Sesi sinkron & cache katalog dibersihkan.' +
         (remaining > 0 ? ' ' + remaining + ' transaksi antrean tetap aman di SQLite.' : '');
@@ -2676,15 +2192,6 @@
     el.manualName.focus();
   }
 
-  function openLoyaltyPanel() {
-    if (state.selectedCustomer) return;
-    state.loyaltyExpanded = true;
-    renderLoyaltyBox();
-    if (el.customerSearchInput && typeof el.customerSearchInput.focus === 'function') {
-      el.customerSearchInput.focus();
-    }
-  }
-
   function handleReprintAction() {
     if (!state.lastReceipt) {
       showToast('Belum ada struk transaksi offline di sesi ini.', 'info');
@@ -2718,11 +2225,6 @@
       hideSearchDropdown();
       return;
     }
-    if (state.loyaltyExpanded) {
-      state.loyaltyExpanded = false;
-      renderLoyaltyBox();
-      return;
-    }
     if (
       typeof document.querySelector === 'function' &&
       document.querySelector('dialog[open]')
@@ -2731,7 +2233,6 @@
     }
     if (state.cart.length > 0) {
       state.cart = [];
-      state.selectedCartIds = [];
       renderCart();
       var invoke = getInvoke();
       var mode = state.desktopConfig && state.desktopConfig.customer_display_mode;
@@ -2778,20 +2279,6 @@
         if (typeof ev.stopPropagation === 'function') ev.stopPropagation();
         setUtilityMenuOpen(false);
         setAccountMenuOpen(!state.accountMenuOpen);
-      });
-    }
-    if (el.btnAccountLogin) {
-      el.btnAccountLogin.addEventListener('click', function () {
-        setAccountMenuOpen(false);
-        el.outboxDialog.showModal();
-        void refreshOutboxDialog();
-      });
-    }
-    if (el.btnAccountSync) {
-      el.btnAccountSync.addEventListener('click', function () {
-        setAccountMenuOpen(false);
-        el.outboxDialog.showModal();
-        void handleSyncNow();
       });
     }
     if (el.btnAccountLogout) {
@@ -2940,34 +2427,13 @@
       void handleBarcodeOrSearchSubmit();
     });
 
-    // Cart selection, hold, clear
-    if (el.checkboxSelectAllCart) {
-      el.checkboxSelectAllCart.addEventListener('change', function () {
-        state.selectedCartIds = el.checkboxSelectAllCart.checked
-          ? state.cart.map(function (it) {
-              return it.id;
-            })
-          : [];
-        renderCart();
-      });
-    }
-    if (el.btnBulkRemoveCart) {
-      el.btnBulkRemoveCart.addEventListener('click', function () {
-        if (state.selectedCartIds.length === 0) return;
-        state.cart = state.cart.filter(function (it) {
-          return state.selectedCartIds.indexOf(it.id) < 0;
-        });
-        state.selectedCartIds = [];
-        renderCart();
-      });
-    }
+    // Cart hold, clear
     if (el.btnHoldCart) {
       el.btnHoldCart.addEventListener('click', handleHoldCurrentCart);
     }
 
     el.btnClearCart.addEventListener('click', function () {
       state.cart = [];
-      state.selectedCartIds = [];
       renderCart();
       var invoke = getInvoke();
       var mode = state.desktopConfig && state.desktopConfig.customer_display_mode;
@@ -2979,116 +2445,6 @@
     if (el.btnReadScale) {
       el.btnReadScale.addEventListener('click', function () {
         void handleReadScaleWeight();
-      });
-    }
-
-    // Loyalty disclosure & search
-    if (el.loyaltyDisclosureBtn) {
-      el.loyaltyDisclosureBtn.addEventListener('click', openLoyaltyPanel);
-    }
-    if (el.btnCloseLoyalty) {
-      el.btnCloseLoyalty.addEventListener('click', function () {
-        state.loyaltyExpanded = false;
-        renderLoyaltyBox();
-      });
-    }
-    if (el.btnSearchCustomer) {
-      el.btnSearchCustomer.addEventListener('click', function () {
-        void handleSearchCustomers();
-      });
-    }
-    if (el.customerSearchInput) {
-      el.customerSearchInput.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          void handleSearchCustomers();
-        }
-      });
-    }
-    if (el.btnClearCustomer) {
-      el.btnClearCustomer.addEventListener('click', function () {
-        state.selectedCustomer = null;
-        renderLoyaltyBox();
-      });
-    }
-
-    // Tabs
-    var tabBtns = [
-      { btn: el.tabBtnPos, id: 'panel-pos' },
-      { btn: el.tabBtnStock, id: 'panel-stock' },
-      { btn: el.tabBtnReport, id: 'panel-report' },
-      { btn: el.tabBtnDiag, id: 'panel-diag' },
-    ];
-    tabBtns.forEach(function (entry, idx) {
-      if (!entry.btn) return;
-      entry.btn.addEventListener('click', function () {
-        switchTab(entry.id);
-      });
-      entry.btn.addEventListener('keydown', function (e) {
-        var nextIdx = -1;
-        if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabBtns.length;
-        else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabBtns.length) % tabBtns.length;
-        if (nextIdx >= 0 && tabBtns[nextIdx].btn) {
-          e.preventDefault();
-          tabBtns[nextIdx].btn.focus();
-          switchTab(tabBtns[nextIdx].id);
-        }
-      });
-    });
-
-    if (el.btnRefreshStock) {
-      el.btnRefreshStock.addEventListener('click', function () {
-        void refreshStockTab();
-      });
-    }
-    if (el.stockSearchInput) {
-      el.stockSearchInput.addEventListener('input', function () {
-        if (stockSearchTimer) clearTimeout(stockSearchTimer);
-        stockSearchTimer = setTimeout(function () {
-          void refreshStockTab();
-        }, SEARCH_DEBOUNCE_MS);
-      });
-    }
-    if (el.btnRefreshReport) {
-      el.btnRefreshReport.addEventListener('click', function () {
-        void refreshReportTab();
-      });
-    }
-    if (el.btnDiagRefresh) {
-      el.btnDiagRefresh.addEventListener('click', function () {
-        void refreshDiagnosticsTab();
-      });
-    }
-    if (el.btnDiagToggleDisplay) {
-      el.btnDiagToggleDisplay.addEventListener('click', async function () {
-        var invoke = getInvoke();
-        if (!invoke) return;
-        try {
-          var opened = await invoke('toggle_secondary_display', {
-            open: !state.secondaryDisplayOpen,
-          });
-          state.secondaryDisplayOpen = Boolean(opened);
-          showToast(
-            state.secondaryDisplayOpen
-              ? 'Layar pelanggan kedua dibuka.'
-              : 'Layar pelanggan kedua ditutup.',
-            'info'
-          );
-        } catch (err) {
-          showToast('Gagal mengatur layar pelanggan: ' + String(err), 'error');
-        }
-      });
-    }
-    if (el.btnDiagTareScale) {
-      el.btnDiagTareScale.addEventListener('click', async function () {
-        var invoke = getInvoke();
-        if (!invoke) return;
-        try {
-          await invoke('tare_scale', { overrideConfig: null });
-          showToast('Perintah Tare dikirim ke timbangan.', 'success');
-        } catch (err) {
-          showToast('Gagal tare timbangan: ' + String(err), 'error');
-        }
       });
     }
 
@@ -3207,13 +2563,17 @@
     });
 
     el.syncLoginForm.addEventListener('submit', handleSyncLogin);
-    el.openShiftForm.addEventListener('submit', handleOpenShift);
+    if (el.btnOpenOnlineForShift) {
+      el.btnOpenOnlineForShift.addEventListener('click', function () {
+        void handleCheckServerOnline();
+      });
+    }
     el.btnSyncNow.addEventListener('click', function () {
       void handleSyncNow();
     });
-    el.btnSyncLogout.addEventListener('click', function () {
-      void handleSyncLogout();
-    });
+    if (el.btnExportOutboxJson) {
+      el.btnExportOutboxJson.addEventListener('click', exportOutboxJson);
+    }
 
     el.btnReprintLast.addEventListener('click', function () {
       setUtilityMenuOpen(false);
@@ -3261,7 +2621,6 @@
     // Footer shortcut buttons
     if (el.btnFooterF7) {
       el.btnFooterF7.addEventListener('click', function () {
-        switchTab('panel-pos');
         el.searchInput.focus();
         el.searchInput.select();
       });
@@ -3294,26 +2653,12 @@
           : '';
       var isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
 
-      if (e.key === 'F1') {
+      if (e.key === 'F7') {
         e.preventDefault();
-        switchTab('panel-pos');
-      } else if (e.key === 'F2') {
-        e.preventDefault();
-        switchTab('panel-stock');
-      } else if (e.key === 'F3') {
-        e.preventDefault();
-        switchTab('panel-report');
-      } else if (e.key === 'F4') {
-        e.preventDefault();
-        switchTab('panel-diag');
-      } else if (e.key === 'F7') {
-        e.preventDefault();
-        switchTab('panel-pos');
         el.searchInput.focus();
         el.searchInput.select();
       } else if (e.key === 'F9') {
         e.preventDefault();
-        switchTab('panel-pos');
         el.inputCashReceived.focus();
         el.inputCashReceived.select();
       } else if (e.key === 'F10') {
@@ -3330,9 +2675,6 @@
       } else if (e.altKey && (e.key === 'n' || e.key === 'N')) {
         e.preventDefault();
         openManualDialogWithName('');
-      } else if (e.altKey && (e.key === 'm' || e.key === 'M')) {
-        e.preventDefault();
-        openLoyaltyPanel();
       } else if (e.altKey && (e.key === 'p' || e.key === 'P')) {
         e.preventDefault();
         void handleCheckoutCash();

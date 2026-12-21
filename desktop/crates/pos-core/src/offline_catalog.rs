@@ -486,7 +486,7 @@ impl OfflineCatalogStore {
             scope,
             products,
             discounts,
-            None,
+            Some(&[]),
             None,
             store_settings_json,
         )
@@ -767,6 +767,12 @@ impl OfflineCatalogStore {
                 ],
             )
             .map_err(|err| format!("Gagal menyimpan pengaturan loyalty lokal: {err}"))?;
+        } else {
+            tx.execute(
+                "DELETE FROM local_loyalty_program WHERE scope_key = ?1",
+                params![scope_key],
+            )
+            .map_err(|err| format!("Gagal membersihkan cache loyalty lama: {err}"))?;
         }
 
         if let Some(settings_raw) = store_settings_json {

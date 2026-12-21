@@ -900,19 +900,6 @@ export async function offlineLookupBarcode(
 }
 
 /**
- * Lists active cached discounts for a scope from Rust SQLite WAL.
- *
- * @param scopeKey - Partition key.
- * @returns Cached discount records.
- * @example
- * const discounts = await offlineListDiscounts('t1:o1');
- */
-export async function offlineListDiscounts(scopeKey: string): Promise<LocalDiscountRecord[]> {
-  const invoke = requireTauriInvoke();
-  return invoke<LocalDiscountRecord[]>('offline_list_discounts', { scopeKey });
-}
-
-/**
  * Atomically decrements local `effective_stock` and enqueues a CASH sale into SQLite WAL outbox.
  *
  * @param input - Offline CASH checkout payload.
@@ -997,19 +984,6 @@ export async function offlineSyncNow(scopeKey?: string | null): Promise<OfflineS
   });
 }
 
-/**
- * Opens an active cashier shift on the server via the native Rust sync session.
- *
- * @param startingCash - Opening cash drawer balance (IDR).
- * @returns Server session creation payload.
- * @example
- * await offlineOpenShift(200000);
- */
-export async function offlineOpenShift(startingCash: number): Promise<Record<string, unknown>> {
-  const invoke = requireTauriInvoke();
-  return invoke<Record<string, unknown>>('offline_open_shift', { startingCash });
-}
-
 // ── Track 3: Kiosk Exit PIN, Autostart, Logs, Offline Parity & POS Hardware ───
 
 /**
@@ -1090,44 +1064,6 @@ export async function setAutostartEnabled(enabled: boolean): Promise<boolean> {
 export async function getLogDiagnostics(maxLines?: number | null): Promise<LogDiagnostics> {
   const invoke = requireTauriInvoke();
   return invoke<LogDiagnostics>('get_log_diagnostics', { maxLines: maxLines ?? null });
-}
-
-/**
- * Searches locally cached Loyalty Stamp customers by name or phone number for offline attach-to-earn.
- *
- * @param scopeKey - Partition key (`tenant_id:outlet_id`).
- * @param query - Customer name or phone fragment.
- * @param limit - Optional maximum result count.
- * @returns Matching local customer records.
- * @example
- * const members = await offlineSearchCustomers('t1:o1', 'budi', 20);
- */
-export async function offlineSearchCustomers(
-  scopeKey: string,
-  query: string,
-  limit?: number | null
-): Promise<LocalCustomerRecord[]> {
-  const invoke = requireTauriInvoke();
-  return invoke<LocalCustomerRecord[]>('offline_search_customers', {
-    scopeKey,
-    query,
-    limit: limit ?? null,
-  });
-}
-
-/**
- * Fetches cached Loyalty Stamp program rules for a scope from Rust SQLite WAL.
- *
- * @param scopeKey - Partition key (`tenant_id:outlet_id`).
- * @returns Loyalty program settings or `null` if not cached.
- * @example
- * const loyalty = await offlineGetLoyaltyProgram('t1:o1');
- */
-export async function offlineGetLoyaltyProgram(
-  scopeKey: string
-): Promise<LocalLoyaltyProgramRecord | null> {
-  const invoke = requireTauriInvoke();
-  return invoke<LocalLoyaltyProgramRecord | null>('offline_get_loyalty_program', { scopeKey });
 }
 
 /**

@@ -178,7 +178,7 @@ fn catalog_pane(state: &AppState) -> Element<'_, Message> {
 
     let list_body: Element<'_, Message> = if visible.is_empty() {
         container(
-            text("Belum ada produk di katalog lokal. Sinkronkan di tab Sinkron [F8] atau gunakan + Manual [Alt+N].")
+            text("Belum ada produk di katalog lokal. Sinkronkan di Antrean [F2] atau gunakan + Manual [Alt+N].")
                 .size(12)
                 .color(p.text_muted),
         )
@@ -332,11 +332,7 @@ fn cart_and_payment_pane(state: &AppState) -> Element<'_, Message> {
         items_col.into()
     };
 
-    // Loyalty Attach-to-Earn Picker placed inside the scrollable upper cart region
-    // so total & Pay CTA remain pinned and visible even at 960x640 height.
-    let loyalty_box = loyalty_picker(state);
-    let upper_scroll = scrollable(column![cart_list, loyalty_box].spacing(6))
-        .height(Length::Fill);
+    let upper_scroll = scrollable(cart_list).height(Length::Fill);
 
     // Totals & CASH checkout footer (compact so it never overflows 640px height)
     let subtotal = state.cart_subtotal();
@@ -445,60 +441,4 @@ fn cart_and_payment_pane(state: &AppState) -> Element<'_, Message> {
     .padding(8)
     .style(surface_card_style(state.theme))
     .into()
-}
-
-fn loyalty_picker(state: &AppState) -> Element<'_, Message> {
-    let p = state.theme.palette();
-    let program_label = state
-        .loyalty_program
-        .as_ref()
-        .filter(|lp| lp.enabled)
-        .map(|lp| format!("{} (Attach-to-Earn)", lp.program_name))
-        .unwrap_or_else(|| "Member loyalty (Attach-to-Earn)".to_string());
-
-    let mut col = column![text(program_label).size(11).color(p.text_muted)].spacing(4);
-
-    if let Some(cust) = &state.selected_customer {
-        col = col.push(
-            row![
-                text(format!(
-                    "{} ({}) — {} stempel",
-                    cust.name, cust.phone, cust.stamp_balance
-                ))
-                .size(11)
-                .color(p.accent_text),
-                Space::with_width(Length::Fill),
-                button(text("Lepas").size(11))
-                    .padding([3, 7])
-                    .style(danger_button_style(state.theme))
-                    .on_press(Message::ClearSelectedCustomer),
-            ]
-            .align_y(Alignment::Center),
-        );
-    } else {
-        col = col.push(
-            text_input("Cari member nama / no. HP...", &state.customer_query)
-                .on_input(Message::CustomerQueryChanged)
-                .padding(5)
-                .size(11)
-                .style(input_style(state.theme)),
-        );
-        if !state.customers.is_empty() {
-            let picks = state.customers.iter().take(3).fold(row![].spacing(4), |r, c| {
-                r.push(
-                    button(text(format!("{} ({}st)", c.name, c.stamp_balance)).size(11))
-                        .padding([3, 6])
-                        .style(secondary_button_style(state.theme, false))
-                        .on_press(Message::SelectCustomer(c.id.clone())),
-                )
-            });
-            col = col.push(picks);
-        }
-    }
-
-    container(col)
-        .width(Length::Fill)
-        .padding(6)
-        .style(elevated_card_style(state.theme))
-        .into()
 }

@@ -1,7 +1,5 @@
 pub mod hardware_settings;
-pub mod local_reports;
 pub mod outbox_sync;
-pub mod stock;
 pub mod warung_pos;
 
 use crate::state::{kiosk_pin_input_id, ActiveRoute, AppState, KioskExitModal, Message};
@@ -23,14 +21,11 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
             .on_press(Message::Navigate(route))
     };
 
-    let outbox_badge = if state.outbox_summary.queued_count + state.outbox_summary.conflict_count > 0
-    {
-        format!(
-            "Sinkron ({}/{})",
-            state.outbox_summary.queued_count, state.outbox_summary.conflict_count
-        )
+    let pending_all = state.pending_outbox_all_scopes_count();
+    let outbox_badge = if pending_all > 0 {
+        format!("Antrean & Hari Ini ({pending_all}) [F2]")
     } else {
-        "Sinkron [F8]".to_string()
+        "Antrean & Hari Ini [F2]".to_string()
     };
 
     let outlet_label = state
@@ -60,8 +55,6 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
             .width(Length::Shrink),
             Space::with_width(8),
             nav_tab("Kasir [F1]", ActiveRoute::WarungPos),
-            nav_tab("Stok [F2]", ActiveRoute::Stock),
-            nav_tab("Laporan [F3]", ActiveRoute::LocalReports),
             button(text(outbox_badge).size(12))
                 .padding([6, 9])
                 .style(secondary_button_style(
@@ -109,15 +102,11 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
 
     let body: Element<'_, Message> = if let Some(kiosk_modal) = &state.kiosk_exit_modal {
         kiosk_exit_modal_view(state, kiosk_modal)
-    } else if let Some(pending_count) = state.logout_confirm_pending_count {
-        logout_confirm_modal_view(state, pending_count)
     } else if let Some(preview) = &state.receipt_preview {
         receipt_preview_modal(state, preview)
     } else {
         match state.route {
             ActiveRoute::WarungPos => warung_pos::view(state),
-            ActiveRoute::Stock => stock::view(state),
-            ActiveRoute::LocalReports => local_reports::view(state),
             ActiveRoute::OutboxSync => outbox_sync::view(state),
             ActiveRoute::HardwareSettings => hardware_settings::view(state),
         }
@@ -193,44 +182,6 @@ fn kiosk_exit_modal_view<'a>(
         .max_width(440)
         .padding(18)
         .style(surface_card_style(state.theme));
-
-    container(card)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .center_x(Length::Fill)
-        .center_y(Length::Fill)
-        .into()
-}
-
-fn logout_confirm_modal_view<'a>(state: &'a AppState, pending_count: usize) -> Element<'a, Message> {
-    let p = state.theme.palette();
-
-    let card = container(
-        column![
-            text("Konfirmasi Logout — Outbox Belum Tersinkron").size(16),
-            text(format!(
-                "Terdapat {pending_count} transaksi offline yang belum tersinkron di seluruh akun/outlet pada perangkat ini. Jika logout sekarang, transaksi tetap tersimpan di SQLite lokal namun tidak akan terkirim hingga akun terkait login kembali."
-            ))
-            .size(13)
-            .color(p.warning),
-            row![
-                Space::with_width(Length::Fill),
-                button(text("Batal [Esc]").size(13))
-                    .padding([8, 14])
-                    .style(secondary_button_style(state.theme, false))
-                    .on_press(Message::CancelLogout),
-                button(text("Tetap Logout").size(13))
-                    .padding([8, 16])
-                    .style(danger_button_style(state.theme))
-                    .on_press(Message::ConfirmLogout),
-            ]
-            .spacing(8),
-        ]
-        .spacing(12),
-    )
-    .max_width(460)
-    .padding(18)
-    .style(surface_card_style(state.theme));
 
     container(card)
         .width(Length::Fill)

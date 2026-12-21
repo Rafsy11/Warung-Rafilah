@@ -30,7 +30,7 @@ import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import { useDeviceEnvironment } from '@/hooks/useDeviceEnvironment';
 import { resolveThemePreference, type ThemePreference } from '@/lib/device/environment';
 import { clearProductCache } from '@/lib/cache/product-cache';
-import { isTauriDesktop, offlineSyncLogout } from '@/lib/desktop/tauri-bridge';
+import { isTauriDesktop, offlineGetBootstrap, offlineSyncLogout } from '@/lib/desktop/tauri-bridge';
 
 type AppShellProps = {
   children: React.ReactNode;
@@ -186,6 +186,23 @@ export default function AppShell({
 
   const handleLogout = useCallback(async () => {
     setShowUserDropdown(false);
+
+    if (typeof window !== 'undefined' && isTauriDesktop()) {
+      try {
+        const bootstrap = await offlineGetBootstrap();
+        const pendingTotal = Math.max(0, Number(bootstrap?.total_pending_outbox_all_scopes ?? 0));
+        if (pendingTotal > 0) {
+          showToast(
+            `Sinkronkan ${pendingTotal} transaksi offline tertunda sebelum logout.`,
+            'error'
+          );
+          return;
+        }
+      } catch (err) {
+        console.warn('Gagal memeriksa antrean offline sebelum logout:', err);
+      }
+    }
+
     clearProductCache();
 
     if (typeof window !== 'undefined') {
@@ -225,7 +242,7 @@ export default function AppShell({
       router.push('/login');
       router.refresh();
     }
-  }, [router]);
+  }, [router, showToast]);
 
   const closeMenus = useCallback(
     (restoreFocusTo?: 'utility' | 'user' | null) => {

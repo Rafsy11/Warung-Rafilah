@@ -1,7 +1,7 @@
 use crate::config::validate_and_normalize_server_url;
 use crate::offline_catalog::{
-    LocalCustomerInput, LocalDiscountInput, LocalLoyaltyProgramInput, LocalProductInput,
-    LocalScopeInput, OfflineCatalogStore, PricingTierDto, ProductDiscountDto, DEFAULT_SCOPE_KEY,
+    LocalProductInput, LocalScopeInput, OfflineCatalogStore, PricingTierDto, ProductDiscountDto,
+    DEFAULT_SCOPE_KEY,
 };
 use crate::outbox::{
     OutboxEntryRecord, SYNCED_MAX_ROWS_PER_SCOPE, SYNCED_RETENTION_DAYS,
@@ -881,23 +881,8 @@ impl OfflineSyncEngine {
             .map(ApiProductItem::into_local)
             .collect();
 
-        let discounts_url = format!("{base_url}/api/discounts?active=true");
-        let disc_resp = agent
-            .get(&discounts_url)
-            .set("Cookie", &cookie_hdr)
-            .set("Accept", "application/json")
-            .call()
-            .map_err(|err| classify_pull_error("Gagal mengunduh daftar diskon", err))?;
-
-        let disc_payload: DiscountsApiResponse =
-            parse_json_response(disc_resp, "Format respons daftar diskon")?;
-        let local_discounts: Vec<LocalDiscountInput> = disc_payload
-            .items
-            .into_iter()
-            .map(ApiDiscountItem::into_local)
-            .collect();
-
-        // Store settings, customers, and loyalty program are non-fatal if unavailable
+        // Emergency cash register mode: never mirror customer PII, loyalty rules, or auto-promos
+        // into local SQLite. Passing empty vectors clears any stale legacy rows atomically.
         let settings_json = match agent
             .get(&format!("{base_url}/api/store-settings"))
             .set("Cookie", &cookie_hdr)
@@ -910,50 +895,19 @@ impl OfflineSyncEngine {
             Err(_) => None,
         };
 
-        let local_customers: Option<Vec<LocalCustomerInput>> = match agent
-            .get(&format!("{base_url}/api/customers?limit=200"))
-            .set("Cookie", &cookie_hdr)
-            .set("Accept", "application/json")
-            .call()
-        {
-            Ok(resp) => parse_json_response::<CustomersApiResponse>(resp, "customers")
-                .ok()
-                .map(|payload| {
-                    payload
-                        .items
-                        .into_iter()
-                        .map(ApiCustomerItem::into_local)
-                        .collect()
-                }),
-            Err(_) => None,
-        };
-
-        let loyalty_program: Option<LocalLoyaltyProgramInput> = match agent
-            .get(&format!("{base_url}/api/loyalty/settings"))
-            .set("Cookie", &cookie_hdr)
-            .set("Accept", "application/json")
-            .call()
-        {
-            Ok(resp) => parse_json_response::<LoyaltySettingsApiResponse>(resp, "loyalty-settings")
-                .ok()
-                .and_then(|payload| payload.program.map(ApiLoyaltyProgram::into_local)),
-            Err(_) => None,
-        };
-
         let mut scope_with_ts = scope.clone();
         scope_with_ts.last_synced_at = Some(Utc::now().to_rfc3339());
 
-        let discounts_len = local_discounts.len();
         let products_len = self.catalog.cache_snapshot_with_loyalty(
             scope_with_ts,
             local_products,
-            local_discounts,
-            local_customers,
-            loyalty_program,
+            Vec::new(),
+            Some(Vec::new()),
+            None,
             settings_json,
         )?;
 
-        Ok((products_len, discounts_len))
+        Ok((products_len, 0))
     }
 }
 
@@ -1626,128 +1580,8 @@ struct ApiProductDiscount {
     discount_value: f64,
 }
 
-#[derive(Debug, Deserialize)]
-struct DiscountsApiResponse {
-    #[serde(default)]
-    items: Vec<ApiDiscountItem>,
-}
-
-#[derive(Debug, Deserialize)]
-struct ApiDiscountItem {
-    id: String,
-    name: String,
-    discount_type: String,
-    value_type: String,
-    #[serde(deserialize_with = "deserialize_f64_flexible")]
-    discount_value: f64,
-    #[serde(default, deserialize_with = "deserialize_f64_flexible")]
-    min_purchase_amount: f64,
-    #[serde(default)]
-    product_id: Option<String>,
-    #[serde(default = "default_true")]
-    is_active: bool,
-}
-
-impl ApiDiscountItem {
-    fn into_local(self) -> LocalDiscountInput {
-        LocalDiscountInput {
-            id: self.id,
-            name: self.name,
-            discount_type: self.discount_type,
-            value_type: self.value_type,
-            discount_value: self.discount_value,
-            min_purchase_amount: self.min_purchase_amount,
-            product_id: self.product_id,
-            is_active: self.is_active,
-        }
-    }
-}
-
-#[derive(Debug, Deserialize)]
-struct CustomersApiResponse {
-    #[serde(default)]
-    items: Vec<ApiCustomerItem>,
-}
-
-#[derive(Debug, Deserialize)]
-struct ApiCustomerItem {
-    id: String,
-    name: String,
-    #[serde(default)]
-    phone: Option<String>,
-    #[serde(default)]
-    phone_normalized: Option<String>,
-    #[serde(default, deserialize_with = "deserialize_i64_flexible")]
-    stamp_balance: i64,
-    #[serde(default, deserialize_with = "deserialize_i64_flexible")]
-    lifetime_stamps: i64,
-    #[serde(default, deserialize_with = "deserialize_i64_flexible")]
-    total_visits: i64,
-}
-
-impl ApiCustomerItem {
-    fn into_local(self) -> LocalCustomerInput {
-        LocalCustomerInput {
-            id: self.id,
-            name: self.name,
-            phone: self.phone.unwrap_or_default(),
-            phone_normalized: self.phone_normalized.unwrap_or_default(),
-            stamp_balance: self.stamp_balance.max(0),
-            lifetime_stamps: self.lifetime_stamps.max(0),
-            total_visits: self.total_visits.max(0),
-            updated_at: None,
-        }
-    }
-}
-
-#[derive(Debug, Deserialize)]
-struct LoyaltySettingsApiResponse {
-    program: Option<ApiLoyaltyProgram>,
-}
-
-#[derive(Debug, Deserialize)]
-struct ApiLoyaltyProgram {
-    #[serde(default)]
-    enabled: bool,
-    #[serde(default)]
-    program_name: Option<String>,
-    #[serde(default = "default_ten_i64", deserialize_with = "deserialize_i64_flexible")]
-    stamps_target: i64,
-    #[serde(default, deserialize_with = "deserialize_f64_flexible")]
-    min_spend_per_stamp: f64,
-    #[serde(default, deserialize_with = "deserialize_f64_flexible")]
-    reward_discount_amount: f64,
-    #[serde(default)]
-    earn_on_redemption: bool,
-}
-
-impl ApiLoyaltyProgram {
-    fn into_local(self) -> LocalLoyaltyProgramInput {
-        LocalLoyaltyProgramInput {
-            enabled: self.enabled,
-            program_name: self
-                .program_name
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| "Kartu Stempel Member".to_string()),
-            stamps_target: self.stamps_target.max(1),
-            min_spend_per_stamp: self.min_spend_per_stamp.max(0.0),
-            reward_discount_amount: self.reward_discount_amount.max(0.0),
-            earn_on_redemption: self.earn_on_redemption,
-            updated_at: None,
-        }
-    }
-}
-
-fn default_ten_i64() -> i64 {
-    10
-}
-
 fn default_zero_str() -> String {
     "0".to_string()
-}
-
-fn default_true() -> bool {
-    true
 }
 
 fn deserialize_string_or_number<'de, D>(deserializer: D) -> Result<String, D::Error>
@@ -2130,7 +1964,7 @@ mod tests {
         assert!(login_res.ok);
         assert_eq!(login_res.scope.scope_key, "t-1:o-1");
         assert_eq!(login_res.products_synced, 1);
-        assert_eq!(login_res.discounts_synced, 1);
+        assert_eq!(login_res.discounts_synced, 0);
         assert!(engine.has_sync_session());
         assert_eq!(
             vault.get_secret(VAULT_KEY_POS_SESSION).unwrap().as_deref(),
@@ -2144,9 +1978,10 @@ mod tests {
         // Never written to plaintext sync-session.dat
         assert!(!engine.session_file_path().exists());
 
-        // Customers and loyalty settings were synced
-        assert_eq!(catalog.search_customers("t-1:o-1", "Budi", None).unwrap().len(), 1);
-        assert!(catalog.get_loyalty_program("t-1:o-1").unwrap().unwrap().enabled);
+        // Customer PII, loyalty rules, and auto-discounts are NOT mirrored offline
+        assert_eq!(catalog.search_customers("t-1:o-1", "Budi", None).unwrap().len(), 0);
+        assert_eq!(catalog.list_discounts("t-1:o-1").unwrap().len(), 0);
+        assert!(catalog.get_loyalty_program("t-1:o-1").unwrap().is_none());
 
         // Perform an offline CASH checkout while paired (attach-to-earn customer_id)
         catalog
@@ -2637,7 +2472,7 @@ mod tests {
                 },
                 vec![],
                 vec![],
-                vec![LocalCustomerInput {
+                vec![crate::offline_catalog::LocalCustomerInput {
                     id: cust_id.clone(),
                     name: "Bu Ani".to_string(),
                     phone: "08123456789".to_string(),
@@ -2697,16 +2532,12 @@ mod tests {
     }
 
     #[test]
-    fn sync_retains_cached_customers_on_transient_customers_endpoint_error() {
-        let dir = unique_temp_dir("customers-500");
+    fn sync_clears_legacy_cached_customers_discounts_and_loyalty_on_pull() {
+        let dir = unique_temp_dir("customers-cleared");
         let (catalog, engine, vault) = setup_engine(&dir);
         vault.set_secret(VAULT_KEY_POS_SESSION, "tok-cust").unwrap();
 
-        let customers_fail = Arc::new(AtomicBool::new(false));
-        let customers_fail_srv = customers_fail.clone();
         let cust_id = Uuid::new_v4().to_string();
-        let cust_id_srv = cust_id.clone();
-
         let server = MockServer::start(move |method, path, _headers, _body| {
             if method == "GET" && path == "/api/auth/me" {
                 return MockResponse::json(
@@ -2726,36 +2557,8 @@ mod tests {
             if method == "GET" && path.starts_with("/api/products") {
                 return MockResponse::json(200, serde_json::json!({"items": [], "total": 0}));
             }
-            if method == "GET" && path.starts_with("/api/discounts") {
-                return MockResponse::json(200, serde_json::json!({"items": []}));
-            }
             if method == "GET" && path == "/api/store-settings" {
                 return MockResponse::json(200, serde_json::json!({"store_name": "Toko"}));
-            }
-            if method == "GET" && path.starts_with("/api/customers") {
-                if customers_fail_srv.load(Ordering::SeqCst) {
-                    return MockResponse::json(
-                        500,
-                        serde_json::json!({"error": {"message": "Temporary DB timeout"}}),
-                    );
-                }
-                return MockResponse::json(
-                    200,
-                    serde_json::json!({
-                        "items": [{
-                            "id": cust_id_srv,
-                            "name": "Pak Budi",
-                            "phone": "0812-0000-1111",
-                            "phone_normalized": "6281200001111",
-                            "stamp_balance": 4,
-                            "lifetime_stamps": 14,
-                            "total_visits": 5
-                        }]
-                    }),
-                );
-            }
-            if method == "GET" && path == "/api/loyalty/settings" {
-                return MockResponse::json(200, serde_json::json!({"program": null}));
             }
             MockResponse::json(404, serde_json::json!({}))
         });
@@ -2777,23 +2580,56 @@ mod tests {
             plan_label: None,
             subscription_state: None,
         };
-        engine.store_session("tok-cust", &server.base_url, &cust_scope).unwrap();
-        catalog
-            .cache_snapshot(cust_scope, vec![], vec![], None)
+        engine
+            .store_session("tok-cust", &server.base_url, &cust_scope)
             .unwrap();
-
-        // First sync pulls Pak Budi
-        let first = engine.sync_now(&server.base_url, Some("t1:o1")).unwrap();
-        assert!(first.catalog_refreshed);
+        // Seed legacy PII/discount/loyalty rows
+        catalog
+            .cache_snapshot_with_loyalty(
+                cust_scope,
+                vec![],
+                vec![crate::offline_catalog::LocalDiscountInput {
+                    id: "d-legacy".to_string(),
+                    name: "Promo Lama".to_string(),
+                    discount_type: "global".to_string(),
+                    value_type: "percentage".to_string(),
+                    discount_value: 10.0,
+                    min_purchase_amount: 0.0,
+                    product_id: None,
+                    is_active: true,
+                }],
+                Some(vec![crate::offline_catalog::LocalCustomerInput {
+                    id: cust_id,
+                    name: "Pak Budi".to_string(),
+                    phone: "0812-0000-1111".to_string(),
+                    phone_normalized: "6281200001111".to_string(),
+                    stamp_balance: 4,
+                    lifetime_stamps: 14,
+                    total_visits: 5,
+                    updated_at: None,
+                }]),
+                Some(crate::offline_catalog::LocalLoyaltyProgramInput {
+                    enabled: true,
+                    program_name: "Stempel".to_string(),
+                    stamps_target: 10,
+                    min_spend_per_stamp: 10_000.0,
+                    reward_discount_amount: 5_000.0,
+                    earn_on_redemption: false,
+                    updated_at: None,
+                }),
+                None,
+            )
+            .unwrap();
         assert_eq!(catalog.search_customers("t1:o1", "Budi", None).unwrap().len(), 1);
+        assert_eq!(catalog.list_discounts("t1:o1").unwrap().len(), 1);
+        assert!(catalog.get_loyalty_program("t1:o1").unwrap().is_some());
 
-        // Second sync sees transient HTTP 500 on /api/customers -> must retain Pak Budi
-        customers_fail.store(true, Ordering::SeqCst);
-        let second = engine.sync_now(&server.base_url, Some("t1:o1")).unwrap();
-        assert!(second.catalog_refreshed);
-        let retained = catalog.search_customers("t1:o1", "Budi", None).unwrap();
-        assert_eq!(retained.len(), 1);
-        assert_eq!(retained[0].id, cust_id);
+        // Sync pull MUST wipe legacy PII, promos, and loyalty rows
+        let res = engine.sync_now(&server.base_url, Some("t1:o1")).unwrap();
+        assert!(res.catalog_refreshed);
+        assert_eq!(catalog.search_customers("t1:o1", "", None).unwrap().len(), 0);
+        assert_eq!(catalog.list_discounts("t1:o1").unwrap().len(), 0);
+        assert!(catalog.get_loyalty_program("t1:o1").unwrap().is_none());
 
         drop(catalog);
         drop(engine);

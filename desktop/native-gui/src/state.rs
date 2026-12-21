@@ -19,9 +19,8 @@ use pos_core::currency::{format_rp, parse_rp};
 use pos_core::kiosk_pin::KioskPinManager;
 use pos_core::logging::{LogDiagnostics, RotatingFileLogger};
 use pos_core::offline_catalog::{
-    LocalCustomerRecord, LocalDailyReportSummary, LocalDiscountRecord, LocalLoyaltyProgramRecord,
-    LocalProductRecord, LocalScopeRecord, OfflineBootstrapPayload, OfflineCashCheckoutInput,
-    OfflineCashCheckoutResult, OfflineCatalogStore, DEFAULT_SCOPE_KEY,
+    LocalDailyReportSummary, LocalProductRecord, LocalScopeRecord, OfflineBootstrapPayload,
+    OfflineCashCheckoutInput, OfflineCashCheckoutResult, OfflineCatalogStore, DEFAULT_SCOPE_KEY,
     MAX_OFFLINE_MANUAL_DISCOUNT_PCT,
 };
 use pos_core::offline_sync::{
@@ -47,7 +46,6 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 pub const VIRTUAL_SLICE_SIZE: usize = 24;
-pub const LOW_STOCK_THRESHOLD: i64 = 5;
 const MAX_CATALOG_FETCH: usize = 1000;
 const BACKGROUND_SYNC_TICK_SECS: u64 = 45;
 const BARCODE_DEDUP_WINDOW_MS: u64 = 400;
@@ -79,11 +77,8 @@ pub enum InputField {
     ManualName,
     ManualPrice,
     ManualQty,
-    CustomerQuery,
-    StockQuery,
     LoginUsername,
     LoginPin,
-    ShiftStartingCash,
     KioskPin,
 }
 
@@ -217,8 +212,6 @@ impl Drop for AppState {
 pub enum ActiveRoute {
     #[default]
     WarungPos,
-    Stock,
-    LocalReports,
     OutboxSync,
     HardwareSettings,
 }
@@ -299,18 +292,12 @@ pub enum Message {
     RemoveCartItem(usize),
     ClearCart,
 
-    // Discount & Cash Payment (CASH ONLY offline)
+    // Discount & Cash Payment (CASH ONLY offline — manual only, max 25%)
     DiscountInputChanged(String),
     PaymentReceivedChanged(String),
     SetExactCash,
     AddCashPreset(f64),
     SubmitCashCheckout,
-
-    // Loyalty member attach-to-earn (redemption online-only)
-    CustomerQueryChanged(String),
-    DebouncedCustomerSearch(u64),
-    SelectCustomer(String),
-    ClearSelectedCustomer,
 
     // Scale integration on POS
     ScalePricePerKgChanged(String),
@@ -328,29 +315,16 @@ pub enum Message {
     OpenCashDrawer,
     CashDrawerCompleted(Result<String, String>),
 
-    // Stock view
-    StockQueryChanged(String),
-    DebouncedStockSearch(u64),
-    ToggleLowStockOnly(bool),
-    StockPrevPage,
-    StockNextPage,
-
-    // Local Reports
-    RefreshLocalReport,
-
-    // Outbox & Sync
+    // Outbox & Today's Summary
+    ReprintOutboxEntry(String),
+    ExportOutboxJson,
     LoginUsernameChanged(String),
     LoginPinChanged(String),
     SubmitLogin,
     LoginCompleted(Result<OfflineSyncLoginResult, String>),
     RequestLogout,
-    ConfirmLogout,
-    CancelLogout,
     SubmitLogout,
     LogoutCompleted(Result<OfflineLogoutResult, String>),
-    ShiftStartingCashChanged(String),
-    SubmitOpenShift,
-    OpenShiftCompleted(Result<String, String>),
     TriggerSyncNow,
     BackgroundSyncTick,
     SyncCompleted(Result<OfflineSyncReport, String>),
@@ -473,13 +447,11 @@ pub struct AppState {
 
     // Modals & confirmations
     pub kiosk_exit_modal: Option<KioskExitModal>,
-    pub logout_confirm_pending_count: Option<usize>,
 
     // Cached scope & bootstrap state
     pub bootstrap: OfflineBootstrapPayload,
     pub active_scope_key: String,
     pub active_scope: Option<LocalScopeRecord>,
-    pub active_discounts: Vec<LocalDiscountRecord>,
     pub store_info: ReceiptStoreInfo,
 
     // Warung POS state
@@ -499,33 +471,18 @@ pub struct AppState {
     pub receipt_preview: Option<ThermalReceiptPreview>,
     pub last_receipt: Option<ThermalReceiptPreview>,
 
-    // Loyalty attach-to-earn state
-    pub customer_query: String,
-    pub customer_debounce_seq: u64,
-    pub customers: Vec<LocalCustomerRecord>,
-    pub selected_customer: Option<LocalCustomerRecord>,
-    pub loyalty_program: Option<LocalLoyaltyProgramRecord>,
-
     // Scale state
     pub last_scale_reading: Option<ScaleReading>,
     pub scale_price_per_kg: String,
     pub scale_item_label: String,
     pub scale_busy: bool,
 
-    // Stock monitor state
-    pub stock_query: String,
-    pub stock_debounce_seq: u64,
-    pub stock_low_only: bool,
-    pub stock_products: Vec<LocalProductRecord>,
-    pub stock_page: usize,
-
-    // Local Reports state
+    // Daily local summary (merged into Antrean & Hari Ini)
     pub local_report: Option<LocalDailyReportSummary>,
 
     // Outbox & Sync state
     pub login_username: String,
     pub login_pin: String,
-    pub shift_starting_cash: String,
     pub sync_busy: bool,
     pub bg_sync_in_flight: bool,
     pub bg_sync_paused_for_subscription: bool,
@@ -625,7 +582,6 @@ impl AppState {
             burst_suppress_until: None,
             banner: initial_banner,
             kiosk_exit_modal: None,
-            logout_confirm_pending_count: None,
             bootstrap: OfflineBootstrapPayload {
                 paired: false,
                 has_sync_session: false,
@@ -645,7 +601,6 @@ impl AppState {
             },
             active_scope_key: DEFAULT_SCOPE_KEY.to_string(),
             active_scope: None,
-            active_discounts: Vec::new(),
             store_info: ReceiptStoreInfo::default(),
             search_query: String::new(),
             search_debounce_seq: 0,
@@ -662,24 +617,13 @@ impl AppState {
             print_busy: false,
             receipt_preview: None,
             last_receipt: None,
-            customer_query: String::new(),
-            customer_debounce_seq: 0,
-            customers: Vec::new(),
-            selected_customer: None,
-            loyalty_program: None,
             last_scale_reading: None,
             scale_price_per_kg: String::new(),
             scale_item_label: "Item Timbangan".to_string(),
             scale_busy: false,
-            stock_query: String::new(),
-            stock_debounce_seq: 0,
-            stock_low_only: false,
-            stock_products: Vec::new(),
-            stock_page: 0,
             local_report: None,
             login_username: String::new(),
             login_pin: String::new(),
-            shift_starting_cash: "0".to_string(),
             sync_busy: false,
             bg_sync_in_flight: false,
             bg_sync_paused_for_subscription: false,
@@ -730,16 +674,6 @@ impl AppState {
         }
 
         self.refresh_products();
-        self.refresh_stock_products();
-        self.active_discounts = self
-            .catalog
-            .list_discounts(&self.active_scope_key)
-            .unwrap_or_default();
-        self.loyalty_program = self
-            .catalog
-            .get_loyalty_program(&self.active_scope_key)
-            .unwrap_or(None);
-        self.refresh_customers();
         self.refresh_outbox();
         self.refresh_local_report();
     }
@@ -757,32 +691,6 @@ impl AppState {
         if self.grid_page > max_page {
             self.grid_page = max_page;
         }
-    }
-
-    pub fn refresh_stock_products(&mut self) {
-        let mut items = self
-            .catalog
-            .search_products(
-                &self.active_scope_key,
-                &self.stock_query,
-                Some(MAX_CATALOG_FETCH),
-            )
-            .unwrap_or_default();
-        if self.stock_low_only {
-            items.retain(|p| p.effective_stock <= LOW_STOCK_THRESHOLD);
-        }
-        self.stock_products = items;
-        let max_page = self.total_stock_pages().saturating_sub(1);
-        if self.stock_page > max_page {
-            self.stock_page = max_page;
-        }
-    }
-
-    pub fn refresh_customers(&mut self) {
-        self.customers = self
-            .catalog
-            .search_customers(&self.active_scope_key, &self.customer_query, Some(25))
-            .unwrap_or_default();
     }
 
     pub fn refresh_outbox(&mut self) {
@@ -810,14 +718,6 @@ impl AppState {
         page_count(self.products.len(), VIRTUAL_SLICE_SIZE)
     }
 
-    pub fn visible_stock_slice(&self) -> &[LocalProductRecord] {
-        slice_page(&self.stock_products, self.stock_page, VIRTUAL_SLICE_SIZE)
-    }
-
-    pub fn total_stock_pages(&self) -> usize {
-        page_count(self.stock_products.len(), VIRTUAL_SLICE_SIZE)
-    }
-
     pub fn cart_subtotal(&self) -> f64 {
         self.cart.iter().map(CartLine::subtotal).sum()
     }
@@ -830,24 +730,7 @@ impl AppState {
         let pct_cap =
             ((subtotal * MAX_OFFLINE_MANUAL_DISCOUNT_PCT / PERCENT_DIVISOR) * 100.0).round()
                 / 100.0;
-        let mut max_allowed = pct_cap;
-        for disc in &self.active_discounts {
-            if !disc.is_active || disc.discount_type != "global" {
-                continue;
-            }
-            if disc.min_purchase_amount > subtotal {
-                continue;
-            }
-            let promo = if disc.value_type == "percentage" {
-                ((subtotal * disc.discount_value / PERCENT_DIVISOR) * 100.0).round() / 100.0
-            } else {
-                disc.discount_value
-            };
-            if promo > max_allowed {
-                max_allowed = promo;
-            }
-        }
-        max_allowed.min(subtotal)
+        pct_cap.min(subtotal)
     }
 
     pub fn parsed_discount(&self) -> Result<f64, String> {
@@ -1166,7 +1049,7 @@ impl AppState {
             payment_received,
             change_given,
             items,
-            customer_id: self.selected_customer.as_ref().map(|c| c.id.clone()),
+            customer_id: None,
             redeem_loyalty_reward: false,
         };
 
@@ -1197,17 +1080,40 @@ impl AppState {
         self.cart.clear();
         self.discount_input.clear();
         self.payment_received_input.clear();
-        self.selected_customer = None;
         self.reload_all_local_data();
 
         Ok(result)
     }
 
-    fn pending_outbox_all_scopes_count(&self) -> usize {
+    pub fn pending_outbox_all_scopes_count(&self) -> usize {
         self.outbox
             .count_pending_all_scopes()
             .map(|c| c.max(0) as usize)
             .unwrap_or_else(|_| self.bootstrap.total_pending_outbox_all_scopes.max(0) as usize)
+    }
+
+    fn export_outbox_json(&self) -> Result<std::path::PathBuf, String> {
+        let entries = self
+            .outbox
+            .list_sales(&self.active_scope_key, false)?;
+        let export_dir = self
+            .paths
+            .db_path
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."));
+        let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+        let file_path = export_dir.join(format!("fahinex-outbox-export-{stamp}.json"));
+        let payload = serde_json::json!({
+            "exported_at": chrono::Utc::now().to_rfc3339(),
+            "scope_key": self.active_scope_key,
+            "count": entries.len(),
+            "entries": entries,
+        });
+        let raw = serde_json::to_string_pretty(&payload)
+            .map_err(|err| format!("Gagal memformat JSON ekspor: {err}"))?;
+        std::fs::write(&file_path, raw)
+            .map_err(|err| format!("Gagal menulis file ekspor '{}': {err}", file_path.display()))?;
+        Ok(file_path)
     }
 
     fn should_suppress_input_at(&self, now: Instant) -> bool {
@@ -1223,11 +1129,8 @@ impl AppState {
             InputField::ManualName => &self.manual_name,
             InputField::ManualPrice => &self.manual_price,
             InputField::ManualQty => &self.manual_qty,
-            InputField::CustomerQuery => &self.customer_query,
-            InputField::StockQuery => &self.stock_query,
             InputField::LoginUsername => &self.login_username,
             InputField::LoginPin => &self.login_pin,
-            InputField::ShiftStartingCash => &self.shift_starting_cash,
             InputField::KioskPin => self
                 .kiosk_exit_modal
                 .as_ref()
@@ -1244,11 +1147,8 @@ impl AppState {
             InputField::ManualName => self.manual_name = value,
             InputField::ManualPrice => self.manual_price = value,
             InputField::ManualQty => self.manual_qty = value,
-            InputField::CustomerQuery => self.customer_query = value,
-            InputField::StockQuery => self.stock_query = value,
             InputField::LoginUsername => self.login_username = value,
             InputField::LoginPin => self.login_pin = value,
-            InputField::ShiftStartingCash => self.shift_starting_cash = value,
             InputField::KioskPin => {
                 if let Some(ref mut modal) = self.kiosk_exit_modal {
                     modal.pin_input = value;
@@ -1374,9 +1274,10 @@ impl AppState {
             Message::Navigate(route) => {
                 self.route = route;
                 match route {
-                    ActiveRoute::Stock => self.refresh_stock_products(),
-                    ActiveRoute::LocalReports => self.refresh_local_report(),
-                    ActiveRoute::OutboxSync => self.refresh_outbox(),
+                    ActiveRoute::OutboxSync => {
+                        self.refresh_outbox();
+                        self.refresh_local_report();
+                    }
                     ActiveRoute::HardwareSettings => {
                         self.log_diagnostics = self
                             .logger
@@ -1511,12 +1412,6 @@ impl AppState {
                         HotkeyAction::RouteWarung => {
                             self.update(Message::Navigate(ActiveRoute::WarungPos))
                         }
-                        HotkeyAction::RouteStock => {
-                            self.update(Message::Navigate(ActiveRoute::Stock))
-                        }
-                        HotkeyAction::RouteReports => {
-                            self.update(Message::Navigate(ActiveRoute::LocalReports))
-                        }
                         HotkeyAction::RouteOutbox => {
                             self.update(Message::Navigate(ActiveRoute::OutboxSync))
                         }
@@ -1548,8 +1443,6 @@ impl AppState {
                         HotkeyAction::EscapeModal => {
                             if self.kiosk_exit_modal.is_some() {
                                 self.kiosk_exit_modal = None;
-                            } else if self.logout_confirm_pending_count.is_some() {
-                                self.logout_confirm_pending_count = None;
                             } else if self.receipt_preview.is_some() {
                                 self.receipt_preview = None;
                             } else if self.show_manual_entry {
@@ -1705,7 +1598,6 @@ impl AppState {
                 self.cart.clear();
                 self.discount_input.clear();
                 self.payment_received_input.clear();
-                self.selected_customer = None;
                 self.push_pole_display(None, None, None, None);
                 self.set_info("Keranjang dikosongkan.");
                 Task::none()
@@ -1750,35 +1642,6 @@ impl AppState {
                         Task::none()
                     }
                 }
-            }
-            Message::CustomerQueryChanged(q) => {
-                let now = Instant::now();
-                if !self.apply_guarded_input(InputField::CustomerQuery, q, now) {
-                    return Task::none();
-                }
-                self.customer_debounce_seq = self.customer_debounce_seq.wrapping_add(1);
-                let seq = self.customer_debounce_seq;
-                schedule_debounce(SEARCH_DEBOUNCE_MS, seq, Message::DebouncedCustomerSearch)
-            }
-            Message::DebouncedCustomerSearch(seq) => {
-                if seq == self.customer_debounce_seq {
-                    self.refresh_customers();
-                }
-                Task::none()
-            }
-            Message::SelectCustomer(id) => {
-                if let Some(cust) = self.customers.iter().find(|c| c.id == id).cloned() {
-                    self.set_info(format!(
-                        "Member '{}' ({} stempel) ditautkan (attach-to-earn).",
-                        cust.name, cust.stamp_balance
-                    ));
-                    self.selected_customer = Some(cust);
-                }
-                Task::none()
-            }
-            Message::ClearSelectedCustomer => {
-                self.selected_customer = None;
-                Task::none()
             }
             Message::ScalePricePerKgChanged(v) => {
                 self.scale_price_per_kg = v;
@@ -1900,42 +1763,27 @@ impl AppState {
                 }
                 Task::none()
             }
-            Message::StockQueryChanged(q) => {
-                let now = Instant::now();
-                if !self.apply_guarded_input(InputField::StockQuery, q, now) {
-                    return Task::none();
+            Message::ReprintOutboxEntry(key) => {
+                if let Some(entry) = self
+                    .outbox_entries
+                    .iter()
+                    .find(|e| e.checkout_key == key)
+                    .cloned()
+                {
+                    let preview = build_offline_receipt(&entry, &self.store_info, false);
+                    let label = format!("Cetak ulang struk {}", preview.receipt_code);
+                    self.last_receipt = Some(preview.clone());
+                    self.schedule_print_task(preview.raw_escpos_bytes, label)
+                } else {
+                    self.set_error("Entri outbox tidak ditemukan untuk dicetak ulang.");
+                    Task::none()
                 }
-                self.stock_page = 0;
-                self.stock_debounce_seq = self.stock_debounce_seq.wrapping_add(1);
-                let seq = self.stock_debounce_seq;
-                schedule_debounce(SEARCH_DEBOUNCE_MS, seq, Message::DebouncedStockSearch)
             }
-            Message::DebouncedStockSearch(seq) => {
-                if seq == self.stock_debounce_seq {
-                    self.refresh_stock_products();
+            Message::ExportOutboxJson => {
+                match self.export_outbox_json() {
+                    Ok(path) => self.set_info(format!("Antrean diekspor ke {}", path.display())),
+                    Err(err) => self.set_error(err),
                 }
-                Task::none()
-            }
-            Message::ToggleLowStockOnly(val) => {
-                self.stock_low_only = val;
-                self.stock_page = 0;
-                self.refresh_stock_products();
-                Task::none()
-            }
-            Message::StockPrevPage => {
-                self.stock_page = self.stock_page.saturating_sub(1);
-                Task::none()
-            }
-            Message::StockNextPage => {
-                let total = self.total_stock_pages();
-                if self.stock_page + 1 < total {
-                    self.stock_page += 1;
-                }
-                Task::none()
-            }
-            Message::RefreshLocalReport => {
-                self.refresh_local_report();
-                self.set_info("Laporan harian WIB diperbarui.");
                 Task::none()
             }
             Message::LoginUsernameChanged(v) => {
@@ -1950,10 +1798,19 @@ impl AppState {
                 if self.sync_busy {
                     return Task::none();
                 }
+                let pending_all = self.pending_outbox_all_scopes_count();
+                let locked_user = if pending_all > 0 {
+                    self.active_scope
+                        .as_ref()
+                        .map(|s| s.username.trim().to_string())
+                        .filter(|u| !u.is_empty())
+                } else {
+                    None
+                };
+                let user = locked_user.unwrap_or_else(|| self.login_username.clone());
                 self.sync_busy = true;
                 let sync = self.sync.clone();
                 let server = self.config.server_url.clone();
-                let user = self.login_username.clone();
                 let pin = self.login_pin.clone();
                 run_blocking(
                     move || sync.login(&server, &user, &pin),
@@ -1976,22 +1833,23 @@ impl AppState {
             Message::RequestLogout => {
                 let pending = self.pending_outbox_all_scopes_count();
                 if pending > 0 {
-                    self.logout_confirm_pending_count = Some(pending);
+                    self.set_error(format!(
+                        "Sinkronkan {pending} transaksi offline tertunda sebelum logout."
+                    ));
                     Task::none()
                 } else {
                     self.update(Message::SubmitLogout)
                 }
             }
-            Message::CancelLogout => {
-                self.logout_confirm_pending_count = None;
-                Task::none()
-            }
-            Message::ConfirmLogout => {
-                self.logout_confirm_pending_count = None;
-                self.update(Message::SubmitLogout)
-            }
             Message::SubmitLogout => {
                 if self.sync_busy {
+                    return Task::none();
+                }
+                let pending = self.pending_outbox_all_scopes_count();
+                if pending > 0 {
+                    self.set_error(format!(
+                        "Sinkronkan {pending} transaksi offline tertunda sebelum logout."
+                    ));
                     return Task::none();
                 }
                 self.sync_busy = true;
@@ -2011,49 +1869,18 @@ impl AppState {
                 match res {
                     Ok(logout_res) => {
                         self.cart.clear();
-                        self.selected_customer = None;
                         self.reload_all_local_data();
                         if let Some(warning) = logout_res.warning {
                             self.set_error(warning);
                         } else if logout_res.pending_outbox_remaining > 0 {
                             self.set_info(format!(
-                                "Logout berhasil. Sesi & PII member dihapus; {} transaksi outbox tetap terjaga di perangkat ini.",
+                                "Logout berhasil. Sesi & cache lokal dihapus; {} transaksi outbox tetap terjaga di perangkat ini.",
                                 logout_res.pending_outbox_remaining
                             ));
                         } else {
-                            self.set_info(
-                                "Logout berhasil. Sesi & PII member dihapus.",
-                            );
+                            self.set_info("Logout berhasil. Sesi & cache lokal dihapus.");
                         }
                     }
-                    Err(err) => self.set_error(err),
-                }
-                Task::none()
-            }
-            Message::ShiftStartingCashChanged(v) => {
-                self.apply_guarded_input(InputField::ShiftStartingCash, v, Instant::now());
-                Task::none()
-            }
-            Message::SubmitOpenShift => {
-                if self.sync_busy {
-                    return Task::none();
-                }
-                let starting_cash = parse_rp(self.shift_starting_cash.trim()).unwrap_or(0.0);
-                self.sync_busy = true;
-                let sync = self.sync.clone();
-                let server = self.config.server_url.clone();
-                run_blocking(
-                    move || {
-                        sync.open_shift(&server, starting_cash)
-                            .map(|_| format!("Shift kasir dibuka (modal {}).", format_rp(starting_cash)))
-                    },
-                    Message::OpenShiftCompleted,
-                )
-            }
-            Message::OpenShiftCompleted(res) => {
-                self.sync_busy = false;
-                match res {
-                    Ok(msg) => self.set_info(msg),
                     Err(err) => self.set_error(err),
                 }
                 Task::none()
@@ -2637,10 +2464,6 @@ mod tests {
         assert_eq!(state.cart[0].unit_price, 68_000.0);
         assert_eq!(state.cart_subtotal(), 204_000.0);
 
-        // Attach loyalty member (attach-to-earn)
-        let cid = state.customers[0].id.clone();
-        state.selected_customer = Some(state.customers[0].clone());
-
         // Apply Rp 4.000 discount (within 25% cap), pay Rp 210.000 -> change Rp 10.000
         state.discount_input = "4000".to_string();
         state.payment_received_input = "210000".to_string();
@@ -2649,7 +2472,7 @@ mod tests {
             .submit_offline_checkout("CASH", false)
             .expect("CASH checkout succeeds");
         assert_eq!(res.entry.payload.payment_method, "CASH");
-        assert_eq!(res.entry.payload.customer_id.as_deref(), Some(cid.as_str()));
+        assert!(res.entry.payload.customer_id.is_none());
         assert!(!res.entry.payload.redeem_loyalty_reward);
         assert_eq!(res.entry.receipt_snapshot.total, 200_000.0);
         assert_eq!(res.entry.receipt_snapshot.change, 10_000.0);
@@ -2765,10 +2588,6 @@ mod tests {
         state.grid_page = 2;
         assert_eq!(state.visible_product_slice().len(), 60 - 2 * VIRTUAL_SLICE_SIZE);
 
-        state.stock_low_only = true;
-        state.refresh_stock_products();
-        assert_eq!(state.stock_products.len(), 5);
-
         drop(state);
         let _ = fs::remove_dir_all(&dir);
     }
@@ -2813,7 +2632,7 @@ mod tests {
             captured: false,
             at: t + Duration::from_millis(10),
         }));
-        assert_eq!(state.route, ActiveRoute::Stock);
+        assert_eq!(state.route, ActiveRoute::OutboxSync);
 
         // HardwareBarcodeEvent adds item normally
         let _ = state.update(Message::HardwareBarcodeEvent(BarcodeEvent {
@@ -2966,7 +2785,7 @@ mod tests {
         assert!(state.sync_busy);
         state.sync_busy = false;
 
-        // Enqueue 1 offline cash sale -> RequestLogout MUST warn instead of logging out silently
+        // Enqueue 1 offline cash sale -> RequestLogout MUST hard-block logout with error banner
         state.handle_barcode_scan("89910021");
         state.payment_received_input = "70000".to_string();
         state
@@ -2975,10 +2794,8 @@ mod tests {
         assert_eq!(state.pending_outbox_all_scopes_count(), 1);
 
         let _ = state.update(Message::RequestLogout);
-        assert_eq!(state.logout_confirm_pending_count, Some(1));
-
-        let _ = state.update(Message::CancelLogout);
-        assert_eq!(state.logout_confirm_pending_count, None);
+        assert!(state.banner.as_ref().is_some_and(|b| b.is_error && b.text.contains("tertunda")));
+        assert!(!state.sync_busy);
 
         drop(state);
         let _ = fs::remove_dir_all(&dir);

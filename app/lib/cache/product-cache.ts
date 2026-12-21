@@ -2,14 +2,12 @@ import type { Discount } from '@/types/api';
 import {
   idbClearCatalogAndDiscounts,
   idbLoadCatalog,
-  idbLoadDiscounts,
   idbSaveCatalog,
 } from '@/lib/cache/offline-db';
 import {
   isTauriDesktop,
   offlineCacheSnapshot,
   offlineSearchProducts,
-  type LocalDiscountInput,
   type LocalProductInput,
   type LocalScopeInput,
   type PricingTierDto,
@@ -129,19 +127,6 @@ function toLocalProducts(items: CachedProduct[]): LocalProductInput[] {
   });
 }
 
-function toLocalDiscounts(items: Discount[]): LocalDiscountInput[] {
-  return items.map(d => ({
-    id: d.id,
-    name: d.name,
-    discount_type: d.discount_type,
-    value_type: d.value_type,
-    discount_value: Number(d.discount_value),
-    min_purchase_amount: Number(d.min_purchase_amount || 0),
-    product_id: d.product_id ?? null,
-    is_active: d.is_active !== false,
-  }));
-}
-
 async function mirrorDesktopSnapshot(scopeKey: string, products: CachedProduct[]): Promise<void> {
   if (!isTauriDesktop() || !scopeKey || scopeKey === DEFAULT_SCOPE_KEY) {
     return;
@@ -161,16 +146,12 @@ async function mirrorDesktopSnapshot(scopeKey: string, products: CachedProduct[]
     last_synced_at: new Date().toISOString(),
   };
 
-  let discounts = desktopDiscountsByScope.get(scopeKey);
-  if (!discounts) {
-    discounts = await idbLoadDiscounts(scopeKey);
-  }
-
   try {
+    // Emergency cash register mode: never mirror customer PII, loyalty, or auto-promos offline.
     await offlineCacheSnapshot(
       scope,
       toLocalProducts(products),
-      toLocalDiscounts(discounts ?? []),
+      [],
       desktopStoreSettingsJson
     );
   } catch (err) {
@@ -193,19 +174,15 @@ export function setDesktopScopeContext(meta: DesktopScopeMeta): void {
 }
 
 /**
- * Updates cached discounts for a scope and mirrors them to Rust SQLite WAL when running in Tauri.
+ * Tracks online discounts in memory without mirroring auto-promos into offline SQLite WAL.
  *
  * @param scopeKey - Partition key (`tenantId:outletId`).
- * @param discounts - Active discounts for the scope.
+ * @param discounts - Active discounts for the online scope.
  * @example
  * setDesktopDiscountsSnapshot('t1:o1', items);
  */
 export function setDesktopDiscountsSnapshot(scopeKey: string, discounts: Discount[]): void {
   desktopDiscountsByScope.set(scopeKey, discounts);
-  const entry = scopeCaches.get(scopeKey);
-  if (isTauriDesktop() && entry && entry.products.length > 0) {
-    void mirrorDesktopSnapshot(scopeKey, entry.products);
-  }
 }
 
 /**
