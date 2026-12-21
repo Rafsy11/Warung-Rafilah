@@ -1,12 +1,23 @@
 /**
- * Native browser IndexedDB persistence for Offline-First POS operation.
- * Zero external dependencies; strictly partitioned by `${tenantId}:${outletId}`.
+ * Offline-First POS persistence adapter.
+ * - Inside Tauri v2 desktop (`isTauriDesktop()`), delegates all outbox persistence & sync
+ *   authoritatively to Rust SQLite WAL (`outbox_*` IPC commands) to prevent split-brain.
+ * - In plain web browsers, uses IndexedDB (with memory fallback), strictly partitioned by
+ *   `${tenantId}:${outletId}`.
  * Stores non-sensitive operational snapshots only (catalog, active discounts, CASH outbox) —
  * never stores session tokens, cookies, passwords, or sensitive PII.
  */
 
 import type { Discount } from '@/types/api';
 import { jakartaDate } from '@/lib/date';
+import {
+  isTauriDesktop,
+  outboxDeleteSale,
+  outboxEnqueueSale,
+  outboxListSales,
+  outboxRequeueEntry,
+  type OutboxEntryRecord,
+} from '@/lib/desktop/tauri-bridge';
 
 const IDB_NAME = 'fahinex-pos-offline-v1';
 const IDB_VERSION = 1;
@@ -15,7 +26,7 @@ const STORE_DISCOUNTS = 'discounts';
 const STORE_OUTBOX = 'sales_outbox';
 const OUTBOX_SCOPE_INDEX = 'by_scope';
 
-export type OfflineOutboxStatus = 'queued' | 'syncing' | 'conflict' | 'synced';
+export type OfflineOutboxStatus = 'queued' | 'syncing' | 'conflict' | 'synced' | 'dead_letter';
 
 export interface OfflineCatalogProduct {
   id: string;
@@ -426,10 +437,72 @@ export async function idbLoadDiscounts(scopeKey: string): Promise<Discount[]> {
   return memoryDiscounts.get(scopeKey)?.items ?? [];
 }
 
+function mapRustOutboxRecord(row: OutboxEntryRecord): OfflineSaleOutboxEntry {
+  return {
+    checkout_key: row.checkout_key,
+    scopeKey: row.scope_key,
+    offline_receipt_code: row.offline_receipt_code,
+    created_at: row.created_at,
+    status: row.status,
+    attempts: row.attempts,
+    last_error: row.last_error ?? undefined,
+    conflict_code: row.conflict_code ?? undefined,
+    payload: {
+      checkout_key: row.payload.checkout_key,
+      total_amount: row.payload.total_amount,
+      discount: row.payload.discount,
+      payment_method: 'CASH',
+      payment_received: row.payload.payment_received,
+      change_given: row.payload.change_given,
+      items: row.payload.items.map(item => ({
+        product_id: item.product_id ?? undefined,
+        is_manual: item.is_manual,
+        custom_name: item.custom_name ?? undefined,
+        quantity: item.quantity,
+        unit_price: item.unit_price,
+        subtotal: item.subtotal,
+        barcode: item.barcode ?? undefined,
+        name: item.name ?? undefined,
+      })),
+    },
+    receipt_snapshot: row.receipt_snapshot,
+  };
+}
+
 /**
- * Enqueues or updates an offline CASH sale in the IndexedDB outbox keyed by `checkout_key`.
+ * Enqueues an offline CASH sale in the authoritative outbox:
+ * Rust SQLite WAL when inside Tauri desktop, or IndexedDB in plain web browsers.
  */
 export async function idbSaveOfflineSale(entry: OfflineSaleOutboxEntry): Promise<void> {
+  if (isTauriDesktop()) {
+    await outboxEnqueueSale({
+      checkout_key: entry.checkout_key,
+      scope_key: entry.scopeKey,
+      offline_receipt_code: entry.offline_receipt_code,
+      created_at: entry.created_at,
+      payload: {
+        checkout_key: entry.payload.checkout_key,
+        total_amount: entry.payload.total_amount,
+        discount: entry.payload.discount,
+        payment_method: 'CASH',
+        payment_received: entry.payload.payment_received,
+        change_given: entry.payload.change_given,
+        items: entry.payload.items.map(item => ({
+          product_id: item.product_id ?? null,
+          is_manual: Boolean(item.is_manual),
+          custom_name: item.custom_name ?? null,
+          quantity: item.quantity,
+          unit_price: item.unit_price,
+          subtotal: item.subtotal,
+          barcode: item.barcode ?? null,
+          name: item.name ?? null,
+        })),
+      },
+      receipt_snapshot: entry.receipt_snapshot,
+    });
+    return;
+  }
+
   memoryOutbox.set(entry.checkout_key, entry);
   const db = await openOfflineDb();
   if (!db) return;
@@ -446,6 +519,11 @@ export async function idbSaveOfflineSale(entry: OfflineSaleOutboxEntry): Promise
  * Lists all pending/conflicted offline CASH sales belonging strictly to `scopeKey`.
  */
 export async function idbListOfflineSales(scopeKey: string): Promise<OfflineSaleOutboxEntry[]> {
+  if (isTauriDesktop()) {
+    const rows = await outboxListSales(scopeKey, false);
+    return rows.map(mapRustOutboxRecord).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  }
+
   const db = await openOfflineDb();
   if (db) {
     try {
@@ -463,9 +541,34 @@ export async function idbListOfflineSales(scopeKey: string): Promise<OfflineSale
 }
 
 /**
+ * Requeues a conflicted or dead-letter offline sale entry for another sync attempt.
+ */
+export async function idbRequeueOfflineSale(checkoutKey: string, scopeKey?: string): Promise<void> {
+  if (isTauriDesktop()) {
+    await outboxRequeueEntry(checkoutKey);
+    return;
+  }
+  if (!scopeKey) return;
+  const entries = await idbListOfflineSales(scopeKey);
+  const target = entries.find(e => e.checkout_key === checkoutKey);
+  if (!target) return;
+  await idbSaveOfflineSale({
+    ...target,
+    status: 'queued',
+    conflict_code: undefined,
+    last_error: undefined,
+  });
+}
+
+/**
  * Deletes a synced or manually resolved offline sale entry by `checkout_key`.
  */
 export async function idbDeleteOfflineSale(checkoutKey: string): Promise<void> {
+  if (isTauriDesktop()) {
+    await outboxDeleteSale(checkoutKey);
+    return;
+  }
+
   memoryOutbox.delete(checkoutKey);
   const db = await openOfflineDb();
   if (!db) return;

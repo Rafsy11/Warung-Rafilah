@@ -35,6 +35,9 @@ import {
   clearProductCache,
   getProductByBarcodeLocal,
   refreshProductCache,
+  setDesktopDiscountsSnapshot,
+  setDesktopScopeContext,
+  setDesktopStoreSettingsSnapshot,
   setProductCacheScope,
 } from '@/lib/cache/product-cache';
 import {
@@ -43,12 +46,18 @@ import {
   idbDeleteOfflineSale,
   idbListOfflineSales,
   idbLoadDiscounts,
+  idbRequeueOfflineSale,
   idbSaveDiscounts,
   idbSaveOfflineSale,
   isNetworkCheckoutError,
   replayOutboxSequentially,
   type OfflineSaleOutboxEntry,
 } from '@/lib/cache/offline-db';
+import {
+  isTauriDesktop,
+  offlineCheckoutCash,
+  offlineSyncNow,
+} from '@/lib/desktop/tauri-bridge';
 import { buildPosStorageKey } from '@/lib/pos/storage-keys';
 import {
   holdCart,
@@ -156,6 +165,7 @@ export default function PosDashboard() {
         const data = await res.json();
         const items: Discount[] = data.items || [];
         setActiveDiscounts(items);
+        setDesktopDiscountsSnapshot(scopeKey, items);
         void idbSaveDiscounts(scopeKey, items);
         return;
       }
@@ -186,6 +196,10 @@ export default function PosDashboard() {
       void fetchLoyaltyProgram();
     }
   }, [mode, fetchActiveDiscounts, fetchLoyaltyProgram]);
+
+  useDeferredEffect(() => {
+    setDesktopStoreSettingsSnapshot(storeSettings);
+  }, [storeSettings]);
 
   // Reset discount when cart is empty
   useDeferredEffect(() => {
@@ -329,6 +343,16 @@ export default function PosDashboard() {
           if (Array.isArray(data.outlets)) {
             setOutlets(data.outlets as OutletSummary[]);
           }
+          setDesktopScopeContext({
+            tenantId: nextTenantId,
+            outletId: nextOutletId,
+            tenantName: typeof data.tenant_name === 'string' ? data.tenant_name : '',
+            outletName: typeof data.outlet_name === 'string' ? data.outlet_name : '',
+            userId: typeof data.id === 'string' ? data.id : '',
+            username: typeof data.username === 'string' ? data.username : '',
+            fullName: typeof data.full_name === 'string' ? data.full_name : '',
+            userRole: typeof data.role === 'string' ? data.role : 'cashier',
+          });
           setProductCacheScope(nextTenantId, nextOutletId);
           setUserRole(data.role);
           setUserId(data.id);
@@ -429,6 +453,11 @@ export default function PosDashboard() {
         expiryPromptedScopeRef.current = '';
         setShowExpiryModal(false);
         clearProductCache();
+        setDesktopScopeContext({
+          tenantId,
+          outletId: targetOutletId,
+          outletName: typeof data.outlet_name === 'string' ? data.outlet_name : '',
+        });
         setProductCacheScope(tenantId, targetOutletId);
 
         await Promise.all([
@@ -934,6 +963,49 @@ export default function PosDashboard() {
     }
 
     const scopeKey = buildOfflineScopeKey(tenantIdRef.current, outletIdRef.current);
+
+    if (isTauriDesktop()) {
+      outboxSyncBusyRef.current = true;
+      setSyncingOutbox(true);
+      try {
+        const report = await offlineSyncNow(scopeKey);
+        const remaining = await reloadOfflineOutbox();
+        if (report.synced_count > 0) {
+          showToast(
+            `${report.synced_count} transaksi offline berhasil disinkronkan ke server.`,
+            'success'
+          );
+          void refreshProductCache(true);
+          void fetchCashStatus();
+        }
+        if (report.conflict_count > 0 || report.status === 'partial') {
+          showToast(
+            report.message || 'Beberapa transaksi offline perlu penyelesaian konflik.',
+            'warning'
+          );
+          setShowOutboxModal(true);
+        } else if (report.status === 'shift_required') {
+          showToast('Buka shift kasir terlebih dahulu sebelum menyinkronkan transaksi offline.', 'warning');
+        } else if (report.status === 'auth_required') {
+          showToast('Sesi sinkronisasi desktop perlu login ulang.', 'warning');
+        } else if (report.status === 'offline' && options?.notifyEmpty) {
+          showToast('Perangkat masih offline. Sinkronisasi akan berjalan otomatis saat terhubung.', 'warning');
+        } else if (report.status === 'idle' && options?.notifyEmpty) {
+          showToast('Tidak ada antrean transaksi offline yang menunggu sinkronisasi.', 'info');
+        } else if (remaining.length === 0) {
+          setShowOutboxModal(false);
+        }
+      } catch (err) {
+        if (options?.notifyEmpty) {
+          showToast(err instanceof Error ? err.message : 'Gagal menyinkronkan antrean desktop.', 'error');
+        }
+      } finally {
+        outboxSyncBusyRef.current = false;
+        setSyncingOutbox(false);
+      }
+      return;
+    }
+
     const currentEntries = await idbListOfflineSales(scopeKey);
     const queuedCount = currentEntries.filter(e => e.status === 'queued' || e.status === 'syncing').length;
     if (queuedCount === 0) {
@@ -1012,15 +1084,7 @@ export default function PosDashboard() {
 
   const handleRetryConflictEntry = useCallback(async (checkoutKey: string) => {
     const scopeKey = buildOfflineScopeKey(tenantIdRef.current, outletIdRef.current);
-    const entries = await idbListOfflineSales(scopeKey);
-    const target = entries.find(e => e.checkout_key === checkoutKey);
-    if (!target) return;
-    await idbSaveOfflineSale({
-      ...target,
-      status: 'queued',
-      conflict_code: undefined,
-      last_error: undefined,
-    });
+    await idbRequeueOfflineSale(checkoutKey, scopeKey);
     await reloadOfflineOutbox();
     await syncOfflineOutbox({ notifyEmpty: true });
   }, [reloadOfflineOutbox, syncOfflineOutbox]);
@@ -1184,7 +1248,30 @@ export default function PosDashboard() {
             change: change_given,
           },
         };
-        await idbSaveOfflineSale(entry);
+        if (isTauriDesktop()) {
+          await offlineCheckoutCash({
+            scope_key: scopeKey,
+            checkout_key: payload.checkout_key,
+            offline_receipt_code: offlineCode,
+            cashier_name: entry.receipt_snapshot.cashier,
+            total_amount: payload.total_amount,
+            discount: payload.discount,
+            payment_received: payload.payment_received,
+            change_given: payload.change_given,
+            items: payload.items.map(item => ({
+              product_id: 'product_id' in item ? (item.product_id ?? null) : null,
+              is_manual: Boolean(item.is_manual),
+              custom_name: 'custom_name' in item ? (item.custom_name ?? null) : null,
+              quantity: item.quantity,
+              unit_price: item.unit_price,
+              subtotal: item.subtotal,
+              barcode: 'barcode' in item ? (item.barcode ?? null) : null,
+              name: 'name' in item ? (item.name ?? null) : null,
+            })),
+          });
+        } else {
+          await idbSaveOfflineSale(entry);
+        }
         await reloadOfflineOutbox();
         try { localStorage.removeItem(journalKey); } catch { /* ignore */ }
 

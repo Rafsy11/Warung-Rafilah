@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-outbox-mark-synced"
+description = "Enables the outbox_mark_synced command without any pre-configured scope."
+commands.allow = ["outbox_mark_synced"]
+
+[[permission]]
+identifier = "deny-outbox-mark-synced"
+description = "Denies the outbox_mark_synced command without any pre-configured scope."
+commands.deny = ["outbox_mark_synced"]

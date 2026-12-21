@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-kiosk-mode"
+description = "Enables the set_kiosk_mode command without any pre-configured scope."
+commands.allow = ["set_kiosk_mode"]
+
+[[permission]]
+identifier = "deny-set-kiosk-mode"
+description = "Denies the set_kiosk_mode command without any pre-configured scope."
+commands.deny = ["set_kiosk_mode"]

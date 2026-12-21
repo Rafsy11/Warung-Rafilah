@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-offline-sync-logout"
+description = "Enables the offline_sync_logout command without any pre-configured scope."
+commands.allow = ["offline_sync_logout"]
+
+[[permission]]
+identifier = "deny-offline-sync-logout"
+description = "Denies the offline_sync_logout command without any pre-configured scope."
+commands.deny = ["offline_sync_logout"]

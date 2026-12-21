@@ -42,6 +42,10 @@ fn default_printer_baud_rate() -> u32 {
     DEFAULT_PRINTER_BAUD_RATE
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DesktopConfig {
@@ -56,6 +60,15 @@ pub struct DesktopConfig {
     pub printer_serial_port: String,
     #[serde(default = "default_printer_baud_rate")]
     pub printer_baud_rate: u32,
+    pub kiosk_mode: bool,
+    pub kiosk_always_on_top: bool,
+    pub kiosk_hide_decorations: bool,
+    #[serde(default = "default_true")]
+    pub kiosk_shortcut_guard: bool,
+    #[serde(default = "default_true")]
+    pub auto_update_enabled: bool,
+    pub updater_endpoints: Vec<String>,
+    pub updater_pubkey: String,
 }
 
 impl Default for DesktopConfig {
@@ -69,6 +82,13 @@ impl Default for DesktopConfig {
             printer_tcp_port: default_printer_tcp_port(),
             printer_serial_port: String::new(),
             printer_baud_rate: default_printer_baud_rate(),
+            kiosk_mode: false,
+            kiosk_always_on_top: false,
+            kiosk_hide_decorations: false,
+            kiosk_shortcut_guard: true,
+            auto_update_enabled: true,
+            updater_endpoints: Vec::new(),
+            updater_pubkey: String::new(),
         }
     }
 }
@@ -139,6 +159,18 @@ pub fn validate_and_normalize_config(mut config: DesktopConfig) -> Result<Deskto
     config.printer_name = config.printer_name.trim().to_string();
     config.printer_tcp_host = config.printer_tcp_host.trim().to_string();
     config.printer_serial_port = config.printer_serial_port.trim().to_string();
+    config.updater_pubkey = config.updater_pubkey.trim().to_string();
+
+    let mut normalized_endpoints = Vec::with_capacity(config.updater_endpoints.len());
+    for raw_ep in config.updater_endpoints {
+        let trimmed = raw_ep.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        crate::updater::validate_updater_endpoint(trimmed)?;
+        normalized_endpoints.push(trimmed.to_string());
+    }
+    config.updater_endpoints = normalized_endpoints;
 
     if config.printer_tcp_port == 0 {
         return Err("Port TCP printer harus antara 1 dan 65535.".to_string());
@@ -317,16 +349,77 @@ mod tests {
             printer_tcp_port: 9100,
             printer_serial_port: "COM3".to_string(),
             printer_baud_rate: 19200,
+            kiosk_mode: true,
+            kiosk_always_on_top: true,
+            kiosk_hide_decorations: true,
+            kiosk_shortcut_guard: true,
+            auto_update_enabled: false,
+            updater_endpoints: vec![" https://releases.fahinex.com/{{target}}/latest.json ".to_string()],
+            updater_pubkey: " dW50cnVzdGVk ".to_string(),
         };
 
         let saved = save_config_to_path(&path, &cfg).expect("save should succeed");
         assert_eq!(saved.server_url, "https://pos.fahinex.com");
         assert_eq!(saved.printer_tcp_host, "192.168.1.200");
+        assert_eq!(
+            saved.updater_endpoints,
+            vec!["https://releases.fahinex.com/{{target}}/latest.json"]
+        );
+        assert_eq!(saved.updater_pubkey, "dW50cnVzdGVk");
+        assert!(saved.kiosk_mode);
+        assert!(!saved.auto_update_enabled);
 
         let loaded = load_config_from_path(&path);
         assert_eq!(loaded, saved);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn loads_legacy_8_key_config_with_safe_defaults() {
+        let dir = unique_temp_dir("legacy8");
+        let path = config_path_in_dir(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let legacy_json = r#"{
+            "server_url": "http://192.168.1.10:3000",
+            "low_spec_mode": "auto",
+            "printer_transport": "spooler",
+            "printer_name": "POS-58",
+            "printer_tcp_host": "",
+            "printer_tcp_port": 9100,
+            "printer_serial_port": "",
+            "printer_baud_rate": 9600
+        }"#;
+        fs::write(&path, legacy_json).unwrap();
+
+        let loaded = load_config_from_path(&path);
+        assert_eq!(loaded.server_url, "http://192.168.1.10:3000");
+        assert_eq!(loaded.printer_name, "POS-58");
+        assert!(!loaded.kiosk_mode);
+        assert!(!loaded.kiosk_always_on_top);
+        assert!(!loaded.kiosk_hide_decorations);
+        assert!(loaded.kiosk_shortcut_guard);
+        assert!(loaded.auto_update_enabled);
+        assert!(loaded.updater_endpoints.is_empty());
+        assert!(loaded.updater_pubkey.is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rejects_insecure_or_credential_updater_endpoints() {
+        let bad_http = DesktopConfig {
+            updater_endpoints: vec!["http://releases.example.com/latest.json".to_string()],
+            ..DesktopConfig::default()
+        };
+        assert!(validate_and_normalize_config(bad_http).is_err());
+
+        let bad_creds = DesktopConfig {
+            updater_endpoints: vec!["https://user:pass@releases.example.com/latest.json".to_string()],
+            ..DesktopConfig::default()
+        };
+        assert!(validate_and_normalize_config(bad_creds).is_err());
     }
 
     #[test]

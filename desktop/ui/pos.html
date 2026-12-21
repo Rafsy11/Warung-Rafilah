@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark light">
+  <title>Fahinex POS — Kasir Offline</title>
+  <link rel="stylesheet" href="pos.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="pos-header">
+      <div class="brand-group">
+        <div class="brand-mark" aria-hidden="true">FX</div>
+        <div class="brand-meta">
+          <p class="brand-title" id="store-title">Fahinex POS Offline</p>
+          <p class="brand-sub" id="scope-subtitle">Memuat basis data lokal...</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <span class="badge" id="offline-mode-badge" data-tone="warning">Mode Offline · Tunai</span>
+        <button type="button" id="btn-open-outbox">
+          Antrean &amp; Sinkron (<span id="outbox-count" class="mono">0</span>)
+        </button>
+        <button type="button" id="btn-reprint-last">Cetak Ulang</button>
+        <button type="button" id="btn-kick-drawer">Laci Kasir</button>
+        <button type="button" id="btn-kiosk-toggle">Mode Kiosk</button>
+        <button type="button" id="btn-check-online">Cek Server Online</button>
+        <button type="button" id="btn-open-launcher">Pengaturan</button>
+      </div>
+    </header>
+
+    <main class="pos-main">
+      <section class="catalog-pane" aria-label="Pencarian dan katalog produk">
+        <div class="scan-bar">
+          <search>
+            <label for="barcode-search-input" class="hidden">Cari produk atau scan barcode</label>
+            <input
+              id="barcode-search-input"
+              type="search"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Scan barcode atau ketik nama produk (F7)..."
+            >
+            <button type="button" id="btn-search-submit">Cari</button>
+          </search>
+          <button type="button" id="btn-open-manual">+ Item Manual (Alt+N)</button>
+        </div>
+
+        <section class="catalog-grid-panel" aria-labelledby="catalog-heading">
+          <div class="panel-head">
+            <h2 id="catalog-heading">Katalog Lokal</h2>
+            <span class="panel-meta mono" id="catalog-meta">0 produk</span>
+          </div>
+          <div class="catalog-list" id="catalog-list"></div>
+        </section>
+      </section>
+
+      <aside class="checkout-pane" aria-label="Keranjang dan pembayaran tunai">
+        <div class="panel-head" style="border-radius: 8px; border: 1px solid var(--outline);">
+          <h2>Keranjang Tunai</h2>
+          <button type="button" id="btn-clear-cart">Kosongkan</button>
+        </div>
+
+        <div class="cart-list" id="cart-list"></div>
+
+        <div class="summary-box">
+          <div class="summary-row">
+            <span>Subtotal</span>
+            <span class="mono" id="summary-subtotal">Rp 0</span>
+          </div>
+
+          <div class="field">
+            <label for="input-discount">Diskon Global (Maks 25% / Promo Aktif)</label>
+            <input
+              id="input-discount"
+              type="number"
+              min="0"
+              step="100"
+              value="0"
+            >
+          </div>
+
+          <div class="summary-row total">
+            <span>Total Tagihan</span>
+            <span class="mono" id="summary-total">Rp 0</span>
+          </div>
+
+          <div class="field">
+            <label for="input-cash-received">Uang Tunai Diterima (F9)</label>
+            <input
+              id="input-cash-received"
+              type="number"
+              min="0"
+              step="500"
+              placeholder="0"
+            >
+          </div>
+
+          <div class="quick-cash-row">
+            <button type="button" id="btn-exact-cash">Uang Pas (Alt+A)</button>
+            <button type="button" class="btn-cash-preset" data-amount="10000">10rb</button>
+            <button type="button" class="btn-cash-preset" data-amount="20000">20rb</button>
+            <button type="button" class="btn-cash-preset" data-amount="50000">50rb</button>
+            <button type="button" class="btn-cash-preset" data-amount="100000">100rb</button>
+          </div>
+
+          <div class="summary-row">
+            <span>Kembalian</span>
+            <span class="mono" id="summary-change">Rp 0</span>
+          </div>
+
+          <div class="pay-actions">
+            <button type="button" id="btn-pay-cash" class="primary">Bayar Tunai Offline (Alt+P)</button>
+          </div>
+          <p class="hint" style="margin: 0;">
+            Mode offline mendukung pembayaran Tunai saja. Keluar Kiosk: Ctrl+Shift+K.
+          </p>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <div id="toast-bar" class="toast-bar hidden" role="status" aria-live="polite"></div>
+
+  <!-- Manual Item Modal -->
+  <dialog id="manual-item-dialog" aria-labelledby="manual-dialog-title">
+    <div class="dialog-head">
+      <h1 id="manual-dialog-title">Tambah Item Manual (Tanpa Barcode)</h1>
+      <button type="button" id="btn-close-manual">Tutup</button>
+    </div>
+    <form id="manual-item-form">
+      <div class="dialog-body">
+        <div class="field">
+          <label for="manual-name">Nama Barang / Jasa</label>
+          <input id="manual-name" type="text" maxlength="150" required autofocus placeholder="Contoh: Gorengan, Es Teh">
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="manual-qty">Jumlah</label>
+            <input id="manual-qty" type="number" min="1" max="10000" value="1" required>
+          </div>
+          <div class="field">
+            <label for="manual-price">Harga Satuan (Rp)</label>
+            <input id="manual-price" type="number" min="1" step="100" required placeholder="5000">
+          </div>
+        </div>
+      </div>
+      <div class="dialog-foot">
+        <button type="button" id="btn-cancel-manual">Batal</button>
+        <button type="submit" class="primary">Tambahkan ke Keranjang</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Outbox & Sync Modal -->
+  <dialog id="outbox-dialog" aria-labelledby="outbox-dialog-title">
+    <div class="dialog-head">
+      <h1 id="outbox-dialog-title">Antrean Outbox &amp; Sinkronisasi</h1>
+      <button type="button" id="btn-close-outbox">Tutup</button>
+    </div>
+    <div class="dialog-body">
+      <section class="sync-panel" aria-label="Status dan kontrol sinkronisasi">
+        <div class="summary-row">
+          <span>Status Koneksi &amp; Scope</span>
+          <span class="mono" id="sync-scope-label">default</span>
+        </div>
+        <div class="summary-row">
+          <span>Ringkasan Antrean</span>
+          <span class="mono" id="sync-summary-label">0 antre · 0 konflik</span>
+        </div>
+
+        <form id="sync-login-form" class="hidden">
+          <p class="hint" style="margin: 0 0 8px;">
+            Masuk dengan akun server untuk memasangkan perangkat dan menyinkronkan antrean &amp; katalog.
+          </p>
+          <div class="grid-2">
+            <div class="field">
+              <label for="sync-username">Username</label>
+              <input id="sync-username" type="text" autocomplete="username" required>
+            </div>
+            <div class="field">
+              <label for="sync-pin">PIN / Password</label>
+              <input id="sync-pin" type="password" autocomplete="current-password" required>
+            </div>
+          </div>
+          <div style="margin-top: 8px; display: flex; justify-content: flex-end;">
+            <button type="submit" id="btn-sync-login" class="primary">Login &amp; Sinkron Awal</button>
+          </div>
+        </form>
+
+        <form id="open-shift-form" class="hidden">
+          <p class="hint" style="margin: 0 0 8px;">
+            Server memerlukan shift kasir aktif sebelum memproses antrean penjualan.
+          </p>
+          <div class="grid-2" style="align-items: end;">
+            <div class="field">
+              <label for="shift-starting-cash">Modal Awal Kas Laci (Rp)</label>
+              <input id="shift-starting-cash" type="number" min="0" step="1000" value="0" required>
+            </div>
+            <button type="submit" id="btn-open-shift" class="primary">Buka Shift di Server</button>
+          </div>
+        </form>
+
+        <div class="header-actions">
+          <button type="button" id="btn-sync-now" class="primary">Sinkronkan Sekarang</button>
+          <button type="button" id="btn-sync-logout" class="danger hidden">Logout &amp; Hapus Katalog</button>
+        </div>
+        <div class="hint" id="sync-status-message"></div>
+      </section>
+
+      <div id="outbox-entries-list" style="display: flex; flex-direction: column; gap: 8px;"></div>
+    </div>
+    <div class="dialog-foot">
+      <button type="button" id="btn-done-outbox">Selesai</button>
+    </div>
+  </dialog>
+
+  <script src="escpos-lite.js"></script>
+  <script src="pos-app.js"></script>
+</body>
+</html>

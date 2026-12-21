@@ -8,28 +8,30 @@
   <style>
     :root {
       color-scheme: light dark;
-      --bg-light: #f4f7f7;
-      --bg-dark: #0a1214;
+      --bg-light: #f8fafc;
+      --bg-dark: #070709;
       --surface-light: #ffffff;
-      --surface-dark: #101b1e;
-      --surface-muted-light: #eaf0f0;
-      --surface-muted-dark: #162428;
-      --border-light: #cbd6d8;
-      --border-dark: #22353b;
-      --text-light: #0f1f24;
-      --text-dark: #e6f0f1;
-      --muted-light: #4b6167;
-      --muted-dark: #93aab0;
-      --accent: #14b8a6;
-      --accent-strong: #0d9488;
-      --accent-ink: #041b18;
+      --surface-dark: #101114;
+      --surface-muted-light: #f1f5f9;
+      --surface-muted-dark: #15171c;
+      --border-light: #e2e8f0;
+      --border-dark: #262932;
+      --text-light: #0f172a;
+      --text-dark: #f1f5f9;
+      --muted-light: #475569;
+      --muted-dark: #94a3b8;
+      --accent: #008080;
+      --accent-strong: #044a4d;
+      --accent-ink: #ffffff;
+      --accent-text-light: #006b6b;
+      --accent-text-dark: #2dd4bf;
       --danger-light: #b91c1c;
       --danger-dark: #f87171;
       --danger-bg-light: #fee2e2;
       --danger-bg-dark: #331619;
-      --ok-light: #0f766e;
-      --ok-dark: #2dd4bf;
-      --ok-bg-light: #ccfbf1;
+      --ok-light: #047857;
+      --ok-dark: #34d399;
+      --ok-bg-light: #d1fae5;
       --ok-bg-dark: #0d2b28;
 
       --bg: var(--bg-light);
@@ -38,6 +40,7 @@
       --border: var(--border-light);
       --text: var(--text-light);
       --muted: var(--muted-light);
+      --accent-text: var(--accent-text-light);
       --danger: var(--danger-light);
       --danger-bg: var(--danger-bg-light);
       --ok: var(--ok-light);
@@ -52,6 +55,7 @@
         --border: var(--border-dark);
         --text: var(--text-dark);
         --muted: var(--muted-dark);
+        --accent-text: var(--accent-text-dark);
         --danger: var(--danger-dark);
         --danger-bg: var(--danger-bg-dark);
         --ok: var(--ok-dark);
@@ -67,6 +71,7 @@
         --border: light-dark(var(--border-light), var(--border-dark));
         --text: light-dark(var(--text-light), var(--text-dark));
         --muted: light-dark(var(--muted-light), var(--muted-dark));
+        --accent-text: light-dark(var(--accent-text-light), var(--accent-text-dark));
         --danger: light-dark(var(--danger-light), var(--danger-dark));
         --danger-bg: light-dark(var(--danger-bg-light), var(--danger-bg-dark));
         --ok: light-dark(var(--ok-light), var(--ok-dark));
@@ -84,16 +89,16 @@
       min-height: 100%;
       background: var(--bg);
       color: var(--text);
-      font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+      font-family: "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
       font-size: 14px;
       line-height: 1.45;
       accent-color: var(--accent);
     }
 
     .shell {
-      max-width: 760px;
+      max-width: 780px;
       margin: 0 auto;
-      padding: 28px 20px 36px;
+      padding: 24px 20px 36px;
     }
 
     .topbar {
@@ -120,7 +125,7 @@
       border: 1px solid var(--accent);
       background: var(--accent);
       color: var(--accent-ink);
-      font-weight: 800;
+      font-weight: 700;
       font-size: 15px;
       letter-spacing: 0.04em;
       border-radius: 6px;
@@ -130,13 +135,19 @@
       margin: 0;
       font-size: 18px;
       font-weight: 700;
-      letter-spacing: -0.01em;
+      letter-spacing: -0.02em;
     }
 
     .subtitle {
       margin: 2px 0 0;
       font-size: 12px;
       color: var(--muted);
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
     }
 
     .version-tag {
@@ -192,8 +203,6 @@
     .hw-label {
       font-size: 11px;
       color: var(--muted);
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
     }
 
     .hw-value {
@@ -220,9 +229,7 @@
     legend {
       font-size: 13px;
       font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: var(--muted);
+      color: var(--text);
       margin-bottom: 12px;
       padding: 0;
     }
@@ -258,6 +265,7 @@
     input[type="text"],
     input[type="url"],
     input[type="number"],
+    textarea,
     select {
       width: 100%;
       min-height: 36px;
@@ -270,7 +278,14 @@
       border-radius: 6px;
     }
 
+    textarea {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      resize: vertical;
+    }
+
     input:focus,
+    textarea:focus,
     select:focus,
     button:focus-visible {
       outline: 2px solid var(--accent);
@@ -299,12 +314,39 @@
 
     .segmented input:checked + span {
       font-weight: 700;
-      color: var(--accent-strong);
+      color: var(--accent-text);
     }
 
     .segmented label:has(input:checked) {
       border-color: var(--accent);
       background: var(--ok-bg);
+    }
+
+    .check-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .check-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      min-height: 38px;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg);
+      cursor: pointer;
+      font-weight: 500;
+    }
+
+    .check-row input[type="checkbox"] {
+      width: 16px;
+      height: 16px;
+      margin: 0;
+      cursor: pointer;
     }
 
     .printer-row {
@@ -366,13 +408,29 @@
       cursor: not-allowed;
     }
 
+    .card-header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .update-status {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 8px;
+    }
+
     .hidden {
       display: none !important;
     }
 
     @media (max-width: 600px) {
       .hw-strip,
-      .grid-2 {
+      .grid-2,
+      .check-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
 
@@ -390,10 +448,13 @@
         <div class="brand-mark" aria-hidden="true">FX</div>
         <div>
           <h1>Fahinex POS</h1>
-          <p class="subtitle">Pengaturan koneksi server dan printer desktop native</p>
+          <p class="subtitle">Pengaturan koneksi server, kasir offline, kiosk, dan pembaruan desktop</p>
         </div>
       </div>
-      <span class="version-tag" id="app-version">v0.1.0</span>
+      <div class="topbar-right">
+        <button type="button" id="btn-open-offline-pos">Mode Kasir Offline</button>
+        <span class="version-tag" id="app-version">v0.1.0</span>
+      </div>
     </header>
 
     <div class="status-bar" id="status-bar" role="status" aria-live="polite" data-tone="info">
@@ -423,7 +484,7 @@
     <form id="launcher-form" novalidate>
       <section class="card">
         <fieldset>
-          <legend>Koneksi Server & Performa</legend>
+          <legend>Koneksi Server &amp; Performa</legend>
           <div class="field">
             <label for="server-url">URL Server Fahinex POS</label>
             <input
@@ -436,7 +497,7 @@
               required
             >
             <span class="hint">
-              HTTPS wajib untuk server remote. HTTP hanya diizinkan untuk localhost, 127.0.0.1, ::1, atau LAN privat (10.x / 172.16-31.x / 192.168.x).
+              HTTPS wajib untuk server remote. HTTP hanya diizinkan untuk localhost, 127.0.0.1, ::1, atau LAN privat (10.x / 172.16-31.x / 192.168.x). Jika server offline, aplikasi otomatis membuka Kasir Offline.
             </span>
           </div>
 
@@ -522,329 +583,77 @@
         </fieldset>
       </section>
 
+      <section class="card">
+        <fieldset>
+          <div class="card-header-row">
+            <legend style="margin-bottom: 0;">Mode Kiosk &amp; Layar Penuh</legend>
+            <button type="button" id="btn-toggle-kiosk">Aktifkan Kiosk</button>
+          </div>
+          <div class="check-grid">
+            <label class="check-row" for="kiosk-mode">
+              <span>Mulai dalam mode Kiosk</span>
+              <input id="kiosk-mode" name="kiosk_mode" type="checkbox">
+            </label>
+            <label class="check-row" for="kiosk-always-on-top">
+              <span>Selalu di atas (Always on Top)</span>
+              <input id="kiosk-always-on-top" name="kiosk_always_on_top" type="checkbox">
+            </label>
+            <label class="check-row" for="kiosk-hide-decorations">
+              <span>Sembunyikan bingkai jendela</span>
+              <input id="kiosk-hide-decorations" name="kiosk_hide_decorations" type="checkbox">
+            </label>
+            <label class="check-row" for="kiosk-shortcut-guard">
+              <span>Blokir reload / DevTools (Guard)</span>
+              <input id="kiosk-shortcut-guard" name="kiosk_shortcut_guard" type="checkbox" checked>
+            </label>
+          </div>
+          <p class="hint" style="margin: 8px 0 0;">
+            Tekan Ctrl+Shift+K (atau Cmd+Shift+K di macOS) kapan saja untuk keluar dari Mode Kiosk.
+          </p>
+        </fieldset>
+      </section>
+
+      <section class="card">
+        <fieldset>
+          <div class="card-header-row">
+            <legend style="margin-bottom: 0;">Auto-Updater Bertanda Tangan</legend>
+            <div class="btn-group">
+              <button type="button" id="btn-check-update">Periksa Update</button>
+              <button type="button" id="btn-install-update" class="primary hidden">Pasang Update</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="check-row" for="auto-update-enabled">
+              <span>Aktifkan pemeriksaan update otomatis</span>
+              <input id="auto-update-enabled" name="auto_update_enabled" type="checkbox" checked>
+            </label>
+          </div>
+
+          <div class="grid-2">
+            <div class="field">
+              <label for="updater-endpoints">URL Manifest Updater (HTTPS)</label>
+              <textarea id="updater-endpoints" name="updater_endpoints" rows="2" placeholder="https://releases.example.com/latest.json"></textarea>
+            </div>
+            <div class="field">
+              <label for="updater-pubkey">Public Key Updater (Minisign)</label>
+              <textarea id="updater-pubkey" name="updater_pubkey" rows="2" placeholder="Opsional (gunakan env build jika kosong)"></textarea>
+            </div>
+          </div>
+          <div class="update-status" id="update-status">Status updater: Siap memeriksa pembaruan.</div>
+        </fieldset>
+      </section>
+
       <div class="actions">
         <div class="btn-group">
           <button type="submit" id="btn-save">Simpan Konfigurasi</button>
-          <button type="button" id="btn-retry" class="primary">Cek & Buka POS</button>
+          <button type="button" id="btn-retry" class="primary">Cek &amp; Buka POS</button>
         </div>
         <span class="hint" id="setup-hint"></span>
       </div>
     </form>
   </main>
 
-  <script>
-    (function () {
-      'use strict';
-
-      const params = new URLSearchParams(window.location.search);
-      const isSetupMode = params.get('setup') === '1';
-
-      const el = {
-        version: document.getElementById('app-version'),
-        statusBar: document.getElementById('status-bar'),
-        statusText: document.getElementById('status-text'),
-        statusCode: document.getElementById('status-code'),
-        hwOs: document.getElementById('hw-os'),
-        hwRam: document.getElementById('hw-ram'),
-        hwCpu: document.getElementById('hw-cpu'),
-        hwMode: document.getElementById('hw-mode'),
-        form: document.getElementById('launcher-form'),
-        serverUrl: document.getElementById('server-url'),
-        printerTransport: document.getElementById('printer-transport'),
-        spoolerFields: document.getElementById('spooler-fields'),
-        tcpFields: document.getElementById('tcp-fields'),
-        serialFields: document.getElementById('serial-fields'),
-        printerName: document.getElementById('printer-name'),
-        printerTcpHost: document.getElementById('printer-tcp-host'),
-        printerTcpPort: document.getElementById('printer-tcp-port'),
-        printerSerialPort: document.getElementById('printer-serial-port'),
-        printerBaudRate: document.getElementById('printer-baud-rate'),
-        btnRefresh: document.getElementById('btn-refresh-printers'),
-        btnTestPrint: document.getElementById('btn-test-print'),
-        btnTestDrawer: document.getElementById('btn-test-drawer'),
-        btnSave: document.getElementById('btn-save'),
-        btnRetry: document.getElementById('btn-retry'),
-        setupHint: document.getElementById('setup-hint'),
-      };
-
-      function getInvoke() {
-        const invoke = window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke;
-        return typeof invoke === 'function' ? invoke : null;
-      }
-
-      function setStatus(message, tone, codeText) {
-        el.statusBar.dataset.tone = tone || 'info';
-        el.statusText.textContent = message;
-        el.statusCode.textContent = codeText || '';
-      }
-
-      function setBusy(busy) {
-        el.btnSave.disabled = busy;
-        el.btnRetry.disabled = busy;
-        el.btnRefresh.disabled = busy;
-        el.btnTestPrint.disabled = busy;
-        el.btnTestDrawer.disabled = busy;
-      }
-
-      function updateTransportFields() {
-        const transport = el.printerTransport.value;
-        el.spoolerFields.classList.toggle('hidden', transport !== 'spooler');
-        el.tcpFields.classList.toggle('hidden', transport !== 'tcp');
-        el.serialFields.classList.toggle('hidden', transport !== 'serial');
-      }
-
-      function readConfigFromForm() {
-        const modeInput = el.form.querySelector('input[name="low_spec_mode"]:checked');
-        const tcpPort = Number.parseInt(el.printerTcpPort.value, 10);
-        const baudRate = Number.parseInt(el.printerBaudRate.value, 10);
-
-        return {
-          server_url: el.serverUrl.value.trim(),
-          low_spec_mode: modeInput ? modeInput.value : 'auto',
-          printer_transport: el.printerTransport.value,
-          printer_name: el.printerName.value,
-          printer_tcp_host: el.printerTcpHost.value.trim(),
-          printer_tcp_port: Number.isFinite(tcpPort) && tcpPort > 0 ? tcpPort : 9100,
-          printer_serial_port: el.printerSerialPort.value,
-          printer_baud_rate: Number.isFinite(baudRate) && baudRate > 0 ? baudRate : 9600,
-        };
-      }
-
-      function readPrinterOverride() {
-        const cfg = readConfigFromForm();
-        return {
-          printer_transport: cfg.printer_transport,
-          printer_name: cfg.printer_name,
-          printer_tcp_host: cfg.printer_tcp_host,
-          printer_tcp_port: cfg.printer_tcp_port,
-          printer_serial_port: cfg.printer_serial_port,
-          printer_baud_rate: cfg.printer_baud_rate,
-        };
-      }
-
-      function applyConfigToForm(cfg) {
-        el.serverUrl.value = cfg.server_url || 'http://localhost:3000';
-        const mode = cfg.low_spec_mode || 'auto';
-        const radio = el.form.querySelector('input[name="low_spec_mode"][value="' + mode + '"]');
-        if (radio) radio.checked = true;
-
-        el.printerTransport.value = cfg.printer_transport || 'spooler';
-        el.printerTcpHost.value = cfg.printer_tcp_host || '';
-        el.printerTcpPort.value = String(cfg.printer_tcp_port || 9100);
-        el.printerBaudRate.value = String(cfg.printer_baud_rate || 9600);
-        updateTransportFields();
-      }
-
-      function applyProfile(profile) {
-        if (!profile) return;
-        el.version.textContent = 'v' + (profile.app_version || '0.1.0');
-        el.hwOs.textContent = profile.os + ' / ' + profile.arch;
-        const ramGb = (Number(profile.total_ram_mb || 0) / 1024).toFixed(1);
-        el.hwRam.textContent = ramGb + ' GB';
-        el.hwCpu.textContent = String(profile.cpu_cores || 0) + ' core';
-        el.hwMode.textContent = profile.low_spec_mode_active ? 'Aktif' : 'Normal';
-      }
-
-      function populatePrinterSelects(data, preferredName, preferredSerial) {
-        const spoolers = (data && data.spooler_printers) || [];
-        const serials = (data && data.serial_ports) || [];
-
-        el.printerName.innerHTML = '';
-        const defaultOpt = document.createElement('option');
-        defaultOpt.value = '';
-        defaultOpt.textContent = '(Printer Default OS)';
-        el.printerName.appendChild(defaultOpt);
-
-        spoolers.forEach(function (printer) {
-          const opt = document.createElement('option');
-          opt.value = printer.name;
-          opt.textContent = printer.name + (printer.is_default ? ' (Default)' : '');
-          el.printerName.appendChild(opt);
-        });
-        if (preferredName && !Array.from(el.printerName.options).some(function (o) { return o.value === preferredName; })) {
-          const savedOpt = document.createElement('option');
-          savedOpt.value = preferredName;
-          savedOpt.textContent = preferredName + ' (tersimpan)';
-          el.printerName.appendChild(savedOpt);
-        }
-        el.printerName.value = preferredName || '';
-
-        el.printerSerialPort.innerHTML = '';
-        const emptySerial = document.createElement('option');
-        emptySerial.value = '';
-        emptySerial.textContent = '(Pilih Port Serial)';
-        el.printerSerialPort.appendChild(emptySerial);
-
-        serials.forEach(function (port) {
-          const opt = document.createElement('option');
-          opt.value = port.port_name;
-          opt.textContent = port.port_name + (port.description ? ' — ' + port.description : '');
-          el.printerSerialPort.appendChild(opt);
-        });
-        if (preferredSerial && !Array.from(el.printerSerialPort.options).some(function (o) { return o.value === preferredSerial; })) {
-          const savedPort = document.createElement('option');
-          savedPort.value = preferredSerial;
-          savedPort.textContent = preferredSerial + ' (tersimpan)';
-          el.printerSerialPort.appendChild(savedPort);
-        }
-        el.printerSerialPort.value = preferredSerial || '';
-      }
-
-      function buildTestReceiptBase64() {
-        const text = '\x1B@\x1Ba\x01FAHINEX POS\nUJI CETAK NATIVE OK\n--------------------------------\n\x1Ba\x00Waktu: ' +
-          new Date().toLocaleString('id-ID') +
-          '\n\n\n\x1DV\x00';
-        const bytes = new TextEncoder().encode(text);
-        let binary = '';
-        for (let i = 0; i < bytes.length; i += 1) {
-          binary += String.fromCharCode(bytes[i]);
-        }
-        return btoa(binary);
-      }
-
-      async function refreshPrinters(preferredName, preferredSerial) {
-        const invoke = getInvoke();
-        if (!invoke) return;
-        const nameToKeep = preferredName !== undefined ? preferredName : el.printerName.value;
-        const serialToKeep = preferredSerial !== undefined ? preferredSerial : el.printerSerialPort.value;
-        try {
-          const result = await invoke('list_system_printers');
-          populatePrinterSelects(result, nameToKeep, serialToKeep);
-        } catch (err) {
-          setStatus('Gagal membaca daftar printer: ' + String(err), 'error', 'PRINTER');
-        }
-      }
-
-      async function checkAndMaybeNavigate(serverUrl, shouldNavigate) {
-        const invoke = getInvoke();
-        if (!invoke) return;
-        setStatus('Memeriksa server ' + serverUrl + '...', 'info', 'HEALTH');
-        try {
-          const health = await invoke('check_server_health', { serverUrl: serverUrl });
-          if (health && health.ok) {
-            setStatus(health.message || 'Server aktif.', 'ok', 'HTTP ' + health.status);
-            if (shouldNavigate) {
-              const target = serverUrl.replace(/\/+$/, '');
-              window.location.replace(target);
-            }
-          } else {
-            const code = health && health.status ? 'HTTP ' + health.status : 'OFFLINE';
-            setStatus((health && health.message) || 'Server belum merespons.', 'error', code);
-          }
-        } catch (err) {
-          setStatus(String(err), 'error', 'INVALID');
-        }
-      }
-
-      async function handleSave(event) {
-        event.preventDefault();
-        const invoke = getInvoke();
-        if (!invoke) return;
-        setBusy(true);
-        try {
-          const saved = await invoke('save_desktop_config', { config: readConfigFromForm() });
-          applyConfigToForm(saved);
-          const profile = await invoke('get_system_profile');
-          applyProfile(profile);
-          await refreshPrinters(saved.printer_name, saved.printer_serial_port);
-          setStatus('Konfigurasi desktop berhasil disimpan.', 'ok', 'SAVED');
-        } catch (err) {
-          setStatus(String(err), 'error', 'ERROR');
-        } finally {
-          setBusy(false);
-        }
-      }
-
-      async function handleRetry() {
-        const invoke = getInvoke();
-        if (!invoke) return;
-        setBusy(true);
-        try {
-          const saved = await invoke('save_desktop_config', { config: readConfigFromForm() });
-          applyConfigToForm(saved);
-          await checkAndMaybeNavigate(saved.server_url, true);
-        } catch (err) {
-          setStatus(String(err), 'error', 'ERROR');
-        } finally {
-          setBusy(false);
-        }
-      }
-
-      async function handleTestPrint() {
-        const invoke = getInvoke();
-        if (!invoke) return;
-        setBusy(true);
-        try {
-          const res = await invoke('print_raw_escpos', {
-            payloadBase64: buildTestReceiptBase64(),
-            overrideConfig: readPrinterOverride(),
-          });
-          setStatus('Uji cetak terkirim ke ' + res.target + ' (' + res.bytes_written + ' byte).', 'ok', res.transport.toUpperCase());
-        } catch (err) {
-          setStatus('Uji cetak gagal: ' + String(err), 'error', 'PRINT');
-        } finally {
-          setBusy(false);
-        }
-      }
-
-      async function handleTestDrawer() {
-        const invoke = getInvoke();
-        if (!invoke) return;
-        setBusy(true);
-        try {
-          const res = await invoke('open_cash_drawer', {
-            overrideConfig: readPrinterOverride(),
-          });
-          setStatus('Perintah buka laci terkirim ke ' + res.target + '.', 'ok', 'DRAWER');
-        } catch (err) {
-          setStatus('Gagal membuka laci kasir: ' + String(err), 'error', 'DRAWER');
-        } finally {
-          setBusy(false);
-        }
-      }
-
-      async function bootstrap() {
-        el.printerTransport.addEventListener('change', updateTransportFields);
-        el.form.addEventListener('submit', handleSave);
-        el.btnRetry.addEventListener('click', handleRetry);
-        el.btnRefresh.addEventListener('click', function () { refreshPrinters(); });
-        el.btnTestPrint.addEventListener('click', handleTestPrint);
-        el.btnTestDrawer.addEventListener('click', handleTestDrawer);
-
-        if (isSetupMode) {
-          el.setupHint.textContent = 'Mode pengaturan aktif (auto-connect ditunda).';
-        }
-
-        const invoke = getInvoke();
-        if (!invoke) {
-          setStatus('Runtime Tauri tidak terdeteksi. Buka aplikasi melalui Fahinex POS Desktop.', 'error', 'NO IPC');
-          setBusy(true);
-          return;
-        }
-
-        try {
-          const results = await Promise.all([
-            invoke('get_system_profile'),
-            invoke('get_desktop_config'),
-          ]);
-          const profile = results[0];
-          const config = results[1];
-          applyProfile(profile);
-          applyConfigToForm(config);
-          await refreshPrinters(config.printer_name, config.printer_serial_port);
-
-          if (!isSetupMode) {
-            await checkAndMaybeNavigate(config.server_url, true);
-          } else {
-            setStatus('Siap mengatur koneksi server dan printer desktop.', 'info', 'SETUP');
-          }
-        } catch (err) {
-          setStatus('Gagal memuat konfigurasi desktop: ' + String(err), 'error', 'INIT');
-        }
-      }
-
-      bootstrap();
-    })();
-  </script>
+  <script src="launcher.js"></script>
 </body>
 </html>

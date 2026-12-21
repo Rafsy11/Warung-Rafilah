@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-outbox-requeue-entry"
+description = "Enables the outbox_requeue_entry command without any pre-configured scope."
+commands.allow = ["outbox_requeue_entry"]
+
+[[permission]]
+identifier = "deny-outbox-requeue-entry"
+description = "Denies the outbox_requeue_entry command without any pre-configured scope."
+commands.deny = ["outbox_requeue_entry"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-offline-search-products"
+description = "Enables the offline_search_products command without any pre-configured scope."
+commands.allow = ["offline_search_products"]
+
+[[permission]]
+identifier = "deny-offline-search-products"
+description = "Denies the offline_search_products command without any pre-configured scope."
+commands.deny = ["offline_search_products"]

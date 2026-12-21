@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-offline-lookup-barcode"
+description = "Enables the offline_lookup_barcode command without any pre-configured scope."
+commands.allow = ["offline_lookup_barcode"]
+
+[[permission]]
+identifier = "deny-offline-lookup-barcode"
+description = "Denies the offline_lookup_barcode command without any pre-configured scope."
+commands.deny = ["offline_lookup_barcode"]

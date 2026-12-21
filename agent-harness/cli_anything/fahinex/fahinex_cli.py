@@ -1707,6 +1707,14 @@ def desktop_config_show(ctx: CliContext) -> None:
 @click.option("--printer-tcp-port", type=int, default=None, help="RAW TCP printer port (1-65535).")
 @click.option("--printer-serial-port", default=None, help="Serial COM/tty printer device.")
 @click.option("--printer-baud-rate", type=int, default=None, help="Serial printer baud rate (300-921600).")
+@click.option("--kiosk-mode/--no-kiosk-mode", default=None, help="Enable or disable startup Kiosk fullscreen mode.")
+@click.option("--kiosk-always-on-top/--no-kiosk-always-on-top", default=None, help="Keep Kiosk window always on top.")
+@click.option("--kiosk-hide-decorations/--no-kiosk-hide-decorations", default=None, help="Hide OS window titlebar/borders in Kiosk mode.")
+@click.option("--kiosk-shortcut-guard/--no-kiosk-shortcut-guard", default=None, help="Block reload/DevTools shortcuts in Kiosk mode.")
+@click.option("--auto-update/--no-auto-update", "auto_update_enabled", default=None, help="Enable or disable signed auto-updater checks.")
+@click.option("--updater-endpoint", "updater_endpoints", multiple=True, help="HTTPS updater manifest URL (repeatable).")
+@click.option("--clear-updater-endpoints", is_flag=True, default=False, help="Clear configured updater manifest endpoints.")
+@click.option("--updater-pubkey", default=None, help="Minisign public key string for signed updates.")
 @click.pass_obj
 def desktop_config_set(
     ctx: CliContext,
@@ -1718,6 +1726,14 @@ def desktop_config_set(
     printer_tcp_port: int | None,
     printer_serial_port: str | None,
     printer_baud_rate: int | None,
+    kiosk_mode: bool | None,
+    kiosk_always_on_top: bool | None,
+    kiosk_hide_decorations: bool | None,
+    kiosk_shortcut_guard: bool | None,
+    auto_update_enabled: bool | None,
+    updater_endpoints: tuple[str, ...],
+    clear_updater_endpoints: bool,
+    updater_pubkey: str | None,
 ) -> None:
     """Validate and atomically update local desktop-config.json."""
     patch: dict[str, Any] = {}
@@ -1737,6 +1753,22 @@ def desktop_config_set(
         patch["printer_serial_port"] = printer_serial_port
     if printer_baud_rate is not None:
         patch["printer_baud_rate"] = printer_baud_rate
+    if kiosk_mode is not None:
+        patch["kiosk_mode"] = kiosk_mode
+    if kiosk_always_on_top is not None:
+        patch["kiosk_always_on_top"] = kiosk_always_on_top
+    if kiosk_hide_decorations is not None:
+        patch["kiosk_hide_decorations"] = kiosk_hide_decorations
+    if kiosk_shortcut_guard is not None:
+        patch["kiosk_shortcut_guard"] = kiosk_shortcut_guard
+    if auto_update_enabled is not None:
+        patch["auto_update_enabled"] = auto_update_enabled
+    if clear_updater_endpoints:
+        patch["updater_endpoints"] = []
+    elif updater_endpoints:
+        patch["updater_endpoints"] = list(updater_endpoints)
+    if updater_pubkey is not None:
+        patch["updater_pubkey"] = updater_pubkey
     if not patch:
         _handle_error(ctx, ValueError("Sertakan minimal satu opsi untuk diperbarui."))
     try:

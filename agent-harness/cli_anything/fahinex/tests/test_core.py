@@ -816,8 +816,39 @@ def test_desktop_url_validation_config_and_doctor(tmp_path: Path, monkeypatch: p
         "printer_tcp_port": 9100,
         "printer_serial_port": "",
         "printer_baud_rate": 9600,
+        "kiosk_mode": False,
+        "kiosk_always_on_top": False,
+        "kiosk_hide_decorations": False,
+        "kiosk_shortcut_guard": True,
+        "auto_update_enabled": True,
+        "updater_endpoints": [],
+        "updater_pubkey": "",
     }
     assert not cfg_path.exists()
+
+    # 3b. Legacy 8-key config migrates cleanly with kiosk & updater defaults
+    cfg_path.write_text(
+        json.dumps(
+            {
+                "server_url": "https://legacy.fahinex.com",
+                "low_spec_mode": "on",
+                "printer_transport": "spooler",
+                "printer_name": "POS-58",
+                "printer_tcp_host": "",
+                "printer_tcp_port": 9100,
+                "printer_serial_port": "",
+                "printer_baud_rate": 9600,
+            }
+        ),
+        encoding="utf-8",
+    )
+    migrated = desktop_ops.read_desktop_config(cfg_path)
+    assert migrated["server_url"] == "https://legacy.fahinex.com"
+    assert migrated["kiosk_mode"] is False
+    assert migrated["kiosk_shortcut_guard"] is True
+    assert migrated["auto_update_enabled"] is True
+    assert migrated["updater_endpoints"] == []
+    cfg_path.unlink()
 
     # 4. Atomic write + validation guards via Click CLI
     runner = CliRunner()
@@ -881,6 +912,42 @@ def test_desktop_url_validation_config_and_doctor(tmp_path: Path, monkeypatch: p
         desktop_ops.write_desktop_config({"printer_baud_rate": 100})
     with pytest.raises(ValueError):
         desktop_ops.write_desktop_config({"unknown_field": "x"})
+    with pytest.raises(ValueError):
+        desktop_ops.write_desktop_config({"updater_endpoints": ["http://example.com/latest.json"]})
+    with pytest.raises(ValueError):
+        desktop_ops.write_desktop_config({"updater_endpoints": ["https://user:pass@example.com/latest.json"]})
+
+    # 4b. Kiosk & Updater options via Click CLI preserve existing fields
+    res_kiosk_upd = runner.invoke(
+        cli,
+        [
+            "--json",
+            "--session",
+            sess,
+            "desktop",
+            "config",
+            "set",
+            "--kiosk-mode",
+            "--kiosk-always-on-top",
+            "--kiosk-hide-decorations",
+            "--no-kiosk-shortcut-guard",
+            "--no-auto-update",
+            "--updater-endpoint",
+            "https://releases.fahinex.com/latest.json",
+            "--updater-pubkey",
+            "dW50cnVzdGVkIGNvbW1lbnQ6",
+        ],
+    )
+    assert res_kiosk_upd.exit_code == 0, res_kiosk_upd.output
+    kiosk_cfg = json.loads(res_kiosk_upd.output)["config"]
+    assert kiosk_cfg["server_url"] == "https://app.fahinex.com"
+    assert kiosk_cfg["kiosk_mode"] is True
+    assert kiosk_cfg["kiosk_always_on_top"] is True
+    assert kiosk_cfg["kiosk_hide_decorations"] is True
+    assert kiosk_cfg["kiosk_shortcut_guard"] is False
+    assert kiosk_cfg["auto_update_enabled"] is False
+    assert kiosk_cfg["updater_endpoints"] == ["https://releases.fahinex.com/latest.json"]
+    assert kiosk_cfg["updater_pubkey"] == "dW50cnVzdGVkIGNvbW1lbnQ6"
 
     # 5. Desktop doctor returns structured diagnostic output
     fake_workspace = tmp_path / "workspace"

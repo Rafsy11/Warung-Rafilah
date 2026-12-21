@@ -18,12 +18,21 @@ import {
   idbDeleteOfflineSale,
   idbListOfflineSales,
   idbLoadCatalog,
+  idbRequeueOfflineSale,
   idbSaveCatalog,
   idbSaveOfflineSale,
   isNetworkCheckoutError,
   replayOutboxSequentially,
   type OfflineSaleOutboxEntry,
 } from '../lib/cache/offline-db';
+import {
+  clearProductCache,
+  refreshProductCache,
+  setDesktopDiscountsSnapshot,
+  setDesktopScopeContext,
+  setDesktopStoreSettingsSnapshot,
+  setProductCacheScope,
+} from '../lib/cache/product-cache';
 import { buildPrintableReceiptHtml } from '../lib/print/receipt';
 import { generateEscPosCommands } from '../lib/print/bluetooth';
 import { GET as expiringSoonGet } from '../app/api/products/expiring-soon/route';
@@ -286,5 +295,138 @@ test('Jalur 0 PGlite: expiring-soon returns exact YYYY-MM-DD calendar date and e
     db.query = originalQuery;
     db.connect = originalConnect;
     await pg.close();
+  }
+});
+
+test('offline-db and product-cache delegate to Rust SQLite WAL when isTauriDesktop() is true', async () => {
+  const originalWindow = (globalThis as { window?: unknown }).window;
+  const originalFetch = globalThis.fetch;
+  const calls: Array<{ cmd: string; args?: Record<string, unknown> }> = [];
+  const scopeKey = 'tenant-tauri:outlet-tauri';
+  const entry = makeOutboxEntry('eeee5555-0000-4000-8000-000000000005', scopeKey, '2026-12-20T04:00:00.000Z');
+
+  try {
+    (globalThis as { window?: unknown }).window = {
+      __TAURI__: {
+        core: {
+          invoke: async (cmd: string, args?: Record<string, unknown>) => {
+            calls.push({ cmd, args });
+            if (cmd === 'outbox_list_sales') {
+              return [
+                {
+                  checkout_key: entry.checkout_key,
+                  scope_key: scopeKey,
+                  offline_receipt_code: entry.offline_receipt_code,
+                  created_at: entry.created_at,
+                  status: 'queued',
+                  attempts: 0,
+                  next_retry_at: null,
+                  last_error: null,
+                  conflict_code: null,
+                  payload: entry.payload,
+                  receipt_snapshot: entry.receipt_snapshot,
+                  server_sale_id: null,
+                  server_tx_code: null,
+                  updated_at: entry.created_at,
+                },
+              ];
+            }
+            if (cmd === 'offline_cache_snapshot') {
+              return 1;
+            }
+            return { ok: true };
+          },
+        },
+      },
+    };
+
+    await idbSaveOfflineSale(entry);
+    const listed = await idbListOfflineSales(scopeKey);
+    assert.equal(listed.length, 1);
+    assert.equal(listed[0]?.scopeKey, scopeKey);
+    await idbRequeueOfflineSale(entry.checkout_key, scopeKey);
+    await idbDeleteOfflineSale(entry.checkout_key);
+
+    assert.deepEqual(
+      calls.slice(0, 4).map(c => c.cmd),
+      ['outbox_enqueue_sale', 'outbox_list_sales', 'outbox_requeue_entry', 'outbox_delete_sale']
+    );
+
+    // Mirror catalog + discounts + store settings via offline_cache_snapshot
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          items: [
+            {
+              id: 'prod-1',
+              barcode: '899001',
+              name: 'Gula Pasir 1kg',
+              category: 'Sembako',
+              unit: 'kg',
+              sell_price: '16000',
+              stock_qty: '5',
+              auto_convert_stock: 0,
+              effective_stock: 5,
+              pricing_tiers: [{ id: 't1', product_id: 'prod-1', min_qty: 3, tier_price: 15000, name: 'Grosir 3+' }],
+              active_discount: null,
+            },
+          ],
+          total: 1,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch;
+
+    clearProductCache();
+    setDesktopScopeContext({
+      tenantId: 'tenant-tauri',
+      outletId: 'outlet-tauri',
+      tenantName: 'Toko Tauri',
+      outletName: 'Cabang Utama',
+      userId: 'user-1',
+      username: 'kasir1',
+      fullName: 'Kasir Satu',
+      userRole: 'cashier',
+    });
+    setProductCacheScope('tenant-tauri', 'outlet-tauri');
+    setDesktopDiscountsSnapshot(scopeKey, [
+      {
+        id: 'disc-1',
+        name: 'Diskon Akhir Pekan',
+        discount_type: 'global',
+        value_type: 'percentage',
+        discount_value: 10,
+        min_purchase_amount: 50000,
+        is_active: true,
+      },
+    ]);
+    setDesktopStoreSettingsSnapshot({ store_name: 'Toko Tauri', receipt_paper_width: 80 });
+
+    const products = await refreshProductCache(true);
+    assert.equal(products.length, 1);
+
+    // Allow microtasks from fire-and-forget mirrorDesktopSnapshot to settle
+    await new Promise(resolve => setTimeout(resolve, 20));
+
+    const snapshotCall = calls.find(c => c.cmd === 'offline_cache_snapshot');
+    assert.ok(snapshotCall, 'Expected offline_cache_snapshot IPC call in Tauri mode');
+    const snapshotArgs = snapshotCall.args as {
+      scope: { scope_key: string; outlet_name: string };
+      products: Array<{ id: string; pricing_tiers: Array<{ min_qty: number; tier_price: number }> }>;
+      discounts: Array<{ id: string }>;
+      storeSettingsJson: string;
+    };
+    assert.equal(snapshotArgs.scope.scope_key, scopeKey);
+    assert.equal(snapshotArgs.scope.outlet_name, 'Cabang Utama');
+    assert.equal(snapshotArgs.products[0]?.pricing_tiers[0]?.tier_price, 15000);
+    assert.equal(snapshotArgs.discounts[0]?.id, 'disc-1');
+    assert.match(snapshotArgs.storeSettingsJson, /Toko Tauri/);
+  } finally {
+    clearProductCache();
+    globalThis.fetch = originalFetch;
+    if (originalWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = originalWindow;
+    }
   }
 });

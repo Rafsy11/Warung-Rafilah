@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-offline-list-discounts"
+description = "Enables the offline_list_discounts command without any pre-configured scope."
+commands.allow = ["offline_list_discounts"]
+
+[[permission]]
+identifier = "deny-offline-list-discounts"
+description = "Denies the offline_list_discounts command without any pre-configured scope."
+commands.deny = ["offline_list_discounts"]

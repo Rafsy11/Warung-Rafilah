@@ -52,9 +52,23 @@ DEFAULT_DESKTOP_CONFIG: dict[str, Any] = {
     "printer_tcp_port": 9100,
     "printer_serial_port": "",
     "printer_baud_rate": 9600,
+    "kiosk_mode": False,
+    "kiosk_always_on_top": False,
+    "kiosk_hide_decorations": False,
+    "kiosk_shortcut_guard": True,
+    "auto_update_enabled": True,
+    "updater_endpoints": [],
+    "updater_pubkey": "",
 }
 
 _CONFIG_KEYS = frozenset(DEFAULT_DESKTOP_CONFIG.keys())
+_BOOL_CONFIG_KEYS = (
+    "kiosk_mode",
+    "kiosk_always_on_top",
+    "kiosk_hide_decorations",
+    "kiosk_shortcut_guard",
+    "auto_update_enabled",
+)
 
 
 def default_desktop_config_path() -> Path:
@@ -169,11 +183,48 @@ def _validate_int_range(name: str, value: Any, low: int, high: int) -> int:
     return value
 
 
-def _normalize_config(raw: dict[str, Any]) -> dict[str, Any]:
+def _clone_default_config() -> dict[str, Any]:
     cfg = dict(DEFAULT_DESKTOP_CONFIG)
+    cfg["updater_endpoints"] = list(DEFAULT_DESKTOP_CONFIG["updater_endpoints"])
+    return cfg
+
+
+def validate_updater_endpoint(url: str) -> str:
+    """Validate and normalize an updater manifest endpoint URL.
+
+    Remote updater endpoints MUST use ``https://`` and MUST NOT contain embedded
+    ``user:pass@`` credentials. Loopback ``http://`` is allowed for local testing.
+    """
+    if not isinstance(url, str):
+        raise ValueError("updater_endpoints harus berisi string URL yang valid.")
+    cleaned = url.strip()
+    if not cleaned:
+        raise ValueError("Endpoint updater tidak boleh kosong.")
+
+    parsed = urlparse(cleaned)
+    scheme = parsed.scheme.lower()
+    if scheme not in ("http", "https"):
+        raise ValueError(f"Endpoint updater '{cleaned}' harus menggunakan https://.")
+    if parsed.username or parsed.password:
+        raise ValueError(f"Endpoint updater '{cleaned}' tidak boleh mengandung kredensial user:pass@.")
+    hostname = parsed.hostname
+    if not hostname:
+        raise ValueError(f"Endpoint updater '{cleaned}' harus memiliki hostname yang valid.")
+    if scheme == "http" and hostname.lower() not in ("localhost", "127.0.0.1", "::1"):
+        raise ValueError(
+            f"Endpoint updater '{cleaned}' wajib menggunakan https:// (http:// hanya untuk loopback lokal)."
+        )
+    return cleaned
+
+
+def _normalize_config(raw: dict[str, Any]) -> dict[str, Any]:
+    cfg: dict[str, Any] = {}
     for key in _CONFIG_KEYS:
         if key in raw and raw[key] is not None:
-            cfg[key] = raw[key]
+            val = raw[key]
+            cfg[key] = list(val) if key == "updater_endpoints" and isinstance(val, list) else val
+    for key, default_val in DEFAULT_DESKTOP_CONFIG.items():
+        cfg.setdefault(key, list(default_val) if isinstance(default_val, list) else default_val)
     return cfg
 
 
@@ -185,7 +236,8 @@ def read_desktop_config(path: str | Path | None = None) -> dict[str, Any]:
             :func:`default_desktop_config_path`.
 
     Returns:
-        Dictionary containing all 8 ``DesktopConfig`` fields.
+        Dictionary containing all ``DesktopConfig`` fields (legacy 8-key configs
+        are automatically migrated with kiosk & updater defaults).
 
     Raises:
         ValueError: If an existing config file contains invalid JSON or a
@@ -198,7 +250,7 @@ def read_desktop_config(path: str | Path | None = None) -> dict[str, Any]:
     """
     target = _resolve_target_path(path)
     if not target.exists():
-        return dict(DEFAULT_DESKTOP_CONFIG)
+        return _clone_default_config()
 
     try:
         loaded = json.loads(target.read_text(encoding="utf-8"))
@@ -271,6 +323,20 @@ def write_desktop_config(patch: dict[str, Any], path: str | Path | None = None) 
         merged["printer_baud_rate"] = _validate_int_range(
             "printer_baud_rate", patch["printer_baud_rate"], MIN_BAUD_RATE, MAX_BAUD_RATE
         )
+    for bool_key in _BOOL_CONFIG_KEYS:
+        if bool_key in patch:
+            if not isinstance(patch[bool_key], bool):
+                raise ValueError(f"{bool_key} harus berupa boolean.")
+            merged[bool_key] = patch[bool_key]
+    if "updater_endpoints" in patch:
+        raw_endpoints = patch["updater_endpoints"]
+        if not isinstance(raw_endpoints, list):
+            raise ValueError("updater_endpoints harus berupa list URL string.")
+        merged["updater_endpoints"] = [validate_updater_endpoint(ep) for ep in raw_endpoints]
+    if "updater_pubkey" in patch:
+        if not isinstance(patch["updater_pubkey"], str):
+            raise ValueError("updater_pubkey harus berupa string.")
+        merged["updater_pubkey"] = patch["updater_pubkey"].strip()
 
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp_path: str | None = None

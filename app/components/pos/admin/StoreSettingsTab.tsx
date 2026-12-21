@@ -22,6 +22,8 @@ import {
   RefreshCw,
   SlidersHorizontal,
   Banknote,
+  Maximize2,
+  ArrowUpCircle,
 } from 'lucide-react';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
@@ -49,19 +51,25 @@ import {
   type PrintModeOverride,
 } from '@/lib/device/device-preferences';
 import {
+  checkAppUpdate,
   getDesktopConfig,
   getDesktopSystemProfile,
+  getKioskState,
+  installAppUpdate,
   isTauriDesktop,
   listNativePrinters,
   openCashDrawerNative,
   openDesktopLauncher,
   printRawEscPosNative,
   saveDesktopConfig,
+  setKioskMode,
   type DesktopConfig,
   type DesktopSystemProfile,
+  type KioskState,
   type NativePrinterOverride,
   type NativePrintersResponse,
   type PrinterTransport,
+  type UpdateCheckResult,
 } from '@/lib/desktop/tauri-bridge';
 import { generateEscPosCommands } from '@/lib/print/escpos';
 import { printReceipt } from '@/lib/print/receipt';
@@ -216,6 +224,12 @@ export default function StoreSettingsTab({
   const [savingDesktopConfig, setSavingDesktopConfig] = useState(false);
   const [testingNativePrint, setTestingNativePrint] = useState(false);
   const [testingCashDrawer, setTestingCashDrawer] = useState(false);
+  const [kioskState, setKioskState] = useState<KioskState | null>(null);
+  const [togglingKiosk, setTogglingKiosk] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [updateResult, setUpdateResult] = useState<UpdateCheckResult | null>(null);
+  const [updaterEndpointsText, setUpdaterEndpointsText] = useState('');
 
   // Multi-outlet management state
   const [outlets, setOutlets] = useState<OutletSummary[]>([]);
@@ -429,13 +443,16 @@ export default function StoreSettingsTab({
     let cancelled = false;
     void (async () => {
       try {
-        const [profile, cfg] = await Promise.all([
+        const [profile, cfg, kiosk] = await Promise.all([
           getDesktopSystemProfile(),
           getDesktopConfig(),
+          getKioskState().catch(() => null),
         ]);
         if (cancelled) return;
         setDesktopProfile(profile);
         setDesktopConfig(cfg);
+        setUpdaterEndpointsText((cfg.updater_endpoints ?? []).join('\n'));
+        if (kiosk) setKioskState(kiosk);
       } catch (err) {
         if (!cancelled) {
           const msg = err instanceof Error ? err.message : 'Gagal memuat profil desktop Tauri.';
@@ -467,21 +484,109 @@ export default function StoreSettingsTab({
     if (!desktopConfig || savingDesktopConfig) return;
     setSavingDesktopConfig(true);
     try {
-      const saved = await saveDesktopConfig({
+      const latestConfig = await getDesktopConfig().catch(() => desktopConfig);
+      const parsedEndpoints = updaterEndpointsText
+        .split(/[\r\n,]+/)
+        .map(s => s.trim())
+        .filter(Boolean);
+      const merged: DesktopConfig = {
+        ...latestConfig,
         ...desktopConfig,
         printer_name: desktopConfig.printer_name.trim(),
         printer_tcp_host: desktopConfig.printer_tcp_host.trim(),
         printer_tcp_port: Math.max(1, Math.min(65535, Math.round(desktopConfig.printer_tcp_port || DEFAULT_TCP_PORT))),
         printer_serial_port: desktopConfig.printer_serial_port.trim(),
         printer_baud_rate: desktopConfig.printer_baud_rate || DEFAULT_SERIAL_BAUD_RATE,
-      });
+        updater_endpoints: parsedEndpoints,
+        updater_pubkey: (desktopConfig.updater_pubkey ?? '').trim(),
+      };
+      const saved = await saveDesktopConfig(merged);
       setDesktopConfig(saved);
-      onToast('Konfigurasi printer desktop berhasil disimpan.', 'success');
+      setUpdaterEndpointsText((saved.updater_endpoints ?? []).join('\n'));
+      onToast('Konfigurasi desktop berhasil disimpan.', 'success');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal menyimpan konfigurasi printer desktop.';
+      const msg = err instanceof Error ? err.message : 'Gagal menyimpan konfigurasi desktop.';
       onToast(msg, 'error');
     } finally {
       setSavingDesktopConfig(false);
+    }
+  };
+
+  const handleToggleKioskLive = async () => {
+    if (!desktopConfig || togglingKiosk) return;
+    setTogglingKiosk(true);
+    try {
+      const nextEnabled = !(kioskState?.kiosk_mode ?? Boolean(desktopConfig.kiosk_mode));
+      const updated = await setKioskMode({
+        enabled: nextEnabled,
+        alwaysOnTop: Boolean(desktopConfig.kiosk_always_on_top),
+        hideDecorations: Boolean(desktopConfig.kiosk_hide_decorations),
+        shortcutGuard: desktopConfig.kiosk_shortcut_guard !== false,
+      });
+      setKioskState(updated);
+      setDesktopConfig(prev =>
+        prev
+          ? {
+              ...prev,
+              kiosk_mode: updated.kiosk_mode,
+              kiosk_always_on_top: updated.kiosk_always_on_top,
+              kiosk_hide_decorations: updated.kiosk_hide_decorations,
+              kiosk_shortcut_guard: updated.kiosk_shortcut_guard,
+            }
+          : prev
+      );
+      onToast(
+        updated.kiosk_mode
+          ? 'Mode Kiosk diaktifkan (tekan Ctrl+Shift+K untuk keluar).'
+          : 'Mode Kiosk dinonaktifkan.',
+        'info'
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal mengubah mode kiosk.';
+      onToast(msg, 'error');
+    } finally {
+      setTogglingKiosk(false);
+    }
+  };
+
+  const handleCheckAppUpdate = async () => {
+    if (checkingUpdate) return;
+    setCheckingUpdate(true);
+    try {
+      const res = await checkAppUpdate();
+      setUpdateResult(res);
+      if (!res.configured) {
+        onToast(res.message || 'Auto-updater belum dikonfigurasi.', 'info');
+      } else if (res.update_available) {
+        onToast(`Pembaruan tersedia: v${res.latest_version}.`, 'success');
+      } else {
+        onToast(res.message || 'Aplikasi sudah versi terbaru.', 'info');
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal memeriksa pembaruan aplikasi.';
+      onToast(msg, 'error');
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleInstallAppUpdate = async () => {
+    if (installingUpdate) return;
+    setInstallingUpdate(true);
+    try {
+      const res = await installAppUpdate();
+      onToast(
+        res.message ||
+          (res.installed
+            ? `Pembaruan v${res.version} terpasang. Silakan restart aplikasi.`
+            : 'Pembaruan tidak terpasang.'),
+        res.installed ? 'success' : 'info'
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal memasang pembaruan aplikasi.';
+      onToast(msg, 'error');
+    } finally {
+      setInstallingUpdate(false);
     }
   };
 
@@ -1489,6 +1594,210 @@ export default function StoreSettingsTab({
                         )}
                         <span>Buka Laci Kasir</span>
                       </button>
+                    </div>
+
+                    {/* Kiosk & Fullscreen Desktop Controls */}
+                    <div className="flex flex-col gap-2.5 pt-3 border-t border-outline-variant">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-col">
+                          <span className="text-xs font-semibold text-on-surface">
+                            Mode Kiosk &amp; Layar Penuh
+                          </span>
+                          <span className="text-[0.6875rem] text-on-surface-variant">
+                            Kunci jendela kasir ke layar penuh. Tekan Ctrl+Shift+K (atau Cmd+Shift+K di macOS) untuk keluar kapan saja.
+                          </span>
+                        </div>
+                        <button
+                          id="btn-toggle-kiosk-live"
+                          type="button"
+                          disabled={togglingKiosk}
+                          onClick={() => void handleToggleKioskLive()}
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+                        >
+                          {togglingKiosk ? (
+                            <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Maximize2 size={13} aria-hidden="true" />
+                          )}
+                          <span>
+                            {kioskState?.kiosk_mode ? 'Keluar Mode Kiosk' : 'Aktifkan Mode Kiosk'}
+                          </span>
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <label
+                          htmlFor="desktop-kiosk-mode"
+                          className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant cursor-pointer"
+                        >
+                          <span className="text-xs font-medium text-on-surface">Mulai dalam mode Kiosk</span>
+                          <input
+                            id="desktop-kiosk-mode"
+                            type="checkbox"
+                            role="switch"
+                            checked={Boolean(desktopConfig.kiosk_mode)}
+                            onChange={e =>
+                              setDesktopConfig(prev =>
+                                prev ? { ...prev, kiosk_mode: e.target.checked } : prev
+                              )
+                            }
+                            className="fahinex-switch shrink-0"
+                          />
+                        </label>
+                        <label
+                          htmlFor="desktop-kiosk-always-on-top"
+                          className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant cursor-pointer"
+                        >
+                          <span className="text-xs font-medium text-on-surface">Selalu di atas (Always on Top)</span>
+                          <input
+                            id="desktop-kiosk-always-on-top"
+                            type="checkbox"
+                            role="switch"
+                            checked={Boolean(desktopConfig.kiosk_always_on_top)}
+                            onChange={e =>
+                              setDesktopConfig(prev =>
+                                prev ? { ...prev, kiosk_always_on_top: e.target.checked } : prev
+                              )
+                            }
+                            className="fahinex-switch shrink-0"
+                          />
+                        </label>
+                        <label
+                          htmlFor="desktop-kiosk-hide-decorations"
+                          className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant cursor-pointer"
+                        >
+                          <span className="text-xs font-medium text-on-surface">Sembunyikan bingkai jendela</span>
+                          <input
+                            id="desktop-kiosk-hide-decorations"
+                            type="checkbox"
+                            role="switch"
+                            checked={Boolean(desktopConfig.kiosk_hide_decorations)}
+                            onChange={e =>
+                              setDesktopConfig(prev =>
+                                prev ? { ...prev, kiosk_hide_decorations: e.target.checked } : prev
+                              )
+                            }
+                            className="fahinex-switch shrink-0"
+                          />
+                        </label>
+                        <label
+                          htmlFor="desktop-kiosk-shortcut-guard"
+                          className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant cursor-pointer"
+                        >
+                          <span className="text-xs font-medium text-on-surface">Blokir reload/DevTools (Guard)</span>
+                          <input
+                            id="desktop-kiosk-shortcut-guard"
+                            type="checkbox"
+                            role="switch"
+                            checked={desktopConfig.kiosk_shortcut_guard !== false}
+                            onChange={e =>
+                              setDesktopConfig(prev =>
+                                prev ? { ...prev, kiosk_shortcut_guard: e.target.checked } : prev
+                              )
+                            }
+                            className="fahinex-switch shrink-0"
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    {/* Signed Auto-Updater Controls */}
+                    <div className="flex flex-col gap-2.5 pt-3 border-t border-outline-variant">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-on-surface">
+                          Auto-Updater Bertanda Tangan
+                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            id="btn-check-app-update"
+                            type="button"
+                            disabled={checkingUpdate}
+                            onClick={() => void handleCheckAppUpdate()}
+                            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+                          >
+                            {checkingUpdate ? (
+                              <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+                            ) : (
+                              <ArrowUpCircle size={13} aria-hidden="true" />
+                            )}
+                            <span>Periksa Update</span>
+                          </button>
+                          {updateResult?.update_available && (
+                            <button
+                              id="btn-install-app-update"
+                              type="button"
+                              disabled={installingUpdate}
+                              onClick={() => void handleInstallAppUpdate()}
+                              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+                            >
+                              {installingUpdate ? (
+                                <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+                              ) : (
+                                <Download size={13} aria-hidden="true" />
+                              )}
+                              <span>Pasang v{updateResult.latest_version}</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <label
+                        htmlFor="desktop-auto-update-enabled"
+                        className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant cursor-pointer"
+                      >
+                        <span className="text-xs font-medium text-on-surface">Aktifkan pemeriksaan update otomatis</span>
+                        <input
+                          id="desktop-auto-update-enabled"
+                          type="checkbox"
+                          role="switch"
+                          checked={desktopConfig.auto_update_enabled !== false}
+                          onChange={e =>
+                            setDesktopConfig(prev =>
+                              prev ? { ...prev, auto_update_enabled: e.target.checked } : prev
+                            )
+                          }
+                          className="fahinex-switch shrink-0"
+                        />
+                      </label>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="flex flex-col gap-1">
+                          <label htmlFor="desktop-updater-endpoints" className="text-xs font-semibold text-on-surface">
+                            URL Manifest Updater (HTTPS)
+                          </label>
+                          <textarea
+                            id="desktop-updater-endpoints"
+                            rows={2}
+                            value={updaterEndpointsText}
+                            onChange={e => setUpdaterEndpointsText(e.target.value)}
+                            placeholder="https://releases.example.com/latest.json"
+                            className="bg-surface-container-lowest border border-outline-variant rounded-lg px-3 py-2 text-xs font-mono text-on-surface focus:border-primary outline-none transition-colors resize-y"
+                          />
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          <label htmlFor="desktop-updater-pubkey" className="text-xs font-semibold text-on-surface">
+                            Public Key Updater (Minisign)
+                          </label>
+                          <textarea
+                            id="desktop-updater-pubkey"
+                            rows={2}
+                            value={desktopConfig.updater_pubkey ?? ''}
+                            onChange={e =>
+                              setDesktopConfig(prev =>
+                                prev ? { ...prev, updater_pubkey: e.target.value } : prev
+                              )
+                            }
+                            placeholder="Opsional (gunakan env build jika kosong)"
+                            className="bg-surface-container-lowest border border-outline-variant rounded-lg px-3 py-2 text-xs font-mono text-on-surface focus:border-primary outline-none transition-colors resize-y"
+                          />
+                        </div>
+                      </div>
+
+                      {updateResult && (
+                        <p className="text-[0.6875rem] font-mono text-on-surface-variant">
+                          Status: {updateResult.message}
+                        </p>
+                      )}
                     </div>
                   </div>
                 )}

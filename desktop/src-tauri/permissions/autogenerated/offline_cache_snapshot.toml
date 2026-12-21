@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-offline-cache-snapshot"
+description = "Enables the offline_cache_snapshot command without any pre-configured scope."
+commands.allow = ["offline_cache_snapshot"]
+
+[[permission]]
+identifier = "deny-offline-cache-snapshot"
+description = "Denies the offline_cache_snapshot command without any pre-configured scope."
+commands.deny = ["offline_cache_snapshot"]

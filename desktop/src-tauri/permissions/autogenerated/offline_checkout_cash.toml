@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-offline-checkout-cash"
+description = "Enables the offline_checkout_cash command without any pre-configured scope."
+commands.allow = ["offline_checkout_cash"]
+
+[[permission]]
+identifier = "deny-offline-checkout-cash"
+description = "Denies the offline_checkout_cash command without any pre-configured scope."
+commands.deny = ["offline_checkout_cash"]

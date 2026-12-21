@@ -1,8 +1,20 @@
+import type { Discount } from '@/types/api';
 import {
   idbClearCatalogAndDiscounts,
   idbLoadCatalog,
+  idbLoadDiscounts,
   idbSaveCatalog,
 } from '@/lib/cache/offline-db';
+import {
+  isTauriDesktop,
+  offlineCacheSnapshot,
+  offlineSearchProducts,
+  type LocalDiscountInput,
+  type LocalProductInput,
+  type LocalScopeInput,
+  type PricingTierDto,
+  type ProductDiscountDto,
+} from '@/lib/desktop/tauri-bridge';
 
 export interface CachedProduct {
   id: string;
@@ -15,6 +27,31 @@ export interface CachedProduct {
   effective_stock?: number;
   unit?: string;
   category?: string;
+  pricing_tiers?: Array<{
+    id?: string;
+    product_id?: string;
+    min_qty: number | string;
+    tier_price: number | string;
+    name: string;
+  }>;
+  active_discount?: {
+    id: string;
+    name: string;
+    discount_type: 'product';
+    value_type: 'fixed' | 'percentage';
+    discount_value: number | string;
+  } | null;
+}
+
+export interface DesktopScopeMeta {
+  tenantId?: string | null;
+  outletId?: string | null;
+  tenantName?: string | null;
+  outletName?: string | null;
+  userId?: string | null;
+  username?: string | null;
+  fullName?: string | null;
+  userRole?: string | null;
 }
 
 type CacheListener = (products: CachedProduct[]) => void;
@@ -36,12 +73,158 @@ let activeScopeKey = DEFAULT_SCOPE_KEY;
 let clearGeneration = 0;
 const scopeCaches = new Map<string, ScopedProductCacheEntry>();
 const listeners = new Set<CacheListener>();
+const desktopScopeMeta = new Map<string, DesktopScopeMeta>();
+const desktopDiscountsByScope = new Map<string, Discount[]>();
+let desktopStoreSettingsJson: string | null = null;
 
 function buildScopeKey(tenantId?: string | null, outletId?: string | null): string {
   const t = typeof tenantId === 'string' ? tenantId.trim() : '';
   const o = typeof outletId === 'string' ? outletId.trim() : '';
   if (!t && !o) return DEFAULT_SCOPE_KEY;
   return `${t || DEFAULT_SCOPE_KEY}:${o || DEFAULT_SCOPE_KEY}`;
+}
+
+function toLocalProducts(items: CachedProduct[]): LocalProductInput[] {
+  return items.map(item => {
+    const directStock = Math.max(0, Math.floor(Number(item.stock_qty || 0)));
+    const autoConvert = Math.max(0, Math.floor(Number(item.auto_convert_stock ?? 0)));
+    const effectiveStock =
+      item.effective_stock !== undefined && item.effective_stock !== null
+        ? Math.max(0, Math.floor(Number(item.effective_stock)))
+        : directStock + autoConvert;
+
+    const pricingTiers: PricingTierDto[] = Array.isArray(item.pricing_tiers)
+      ? item.pricing_tiers.map(t => ({
+          id: t.id ? String(t.id) : undefined,
+          product_id: t.product_id ? String(t.product_id) : undefined,
+          min_qty: Number(t.min_qty),
+          tier_price: Number(t.tier_price),
+          name: String(t.name || ''),
+        }))
+      : [];
+
+    const activeDiscount: ProductDiscountDto | null = item.active_discount
+      ? {
+          id: String(item.active_discount.id),
+          name: String(item.active_discount.name),
+          discount_type: 'product',
+          value_type: item.active_discount.value_type,
+          discount_value: Number(item.active_discount.discount_value),
+        }
+      : null;
+
+    return {
+      id: item.id,
+      barcode: item.barcode || '',
+      name: item.name,
+      category: item.category || '',
+      unit: item.unit || '',
+      sell_price: String(item.sell_price),
+      stock_qty: String(item.stock_qty ?? '0'),
+      auto_convert_stock: autoConvert,
+      effective_stock: effectiveStock,
+      pricing_tiers: pricingTiers,
+      active_discount: activeDiscount,
+    };
+  });
+}
+
+function toLocalDiscounts(items: Discount[]): LocalDiscountInput[] {
+  return items.map(d => ({
+    id: d.id,
+    name: d.name,
+    discount_type: d.discount_type,
+    value_type: d.value_type,
+    discount_value: Number(d.discount_value),
+    min_purchase_amount: Number(d.min_purchase_amount || 0),
+    product_id: d.product_id ?? null,
+    is_active: d.is_active !== false,
+  }));
+}
+
+async function mirrorDesktopSnapshot(scopeKey: string, products: CachedProduct[]): Promise<void> {
+  if (!isTauriDesktop() || !scopeKey || scopeKey === DEFAULT_SCOPE_KEY) {
+    return;
+  }
+  const [splitTenant, splitOutlet] = scopeKey.split(':');
+  const meta = desktopScopeMeta.get(scopeKey);
+  const scope: LocalScopeInput = {
+    scope_key: scopeKey,
+    tenant_id: meta?.tenantId?.trim() || splitTenant || DEFAULT_SCOPE_KEY,
+    outlet_id: meta?.outletId?.trim() || splitOutlet || DEFAULT_SCOPE_KEY,
+    tenant_name: meta?.tenantName?.trim() || '',
+    outlet_name: meta?.outletName?.trim() || '',
+    user_id: meta?.userId?.trim() || '',
+    username: meta?.username?.trim() || '',
+    full_name: meta?.fullName?.trim() || '',
+    user_role: meta?.userRole?.trim() || 'cashier',
+    last_synced_at: new Date().toISOString(),
+  };
+
+  let discounts = desktopDiscountsByScope.get(scopeKey);
+  if (!discounts) {
+    discounts = await idbLoadDiscounts(scopeKey);
+  }
+
+  try {
+    await offlineCacheSnapshot(
+      scope,
+      toLocalProducts(products),
+      toLocalDiscounts(discounts ?? []),
+      desktopStoreSettingsJson
+    );
+  } catch (err) {
+    console.warn('Failed to mirror offline snapshot into Rust SQLite WAL:', err);
+  }
+}
+
+/**
+ * Registers non-sensitive scope metadata (tenant/outlet/operator names) for Rust SQLite WAL mirroring.
+ *
+ * @param meta - Active authenticated scope display metadata.
+ * @example
+ * setDesktopScopeContext({ tenantId: 't1', outletId: 'o1', outletName: 'Cabang Pusat', userRole: 'cashier' });
+ */
+export function setDesktopScopeContext(meta: DesktopScopeMeta): void {
+  const scopeKey = buildScopeKey(meta.tenantId, meta.outletId);
+  if (scopeKey === DEFAULT_SCOPE_KEY) return;
+  const prev = desktopScopeMeta.get(scopeKey);
+  desktopScopeMeta.set(scopeKey, { ...prev, ...meta });
+}
+
+/**
+ * Updates cached discounts for a scope and mirrors them to Rust SQLite WAL when running in Tauri.
+ *
+ * @param scopeKey - Partition key (`tenantId:outletId`).
+ * @param discounts - Active discounts for the scope.
+ * @example
+ * setDesktopDiscountsSnapshot('t1:o1', items);
+ */
+export function setDesktopDiscountsSnapshot(scopeKey: string, discounts: Discount[]): void {
+  desktopDiscountsByScope.set(scopeKey, discounts);
+  const entry = scopeCaches.get(scopeKey);
+  if (isTauriDesktop() && entry && entry.products.length > 0) {
+    void mirrorDesktopSnapshot(scopeKey, entry.products);
+  }
+}
+
+/**
+ * Updates serialized store settings for offline receipt headers and mirrors to Rust SQLite WAL in Tauri.
+ *
+ * @param settings - Current StoreSettings object.
+ * @example
+ * setDesktopStoreSettingsSnapshot(storeSettings);
+ */
+export function setDesktopStoreSettingsSnapshot(settings: unknown): void {
+  try {
+    desktopStoreSettingsJson = settings ? JSON.stringify(settings) : null;
+  } catch {
+    desktopStoreSettingsJson = null;
+  }
+  const entry = scopeCaches.get(activeScopeKey);
+  if (isTauriDesktop() && entry && entry.products.length > 0) {
+    void mirrorDesktopSnapshot(activeScopeKey, entry.products);
+  }
 }
 
 function getOrCreateEntry(scopeKey: string): ScopedProductCacheEntry {
@@ -102,6 +285,7 @@ export function setProductCacheScope(
       scopeCaches.delete(DEFAULT_SCOPE_KEY);
       if (defaultEntry.products.length > 0) {
         void idbSaveCatalog(nextScope, defaultEntry.products);
+        void mirrorDesktopSnapshot(nextScope, defaultEntry.products);
         notifyCacheListeners(defaultEntry.products);
       }
       return;
@@ -223,6 +407,7 @@ export async function refreshProductCache(force = false): Promise<CachedProduct[
       entry.barcodeMap = newBarcodeMap;
       entry.lastFetchedAt = Date.now();
       void idbSaveCatalog(resolvedScope, items);
+      void mirrorDesktopSnapshot(resolvedScope, items);
       if (activeScopeKey === resolvedScope) {
         notifyCacheListeners(entry.products);
       }
@@ -230,7 +415,27 @@ export async function refreshProductCache(force = false): Promise<CachedProduct[
     } catch (err) {
       console.warn('Failed to refresh local product cache:', err);
       if (entry.products.length === 0) {
-        const persisted = await idbLoadCatalog(activeScopeKey);
+        let persisted = await idbLoadCatalog(activeScopeKey);
+        if (persisted.length === 0 && isTauriDesktop() && activeScopeKey !== DEFAULT_SCOPE_KEY) {
+          try {
+            const rustItems = await offlineSearchProducts(activeScopeKey, '', 1000);
+            persisted = rustItems.map(r => ({
+              id: r.id,
+              barcode: r.barcode,
+              name: r.name,
+              sell_price: r.sell_price,
+              stock_qty: r.stock_qty,
+              auto_convert_stock: r.auto_convert_stock,
+              effective_stock: r.effective_stock,
+              unit: r.unit,
+              category: r.category,
+              pricing_tiers: r.pricing_tiers,
+              active_discount: r.active_discount,
+            }));
+          } catch {
+            // Fall back cleanly
+          }
+        }
         if (persisted.length > 0 && generationAtStart === clearGeneration && scopeCaches.get(activeScopeKey) === entry) {
           const fallbackMap = new Map<string, CachedProduct>();
           for (const item of persisted) {

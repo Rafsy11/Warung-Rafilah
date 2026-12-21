@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-outbox-summary"
+description = "Enables the outbox_summary command without any pre-configured scope."
+commands.allow = ["outbox_summary"]
+
+[[permission]]
+identifier = "deny-outbox-summary"
+description = "Denies the outbox_summary command without any pre-configured scope."
+commands.deny = ["outbox_summary"]

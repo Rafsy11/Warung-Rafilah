@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-outbox-list-sales"
+description = "Enables the outbox_list_sales command without any pre-configured scope."
+commands.allow = ["outbox_list_sales"]
+
+[[permission]]
+identifier = "deny-outbox-list-sales"
+description = "Denies the outbox_list_sales command without any pre-configured scope."
+commands.deny = ["outbox_list_sales"]
