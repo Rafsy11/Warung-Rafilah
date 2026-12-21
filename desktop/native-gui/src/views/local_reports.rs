@@ -24,7 +24,7 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
                 kpi_cell(
                     "Penjualan Tunai",
                     format_rupiah(report.total_cash_sales),
-                    p.primary
+                    p.accent_text
                 ),
                 kpi_cell(
                     "Total Diskon",

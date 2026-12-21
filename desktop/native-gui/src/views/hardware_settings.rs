@@ -28,7 +28,7 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
                     state.renderer_decision.backend.display_label()
                 ))
                 .size(12)
-                .color(p.primary),
+                .color(p.accent_text),
                 text(&state.renderer_decision.reason)
                     .size(11)
                     .color(p.text_muted),
@@ -69,6 +69,15 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
             ]
             .spacing(8)
             .align_y(Alignment::Center),
+            if state.restart_required_notice || d.low_spec_mode != state.boot_low_spec_mode {
+                text("Restart diperlukan agar perubahan Low-Spec Mode / renderer aktif.")
+                    .size(12)
+                    .color(p.warning)
+            } else {
+                text("Perubahan Low-Spec Mode akan berlaku setelah aplikasi di-restart.")
+                    .size(11)
+                    .color(p.text_muted)
+            },
         ]
         .spacing(8),
     )

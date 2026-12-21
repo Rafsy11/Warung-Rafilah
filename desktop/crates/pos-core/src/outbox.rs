@@ -690,6 +690,17 @@ impl OutboxStore {
         })
     }
 
+    /// Counts all non-synced (`queued`, `syncing`, `conflict`, `dead_letter`) outbox rows across every scope.
+    pub fn count_pending_all_scopes(&self) -> Result<i64, String> {
+        self.db.with_conn(|conn| {
+            conn.query_row(
+                "SELECT COUNT(*) FROM offline_outbox WHERE status != 'synced'",
+                [],
+                |row| row.get(0),
+            )
+        })
+    }
+
     /// Prunes `synced` rows older than `retention_days` or exceeding `max_per_scope` newest rows
     /// per scope. Never deletes `queued`, `syncing`, `conflict`, or `dead_letter` rows.
     pub fn prune_synced(&self, retention_days: i64, max_per_scope: usize) -> Result<usize, String> {

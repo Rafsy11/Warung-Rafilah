@@ -69,6 +69,8 @@ export interface OfflineSaleOutboxEntry {
     payment_received: number;
     change_given: number;
     items: OfflineSaleItemPayload[];
+    customer_id?: string | null;
+    redeem_loyalty_reward?: boolean;
   };
   receipt_snapshot: {
     cashier: string;
@@ -454,6 +456,8 @@ function mapRustOutboxRecord(row: OutboxEntryRecord): OfflineSaleOutboxEntry {
       payment_method: 'CASH',
       payment_received: row.payload.payment_received,
       change_given: row.payload.change_given,
+      customer_id: row.payload.customer_id ?? null,
+      redeem_loyalty_reward: row.payload.redeem_loyalty_reward ?? false,
       items: row.payload.items.map(item => ({
         product_id: item.product_id ?? undefined,
         is_manual: item.is_manual,
@@ -487,6 +491,8 @@ export async function idbSaveOfflineSale(entry: OfflineSaleOutboxEntry): Promise
         payment_method: 'CASH',
         payment_received: entry.payload.payment_received,
         change_given: entry.payload.change_given,
+        customer_id: entry.payload.customer_id ?? null,
+        redeem_loyalty_reward: Boolean(entry.payload.redeem_loyalty_reward),
         items: entry.payload.items.map(item => ({
           product_id: item.product_id ?? null,
           is_manual: Boolean(item.is_manual),

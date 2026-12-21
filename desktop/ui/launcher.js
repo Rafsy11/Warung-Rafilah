@@ -9,6 +9,8 @@
     statusBar: document.getElementById('status-bar'),
     statusText: document.getElementById('status-text'),
     statusCode: document.getElementById('status-code'),
+    noIpcBanner: document.getElementById('no-ipc-banner'),
+    summaryPrinterMeta: document.getElementById('summary-printer-meta'),
     hwOs: document.getElementById('hw-os'),
     hwRam: document.getElementById('hw-ram'),
     hwCpu: document.getElementById('hw-cpu'),
@@ -78,7 +80,10 @@
   function getInvoke() {
     var tauri = window.__TAURI__;
     var invoke = tauri && tauri.core && tauri.core.invoke;
-    return typeof invoke === 'function' ? invoke : null;
+    if (typeof invoke === 'function') return invoke;
+    var internals = window.__TAURI_INTERNALS__;
+    if (internals && typeof internals.invoke === 'function') return internals.invoke;
+    return null;
   }
 
   function setStatus(message, tone, codeText) {
@@ -87,15 +92,40 @@
     el.statusCode.textContent = codeText || '';
   }
 
+  function setNoIpcState(missing) {
+    if (el.noIpcBanner) {
+      el.noIpcBanner.classList.toggle('hidden', !missing);
+    }
+    if (!missing) return;
+    var controls = document.querySelectorAll('#launcher-form button, #launcher-form input, #launcher-form select, #launcher-form textarea');
+    for (var i = 0; i < controls.length; i += 1) {
+      controls[i].disabled = true;
+    }
+  }
+
   function setBusy(busy) {
-    el.btnSave.disabled = busy;
-    el.btnRetry.disabled = busy;
-    el.btnRefresh.disabled = busy;
-    el.btnTestPrint.disabled = busy;
-    el.btnTestDrawer.disabled = busy;
-    el.btnToggleKiosk.disabled = busy;
-    el.btnCheckUpdate.disabled = busy;
-    el.btnInstallUpdate.disabled = busy;
+    var ids = [
+      el.btnSave,
+      el.btnRetry,
+      el.btnRefresh,
+      el.btnTestPrint,
+      el.btnTestDrawer,
+      el.btnToggleKiosk,
+      el.btnSetKioskPin,
+      el.btnClearKioskPin,
+      el.btnTestScale,
+      el.btnTareScale,
+      el.btnToggleSecondaryDisplay,
+      el.btnTestCustomerDisplay,
+      el.btnRefreshBarcodeDevices,
+      el.btnRefreshLogs,
+      el.btnCheckUpdate,
+      el.btnInstallUpdate,
+      el.btnOpenOfflinePos,
+    ];
+    for (var i = 0; i < ids.length; i += 1) {
+      if (ids[i]) ids[i].disabled = busy;
+    }
   }
 
   function updateTransportFields() {
@@ -103,6 +133,10 @@
     el.spoolerFields.classList.toggle('hidden', transport !== 'spooler');
     el.tcpFields.classList.toggle('hidden', transport !== 'tcp');
     el.serialFields.classList.toggle('hidden', transport !== 'serial');
+    if (el.summaryPrinterMeta) {
+      var labelMap = { spooler: 'OS Spooler', tcp: 'LAN TCP/IP', serial: 'Serial / COM' };
+      el.summaryPrinterMeta.textContent = labelMap[transport] || 'Spooler / LAN / Serial';
+    }
   }
 
   function parseEndpoints(text) {
@@ -767,6 +801,7 @@
         'error',
         'NO IPC'
       );
+      setNoIpcState(true);
       setBusy(true);
       return;
     }

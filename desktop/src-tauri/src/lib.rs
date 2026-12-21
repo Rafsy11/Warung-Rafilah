@@ -18,7 +18,9 @@ use offline_catalog::{
     OfflineBootstrapPayload, OfflineCashCheckoutInput, OfflineCashCheckoutResult,
     OfflineCatalogStore,
 };
-use offline_sync::{OfflineSyncEngine, OfflineSyncLoginResult, OfflineSyncReport};
+use offline_sync::{
+    OfflineLogoutResult, OfflineSyncEngine, OfflineSyncLoginResult, OfflineSyncReport,
+};
 use outbox::{
     OutboxEnqueueInput, OutboxEntryRecord, OutboxStore, OutboxSummary, SYNCED_MAX_ROWS_PER_SCOPE,
     SYNCED_RETENTION_DAYS,
@@ -31,11 +33,13 @@ use pos_hardware::{
 use printer::{NativePrintResult, NativePrinterOverride, NativePrintersResponse};
 use serde::{Deserialize, Serialize};
 use sqlite_wal::SqliteWalDb;
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use system::SystemProfile;
+use tauri::ipc::CapabilityBuilder;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::utils::config::BackgroundThrottlingPolicy;
@@ -46,6 +50,7 @@ use tauri::{
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use updater::{UpdateCheckResult, UpdateInstallResult};
 
+const STATIC_CAPABILITY_JSON: &str = include_str!("../capabilities/desktop-pos.json");
 const MAIN_WINDOW_LABEL: &str = "main";
 const CUSTOMER_DISPLAY_LABEL: &str = "customer-display";
 const SQLITE_DB_FILE_NAME: &str = "fahinex-pos.db";
@@ -77,7 +82,134 @@ pub(crate) struct AppState {
     pub(crate) kiosk_pin: KioskPinManager,
     pub(crate) logger: RotatingFileLogger,
     pub(crate) barcode_listener: Mutex<Option<BarcodeListenerHandle>>,
+    pub(crate) registered_origins: Mutex<HashSet<String>>,
     pub(crate) app_exiting: AtomicBool,
+}
+
+fn dynamic_origin_pattern(server_url: &str) -> Result<Option<String>, String> {
+    let normalized = config::validate_and_normalize_server_url(server_url)?;
+    let parsed = Url::parse(&normalized).map_err(|err| format!("URL server tidak valid: {err}"))?;
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "URL server tidak memiliki host.".to_string())?;
+    let scheme = parsed.scheme();
+    let origin = match parsed.port() {
+        Some(port) => format!("{scheme}://{host}:{port}"),
+        None => format!("{scheme}://{host}"),
+    };
+    let lower = origin.to_ascii_lowercase();
+    if lower == "http://localhost:3000" || lower == "http://127.0.0.1:3000" {
+        return Ok(None);
+    }
+    if scheme == "https" && parsed.port().is_none() {
+        let host_lower = host.to_ascii_lowercase();
+        if host_lower.ends_with(".ts.net") || host_lower.ends_with(".fahinex.com") {
+            return Ok(None);
+        }
+    }
+    Ok(Some(format!("{origin}/*")))
+}
+
+fn static_capability_permissions() -> Result<Vec<String>, String> {
+    let parsed: serde_json::Value = serde_json::from_str(STATIC_CAPABILITY_JSON)
+        .map_err(|err| format!("Gagal mem-parsing desktop-pos.json: {err}"))?;
+    let arr = parsed
+        .get("permissions")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| "Daftar permissions desktop-pos.json tidak ditemukan.".to_string())?;
+    Ok(arr
+        .iter()
+        .filter_map(|v| v.as_str().map(ToString::to_string))
+        .collect())
+}
+
+fn register_dynamic_server_capability(
+    app: &AppHandle,
+    server_url: &str,
+    registered: &Mutex<HashSet<String>>,
+    logger: &RotatingFileLogger,
+) {
+    let pattern = match dynamic_origin_pattern(server_url) {
+        Ok(Some(pat)) => pat,
+        Ok(None) => return,
+        Err(err) => {
+            logger.warn("capability", &format!("Origin server diabaikan: {err}"));
+            return;
+        }
+    };
+
+    let should_add = registered
+        .lock()
+        .map(|mut set| set.insert(pattern.clone()))
+        .unwrap_or(false);
+    if !should_add {
+        return;
+    }
+
+    let permissions = match static_capability_permissions() {
+        Ok(list) => list,
+        Err(err) => {
+            logger.warn("capability", &err);
+            return;
+        }
+    };
+
+    let sanitized_id: String = pattern
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let cap_id = format!("dynamic-server-{sanitized_id}");
+    let mut builder = CapabilityBuilder::new(cap_id)
+        .window(MAIN_WINDOW_LABEL)
+        .local(false)
+        .remote(pattern.clone());
+    for perm in permissions {
+        builder = builder.permission(perm);
+    }
+
+    if let Err(err) = app.add_capability(builder) {
+        logger.warn(
+            "capability",
+            &format!("Gagal mendaftarkan dynamic capability untuk {pattern}: {err}"),
+        );
+    } else {
+        logger.info(
+            "capability",
+            &format!("Dynamic capability terdaftar untuk {pattern}."),
+        );
+    }
+}
+
+fn spawn_bg_sync_with_events(
+    app: AppHandle,
+    sync_engine: OfflineSyncEngine,
+    get_server_url: impl Fn() -> Option<String> + Send + 'static,
+    is_exiting: impl Fn() -> bool + Send + 'static,
+) {
+    let interval = Duration::from_secs(offline_sync::BACKGROUND_SYNC_INTERVAL_SECS);
+    let _ = std::thread::Builder::new()
+        .name("fahinex-bg-sync".to_string())
+        .spawn(move || loop {
+            std::thread::sleep(interval);
+            if is_exiting() {
+                break;
+            }
+            if !sync_engine.has_sync_session() {
+                continue;
+            }
+            let Some(server_url) = get_server_url() else {
+                continue;
+            };
+            match sync_engine.try_sync_background(&server_url) {
+                Ok(Some(report)) => {
+                    let _ = app.emit("fahinex://outbox-updated", &report);
+                }
+                Ok(None) => {}
+                Err(err) => {
+                    eprintln!("[fahinex-desktop] background sync warning: {err}");
+                }
+            }
+        });
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -384,6 +516,12 @@ fn save_desktop_config(
     }
 
     apply_autostart_safely(&app, saved.autostart_enabled, &state.logger);
+    register_dynamic_server_capability(
+        &app,
+        &saved.server_url,
+        &state.registered_origins,
+        &state.logger,
+    );
 
     let pin_configured = is_pin_configured_safe(&state.kiosk_pin, &state.logger);
     let _ = kiosk::apply_kiosk_to_window(&window, &saved, pin_configured);
@@ -953,9 +1091,25 @@ async fn offline_sync_login(
 }
 
 #[tauri::command]
-async fn offline_sync_logout(state: State<'_, AppState>) -> Result<(), String> {
+async fn offline_sync_exchange_grant(
+    server_url: String,
+    code: String,
+    state: State<'_, AppState>,
+) -> Result<OfflineSyncLoginResult, String> {
     let sync = state.sync.clone();
-    tauri::async_runtime::spawn_blocking(move || sync.logout())
+    let app_url = server_url.clone();
+    tauri::async_runtime::spawn_blocking(move || sync.exchange_desktop_grant(&app_url, &code))
+        .await
+        .map_err(|err| format!("Task offline_sync_exchange_grant gagal: {err}"))?
+}
+
+#[tauri::command]
+async fn offline_sync_logout(
+    server_url: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<OfflineLogoutResult, String> {
+    let sync = state.sync.clone();
+    tauri::async_runtime::spawn_blocking(move || sync.logout(server_url.as_deref()))
         .await
         .map_err(|err| format!("Task offline_sync_logout gagal: {err}"))?
 }
@@ -1075,7 +1229,28 @@ async fn update_customer_display(
         }
         CustomerDisplayMode::SecondaryWindow => {
             if let Some(win) = app.get_webview_window(CUSTOMER_DISPLAY_LABEL) {
-                let json = serde_json::to_string(&payload)
+                let mut val = serde_json::to_value(&payload)
+                    .map_err(|err| format!("Gagal serialisasi payload layar pelanggan: {err}"))?;
+                if let Some(obj) = val.as_object_mut() {
+                    if let Ok(boot) = state.catalog.get_bootstrap(None, false) {
+                        if let Some(name) = boot
+                            .store_settings
+                            .as_ref()
+                            .and_then(|s| s.get("store_name"))
+                            .and_then(|v| v.as_str())
+                            .or_else(|| {
+                                boot.active_scope
+                                    .as_ref()
+                                    .map(|s| s.tenant_name.as_str())
+                                    .filter(|n| !n.trim().is_empty())
+                            })
+                        {
+                            obj.entry("store_name".to_string())
+                                .or_insert_with(|| serde_json::Value::String(name.to_string()));
+                        }
+                    }
+                }
+                let json = serde_json::to_string(&val)
                     .map_err(|err| format!("Gagal serialisasi payload layar pelanggan: {err}"))?;
                 win.eval(&format!(
                     "if (typeof window.__FAHINEX_UPDATE_DISPLAY__ === 'function') window.__FAHINEX_UPDATE_DISPLAY__({json});"
@@ -1203,6 +1378,12 @@ fn toggle_secondary_display(open: bool, app: AppHandle) -> Result<bool, String> 
             .decorations(false);
     } else {
         builder = builder.decorations(true);
+    }
+
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder
+            .icon(icon.clone())
+            .map_err(|err| format!("Gagal mengatur ikon layar pelanggan: {err}"))?;
     }
 
     let win = builder
@@ -1405,6 +1586,7 @@ pub fn run() {
                         .unwrap_or(false);
                     if should_block {
                         api.prevent_close();
+                        dispatch_kiosk_exit_request(app_handle, "quit");
                     } else {
                         cleanup_on_exit(app_handle, &state);
                     }
@@ -1472,8 +1654,19 @@ pub fn run() {
                 kiosk_pin,
                 logger: logger.clone(),
                 barcode_listener: Mutex::new(None),
+                registered_origins: Mutex::new(HashSet::new()),
                 app_exiting: AtomicBool::new(false),
             });
+
+            {
+                let state = app.state::<AppState>();
+                register_dynamic_server_capability(
+                    app.handle(),
+                    &initial_config.server_url,
+                    &state.registered_origins,
+                    &logger,
+                );
+            }
 
             if initial_config.autostart_enabled {
                 apply_autostart_safely(app.handle(), true, &logger);
@@ -1481,7 +1674,8 @@ pub fn run() {
 
             let app_handle_url = app.handle().clone();
             let app_handle_exit = app.handle().clone();
-            offline_sync::spawn_background_sync_thread(
+            spawn_bg_sync_with_events(
+                app.handle().clone(),
                 sync_for_bg,
                 move || {
                     app_handle_url
@@ -1499,7 +1693,7 @@ pub fn run() {
                 },
             );
 
-            let builder = WebviewWindowBuilder::new(
+            let mut builder = WebviewWindowBuilder::new(
                 app,
                 MAIN_WINDOW_LABEL,
                 WebviewUrl::App("index.html".into()),
@@ -1512,6 +1706,10 @@ pub fn run() {
                 initial_guard,
                 initial_raw_hid_pinned,
             ));
+
+            if let Some(icon) = app.default_window_icon() {
+                builder = builder.icon(icon.clone())?;
+            }
 
             #[cfg(target_os = "windows")]
             let builder = if low_spec_active {
@@ -1584,6 +1782,7 @@ pub fn run() {
             offline_get_loyalty_program,
             offline_get_local_daily_report,
             offline_sync_login,
+            offline_sync_exchange_grant,
             offline_sync_logout,
             offline_sync_now,
             offline_open_shift,
@@ -1772,5 +1971,62 @@ mod tests {
             .expect("plugins.updater must deserialize cleanly into tauri_plugin_updater::Config");
         assert!(parsed.endpoints.is_empty());
         assert!(parsed.pubkey.is_empty());
+    }
+
+    #[test]
+    fn tauri_conf_nsis_branding_icons_exist() {
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let conf_raw = std::fs::read_to_string(manifest_dir.join("tauri.conf.json")).unwrap();
+        let conf_val: serde_json::Value = serde_json::from_str(&conf_raw).unwrap();
+        let nsis = conf_val
+            .get("bundle")
+            .and_then(|b| b.get("windows"))
+            .and_then(|w| w.get("nsis"))
+            .expect("tauri.conf.json must define bundle.windows.nsis");
+
+        for key in [
+            "installerIcon",
+            "uninstallerIcon",
+            "headerImage",
+            "sidebarImage",
+        ] {
+            let rel_path = nsis
+                .get(key)
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| panic!("bundle.windows.nsis.{key} must be a non-empty string"));
+            let full_path = manifest_dir.join(rel_path);
+            assert!(
+                full_path.is_file(),
+                "bundle.windows.nsis.{key} references missing file: {}",
+                full_path.display()
+            );
+        }
+    }
+
+    #[test]
+    fn dynamic_origin_pattern_handles_lan_custom_https_and_static_skips() {
+        assert_eq!(dynamic_origin_pattern("http://localhost:3000").unwrap(), None);
+        assert_eq!(dynamic_origin_pattern("http://127.0.0.1:3000/").unwrap(), None);
+        assert_eq!(dynamic_origin_pattern("https://pos.fahinex.com").unwrap(), None);
+        assert_eq!(dynamic_origin_pattern("https://warung.ts.net/app").unwrap(), None);
+
+        assert_eq!(
+            dynamic_origin_pattern("http://192.168.1.25:3000").unwrap(),
+            Some("http://192.168.1.25:3000/*".to_string())
+        );
+        assert_eq!(
+            dynamic_origin_pattern("http://10.0.0.5:8080/").unwrap(),
+            Some("http://10.0.0.5:8080/*".to_string())
+        );
+        assert_eq!(
+            dynamic_origin_pattern("https://kasir.example.com").unwrap(),
+            Some("https://kasir.example.com/*".to_string())
+        );
+        assert_eq!(
+            dynamic_origin_pattern("https://pos.fahinex.com:8443").unwrap(),
+            Some("https://pos.fahinex.com:8443/*".to_string())
+        );
+        assert!(dynamic_origin_pattern("http://example.com").is_err());
     }
 }

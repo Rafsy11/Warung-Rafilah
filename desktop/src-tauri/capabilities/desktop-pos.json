@@ -52,6 +52,7 @@
     "allow-offline-get-loyalty-program",
     "allow-offline-get-local-daily-report",
     "allow-offline-sync-login",
+    "allow-offline-sync-exchange-grant",
     "allow-offline-sync-logout",
     "allow-offline-sync-now",
     "allow-offline-open-shift",

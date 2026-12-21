@@ -39,6 +39,7 @@ fn main() {
                 "offline_get_loyalty_program",
                 "offline_get_local_daily_report",
                 "offline_sync_login",
+                "offline_sync_exchange_grant",
                 "offline_sync_logout",
                 "offline_sync_now",
                 "offline_open_shift",

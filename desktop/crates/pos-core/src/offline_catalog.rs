@@ -38,6 +38,16 @@ pub struct LocalScopeInput {
     pub user_role: String,
     #[serde(default)]
     pub last_synced_at: Option<String>,
+    #[serde(default)]
+    pub is_active: bool,
+    #[serde(default)]
+    pub user_email: Option<String>,
+    #[serde(default)]
+    pub plan_tier: Option<String>,
+    #[serde(default)]
+    pub plan_label: Option<String>,
+    #[serde(default)]
+    pub subscription_state: Option<String>,
 }
 
 pub type LocalScopeRecord = LocalScopeInput;
@@ -212,6 +222,8 @@ pub struct OfflineBootstrapPayload {
     pub products_count: usize,
     pub discounts_count: usize,
     pub outbox_summary: OutboxSummary,
+    #[serde(default)]
+    pub total_pending_outbox_all_scopes: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -285,10 +297,12 @@ impl OfflineCatalogStore {
             } else {
                 conn.query_row(
                     "SELECT scope_key, tenant_id, outlet_id, tenant_name, outlet_name,
-                            user_id, username, full_name, user_role, last_synced_at
+                            user_id, username, full_name, user_role, last_synced_at,
+                            is_active, user_email, plan_tier, plan_label, subscription_state
                      FROM local_scopes
                      WHERE scope_key != ?1
-                     ORDER BY COALESCE(last_synced_at, '') DESC, rowid DESC
+                       AND (is_active = 1 OR last_synced_at IS NOT NULL OR user_id != '')
+                     ORDER BY is_active DESC, COALESCE(last_synced_at, '') DESC, rowid DESC
                      LIMIT 1",
                     params![DEFAULT_SCOPE_KEY],
                     row_to_scope,
@@ -338,6 +352,7 @@ impl OfflineCatalogStore {
         })?;
 
         let outbox_summary = self.outbox.summary(&effective_scope_key)?;
+        let total_pending_outbox_all_scopes = self.outbox.count_pending_all_scopes()?;
 
         Ok(OfflineBootstrapPayload {
             paired,
@@ -347,6 +362,7 @@ impl OfflineCatalogStore {
             products_count,
             discounts_count,
             outbox_summary,
+            total_pending_outbox_all_scopes,
         })
     }
 
@@ -355,10 +371,12 @@ impl OfflineCatalogStore {
         self.db.with_conn(|conn| {
             conn.query_row(
                 "SELECT scope_key, tenant_id, outlet_id, tenant_name, outlet_name,
-                        user_id, username, full_name, user_role, last_synced_at
+                        user_id, username, full_name, user_role, last_synced_at,
+                        is_active, user_email, plan_tier, plan_label, subscription_state
                  FROM local_scopes
                  WHERE scope_key != ?1
-                 ORDER BY COALESCE(last_synced_at, '') DESC, rowid DESC
+                   AND (is_active = 1 OR last_synced_at IS NOT NULL OR user_id != '')
+                 ORDER BY is_active DESC, COALESCE(last_synced_at, '') DESC, rowid DESC
                  LIMIT 1",
                 params![DEFAULT_SCOPE_KEY],
                 row_to_scope,
@@ -493,10 +511,17 @@ impl OfflineCatalogStore {
             .unwrap_or(&now);
 
         tx.execute(
+            "UPDATE local_scopes SET is_active = 0 WHERE scope_key != ?1",
+            params![scope_key],
+        )
+        .map_err(|err| format!("Gagal menonaktifkan scope lokal lainnya: {err}"))?;
+
+        tx.execute(
             "INSERT INTO local_scopes (
                 scope_key, tenant_id, outlet_id, tenant_name, outlet_name,
-                user_id, username, full_name, user_role, last_synced_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                user_id, username, full_name, user_role, last_synced_at,
+                is_active, user_email, plan_tier, plan_label, subscription_state
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1, ?11, ?12, ?13, ?14)
              ON CONFLICT(scope_key) DO UPDATE SET
                 tenant_id = excluded.tenant_id,
                 outlet_id = excluded.outlet_id,
@@ -506,7 +531,12 @@ impl OfflineCatalogStore {
                 username = excluded.username,
                 full_name = excluded.full_name,
                 user_role = excluded.user_role,
-                last_synced_at = excluded.last_synced_at",
+                last_synced_at = excluded.last_synced_at,
+                is_active = 1,
+                user_email = excluded.user_email,
+                plan_tier = excluded.plan_tier,
+                plan_label = excluded.plan_label,
+                subscription_state = excluded.subscription_state",
             params![
                 scope_key,
                 scope.tenant_id.trim(),
@@ -522,9 +552,31 @@ impl OfflineCatalogStore {
                     scope.user_role.trim()
                 },
                 last_synced_at,
+                scope
+                    .user_email
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty()),
+                scope
+                    .plan_tier
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty()),
+                scope
+                    .plan_label
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty()),
+                scope
+                    .subscription_state
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty()),
             ],
         )
         .map_err(|err| format!("Gagal menyimpan scope lokal: {err}"))?;
+
+        Self::adopt_default_outbox_to_scope_in_tx(tx, scope_key)?;
 
         let pending_deductions = collect_pending_catalog_quantities(tx, scope_key)?;
 
@@ -1269,20 +1321,63 @@ impl OfflineCatalogStore {
     }
 
     /// Migrates non-synced outbox rows created while unpaired (`scope_key = 'default'`)
-    /// into the newly paired `target_scope_key` inside an atomic `BEGIN IMMEDIATE` transaction.
-    pub fn adopt_default_outbox_to_scope(&self, target_scope_key: &str) -> Result<usize, String> {
+    /// into `target_scope_key` inside an existing transaction.
+    pub fn adopt_default_outbox_to_scope_in_tx(
+        tx: &Transaction<'_>,
+        target_scope_key: &str,
+    ) -> Result<usize, String> {
         let target = target_scope_key.trim();
         if target.is_empty() || target == DEFAULT_SCOPE_KEY {
             return Ok(0);
         }
         let now_iso = Utc::now().to_rfc3339();
+        tx.execute(
+            "UPDATE offline_outbox
+             SET scope_key = ?1, updated_at = ?2
+             WHERE scope_key = ?3 AND status != 'synced'",
+            params![target, now_iso, DEFAULT_SCOPE_KEY],
+        )
+        .map_err(|err| format!("Gagal mengadopsi outbox default ke scope '{target}': {err}"))
+    }
+
+    /// Migrates non-synced outbox rows created while unpaired (`scope_key = 'default'`)
+    /// into the newly paired `target_scope_key` inside an atomic `BEGIN IMMEDIATE` transaction.
+    pub fn adopt_default_outbox_to_scope(&self, target_scope_key: &str) -> Result<usize, String> {
+        let mut adopted = 0usize;
         self.db.with_tx(|tx| {
+            adopted = Self::adopt_default_outbox_to_scope_in_tx(tx, target_scope_key)
+                .map_err(to_sqlite_err)?;
+            Ok(())
+        })?;
+        Ok(adopted)
+    }
+
+    /// Deactivates all local scopes (`is_active = 0`) and clears cached PII/catalog/settings tables
+    /// (`local_customers`, `local_products`, `local_discounts`, `local_loyalty_program`,
+    /// `local_store_settings`, and scope user metadata) inside `BEGIN IMMEDIATE`,
+    /// strictly preserving all `offline_outbox` rows so no offline sales are ever lost.
+    pub fn clear_active_scope_and_pii(&self) -> Result<(), String> {
+        self.db.with_tx(|tx| {
+            tx.execute("DELETE FROM local_products", [])?;
+            tx.execute("DELETE FROM local_discounts", [])?;
+            tx.execute("DELETE FROM local_customers", [])?;
+            tx.execute("DELETE FROM local_loyalty_program", [])?;
+            tx.execute("DELETE FROM local_store_settings", [])?;
             tx.execute(
-                "UPDATE offline_outbox
-                 SET scope_key = ?1, updated_at = ?2
-                 WHERE scope_key = ?3 AND status != 'synced'",
-                params![target, now_iso, DEFAULT_SCOPE_KEY],
-            )
+                "UPDATE local_scopes
+                 SET is_active = 0,
+                     user_id = '',
+                     username = '',
+                     full_name = '',
+                     user_role = 'cashier',
+                     user_email = NULL,
+                     plan_tier = NULL,
+                     plan_label = NULL,
+                     subscription_state = NULL,
+                     last_synced_at = NULL",
+                [],
+            )?;
+            Ok(())
         })
     }
 
@@ -1430,7 +1525,8 @@ fn fetch_scope_by_key(
 ) -> rusqlite::Result<Option<LocalScopeRecord>> {
     conn.query_row(
         "SELECT scope_key, tenant_id, outlet_id, tenant_name, outlet_name,
-                user_id, username, full_name, user_role, last_synced_at
+                user_id, username, full_name, user_role, last_synced_at,
+                is_active, user_email, plan_tier, plan_label, subscription_state
          FROM local_scopes
          WHERE scope_key = ?1",
         params![scope_key],
@@ -1440,6 +1536,7 @@ fn fetch_scope_by_key(
 }
 
 fn row_to_scope(row: &Row<'_>) -> rusqlite::Result<LocalScopeRecord> {
+    let is_active_i64: i64 = row.get(10)?;
     Ok(LocalScopeRecord {
         scope_key: row.get(0)?,
         tenant_id: row.get(1)?,
@@ -1451,6 +1548,11 @@ fn row_to_scope(row: &Row<'_>) -> rusqlite::Result<LocalScopeRecord> {
         full_name: row.get(7)?,
         user_role: row.get(8)?,
         last_synced_at: row.get(9)?,
+        is_active: is_active_i64 != 0,
+        user_email: row.get(11)?,
+        plan_tier: row.get(12)?,
+        plan_label: row.get(13)?,
+        subscription_state: row.get(14)?,
     })
 }
 
@@ -1551,6 +1653,11 @@ mod tests {
             full_name: "Kasir Satu".to_string(),
             user_role: "cashier".to_string(),
             last_synced_at: None,
+            is_active: true,
+            user_email: Some("kasir1@rafi.test".to_string()),
+            plan_tier: Some("pro".to_string()),
+            plan_label: Some("Pro".to_string()),
+            subscription_state: Some("active".to_string()),
         }
     }
 
@@ -2158,5 +2265,198 @@ mod tests {
         assert_eq!(report.total_discount, 5_000.0);
         assert_eq!(report.queued_count, 1);
         assert_eq!(report.transactions[0].checkout_key, k1);
+    }
+
+    #[test]
+    fn replace_snapshot_adopts_default_outbox_and_marks_single_active_scope() {
+        let store = test_catalog();
+        // Queue a manual sale under "default" scope before pairing
+        let pre = store
+            .checkout_cash(OfflineCashCheckoutInput {
+                scope_key: DEFAULT_SCOPE_KEY.to_string(),
+                checkout_key: None,
+                offline_receipt_code: None,
+                cashier_name: "Kasir".to_string(),
+                total_amount: 10_000.0,
+                discount: 0.0,
+                payment_received: 10_000.0,
+                change_given: 0.0,
+                items: vec![OutboxSaleItemPayload {
+                    product_id: None,
+                    is_manual: true,
+                    custom_name: Some("Teh Manis".to_string()),
+                    quantity: 1.0,
+                    unit_price: 10_000.0,
+                    subtotal: 10_000.0,
+                    barcode: None,
+                    name: Some("Teh Manis".to_string()),
+                }],
+                customer_id: None,
+                redeem_loyalty_reward: false,
+            })
+            .unwrap();
+
+        let scope1 = sample_scope();
+        store
+            .cache_snapshot(scope1, vec![], vec![], None)
+            .expect("cache scope1");
+
+        // Default outbox row must have been adopted atomically inside replace_snapshot_full_in_tx
+        assert_eq!(store.outbox().summary(DEFAULT_SCOPE_KEY).unwrap().queued_count, 0);
+        let adopted = store.outbox().list_sales("t1:o1", false).unwrap();
+        assert_eq!(adopted.len(), 1);
+        assert_eq!(adopted[0].checkout_key, pre.entry.checkout_key);
+
+        // Cache a second scope with OLDER last_synced_at; it must become the active scope
+        let scope2 = LocalScopeInput {
+            scope_key: "t2:o2".to_string(),
+            tenant_id: "t2".to_string(),
+            outlet_id: "o2".to_string(),
+            tenant_name: "Toko Dua".to_string(),
+            outlet_name: "Cabang".to_string(),
+            user_id: "u2".to_string(),
+            username: "kasir2".to_string(),
+            full_name: "Kasir Dua".to_string(),
+            user_role: "owner".to_string(),
+            last_synced_at: Some("2025-01-01T00:00:00Z".to_string()),
+            is_active: true,
+            user_email: Some("owner@dua.test".to_string()),
+            plan_tier: Some("enterprise".to_string()),
+            plan_label: Some("Enterprise".to_string()),
+            subscription_state: Some("trial".to_string()),
+        };
+        store
+            .cache_snapshot(scope2, vec![], vec![], None)
+            .expect("cache scope2");
+
+        let boot = store.get_bootstrap(None, true).unwrap();
+        let active = boot.active_scope.expect("active scope");
+        assert_eq!(active.scope_key, "t2:o2");
+        assert!(active.is_active);
+        assert_eq!(active.user_email.as_deref(), Some("owner@dua.test"));
+        assert_eq!(active.plan_label.as_deref(), Some("Enterprise"));
+        assert_eq!(active.subscription_state.as_deref(), Some("trial"));
+
+        // Verify previous scope was deactivated
+        let old_is_active: i64 = store
+            .db()
+            .with_conn(|conn| {
+                conn.query_row(
+                    "SELECT is_active FROM local_scopes WHERE scope_key = 't1:o1'",
+                    [],
+                    |r| r.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(old_is_active, 0);
+
+        // Verify total_pending_outbox_all_scopes counts across BOTH t1:o1 and t2:o2
+        store
+            .checkout_cash(OfflineCashCheckoutInput {
+                scope_key: "t2:o2".to_string(),
+                checkout_key: None,
+                offline_receipt_code: None,
+                cashier_name: "Kasir Dua".to_string(),
+                total_amount: 5_000.0,
+                discount: 0.0,
+                payment_received: 5_000.0,
+                change_given: 0.0,
+                items: vec![OutboxSaleItemPayload {
+                    product_id: None,
+                    is_manual: true,
+                    custom_name: Some("Kerupuk".to_string()),
+                    quantity: 1.0,
+                    unit_price: 5_000.0,
+                    subtotal: 5_000.0,
+                    barcode: None,
+                    name: Some("Kerupuk".to_string()),
+                }],
+                customer_id: None,
+                redeem_loyalty_reward: false,
+            })
+            .unwrap();
+
+        let boot_multi = store.get_bootstrap(None, true).unwrap();
+        assert_eq!(boot_multi.outbox_summary.scope_key, "t2:o2");
+        assert_eq!(boot_multi.outbox_summary.queued_count, 1);
+        assert_eq!(boot_multi.total_pending_outbox_all_scopes, 2);
+    }
+
+    #[test]
+    fn clear_active_scope_and_pii_deactivates_scopes_wipes_pii_and_preserves_outbox() {
+        let store = test_catalog();
+        let prod_id = Uuid::new_v4().to_string();
+        let cust_id = Uuid::new_v4().to_string();
+        store
+            .cache_full_snapshot(
+                sample_scope(),
+                vec![sample_product(&prod_id, "8991001", "Kopi", 10)],
+                vec![],
+                vec![LocalCustomerInput {
+                    id: cust_id,
+                    name: "Bu Siti".to_string(),
+                    phone: "081299990000".to_string(),
+                    phone_normalized: "6281299990000".to_string(),
+                    stamp_balance: 5,
+                    lifetime_stamps: 5,
+                    total_visits: 2,
+                    updated_at: None,
+                }],
+                None,
+                Some(r#"{"store_name":"Toko Rafilah"}"#.to_string()),
+            )
+            .unwrap();
+
+        store
+            .checkout_cash(OfflineCashCheckoutInput {
+                scope_key: "t1:o1".to_string(),
+                checkout_key: None,
+                offline_receipt_code: None,
+                cashier_name: "Kasir".to_string(),
+                total_amount: 10_000.0,
+                discount: 0.0,
+                payment_received: 10_000.0,
+                change_given: 0.0,
+                items: vec![OutboxSaleItemPayload {
+                    product_id: Some(prod_id),
+                    is_manual: false,
+                    custom_name: None,
+                    quantity: 1.0,
+                    unit_price: 10_000.0,
+                    subtotal: 10_000.0,
+                    barcode: Some("8991001".to_string()),
+                    name: Some("Kopi".to_string()),
+                }],
+                customer_id: None,
+                redeem_loyalty_reward: false,
+            })
+            .unwrap();
+
+        store.clear_active_scope_and_pii().unwrap();
+
+        // Products, customers, settings wiped; scope deactivated & user PII cleared
+        assert!(store.search_products("t1:o1", "", None).unwrap().is_empty());
+        assert!(store.search_customers("t1:o1", "", None).unwrap().is_empty());
+
+        let (is_active, user_id, user_email): (i64, String, Option<String>) = store
+            .db()
+            .with_conn(|conn| {
+                conn.query_row(
+                    "SELECT is_active, user_id, user_email FROM local_scopes WHERE scope_key = 't1:o1'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+            })
+            .unwrap();
+        assert_eq!(is_active, 0);
+        assert!(user_id.is_empty());
+        assert!(user_email.is_none());
+
+        // Bootstrap reports unpaired, yet total_pending_outbox_all_scopes preserves the offline sale!
+        let boot = store.get_bootstrap(None, false).unwrap();
+        assert!(!boot.paired);
+        assert!(boot.active_scope.is_none());
+        assert_eq!(boot.total_pending_outbox_all_scopes, 1);
+        assert_eq!(store.outbox().count_pending_all_scopes().unwrap(), 1);
     }
 }

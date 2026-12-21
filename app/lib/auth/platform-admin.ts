@@ -60,9 +60,10 @@ export function isPlatformAdminConfigured(): boolean {
 }
 
 /**
- * Returns the canonical fail-closed HTTP 503 response when platform admin is disabled.
+ * Returns a fail-closed HTTP 404 response when platform admin is unconfigured
+ * so the endpoint existence and configuration env details are never leaked.
  *
- * @returns `NextResponse` with status 503 and code `platform_admin_disabled`.
+ * @returns `NextResponse` with status 404 and code `not_found`.
  * @example
  * if (!isPlatformAdminConfigured()) return platformAdminDisabledResponse();
  */
@@ -70,11 +71,11 @@ export function platformAdminDisabledResponse(): NextResponse {
   return NextResponse.json(
     {
       error: {
-        code: 'platform_admin_disabled',
-        message: 'PLATFORM_ADMIN_SECRET belum dikonfigurasi (minimal 24 karakter).',
+        code: 'not_found',
+        message: 'Halaman tidak ditemukan.',
       },
     },
-    { status: 503 }
+    { status: 404 }
   );
 }
 
@@ -109,7 +110,7 @@ export function verifyPlatformAdminSecret(candidate: string): boolean {
 export function createPlatformAdminCookieValue(nowSec = Math.floor(Date.now() / 1000)): string {
   const secret = getConfiguredSecret();
   if (!secret) {
-    throw new Error('PLATFORM_ADMIN_SECRET belum dikonfigurasi (minimal 24 karakter).');
+    throw new Error('Platform admin tidak aktif.');
   }
   const payload: PlatformCookiePayload = {
     role: 'platform_admin',
@@ -219,7 +220,7 @@ export function clearPlatformAdminCookie(res: NextResponse, req: Request): void 
  * or the signed `fahinex_platform_admin` cookie.
  *
  * @param req - Incoming HTTP request to `/api/platform/*`.
- * @returns `null` when authorized, or a `503` / `401` `NextResponse` to return immediately.
+ * @returns `null` when authorized, or a `404` / `401` `NextResponse` to return immediately.
  * @example
  * const denied = requirePlatformAdmin(req);
  * if (denied) return denied;

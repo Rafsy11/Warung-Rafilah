@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { db as pool } from '@/lib/db';
 import { rateLimiter, RATE_LIMITS, getRateLimitActor } from '@/lib/rate-limiter';
@@ -153,7 +154,8 @@ export async function POST(req: Request) {
        LEFT JOIN core.outlets o ON o.tenant_id = m.tenant_id AND o.is_default = true AND o.is_active = true
        WHERE m.user_id = $1
          AND m.is_active = true
-         AND t.status IN ('active', 'trial')
+         AND t.status IN ('active', 'trial', 'suspended')
+         AND (t.status IN ('active', 'trial') OR m.role = 'owner')
          AND COALESCE(mo.id, o.id) IS NOT NULL
        ORDER BY m.created_at ASC
        LIMIT 1`,
@@ -231,9 +233,15 @@ export async function POST(req: Request) {
       grace_days: membership.grace_days != null ? Number(membership.grace_days) : null,
     });
 
-    if (!subscription.access_allowed) {
+    const effectiveRole = String(membership.membership_role);
+    const tenantId = String(membership.tenant_id);
+    const outletId = String(membership.outlet_id);
+
+    // Allow owners of expired/suspended (non-archived) tenants to log in restricted
+    // so they can view status and export JSON data; proxy.ts gates all other APIs.
+    if (!subscription.access_allowed && effectiveRole !== 'owner') {
       await logAudit({
-        tenant_id: String(membership.tenant_id),
+        tenant_id: tenantId,
         user_id: user.id,
         action: 'login_failed',
         ip_address: ip,
@@ -254,9 +262,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const effectiveRole = String(membership.membership_role);
-    const tenantId = String(membership.tenant_id);
-    const outletId = String(membership.outlet_id);
+    const sessionFamilyId = randomUUID();
     const sessionDurationSec = resolveLoginSessionDurationSec({
       sessionDurationHours: Number(membership.session_duration_hours),
       rememberMeEnabled: membership.remember_me_enabled !== false,
@@ -276,8 +282,8 @@ export async function POST(req: Request) {
     );
 
     await pool.query(
-      'INSERT INTO core.sessions (token_hash, user_id, tenant_id, outlet_id, expires_at) VALUES ($1, $2, $3, $4, to_timestamp($5))',
-      [signed.tokenHash, user.id, tenantId, outletId, signed.exp]
+      'INSERT INTO core.sessions (token_hash, user_id, tenant_id, outlet_id, session_family_id, expires_at) VALUES ($1, $2, $3, $4, $5, to_timestamp($6))',
+      [signed.tokenHash, user.id, tenantId, outletId, sessionFamilyId, signed.exp]
     );
     await pool.query('DELETE FROM core.sessions WHERE expires_at < now()');
     rateLimiter.reset(rateLimitKey);
@@ -304,6 +310,7 @@ export async function POST(req: Request) {
         tenant_name: membership.tenant_name,
         outlet_name: membership.outlet_name,
       },
+      subscription,
     });
 
     setSessionCookie(res, req, signed.token, sessionDurationSec);

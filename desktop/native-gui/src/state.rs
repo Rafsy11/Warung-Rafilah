@@ -1,17 +1,22 @@
 use crate::paths::AppPaths;
 use crate::receipt::{build_offline_receipt, ReceiptStoreInfo, ThermalReceiptPreview};
-use crate::renderer::{configure_backend_before_boot, RendererDecision};
+use crate::renderer::{
+    clear_renderer_sentinel, configure_backend_before_boot_with_sentinel, RendererBackend,
+    RendererDecision,
+};
 use crate::scanner::{
     hardware_barcode_subscription, wedge_subscription, HardwareScannerConfig, HotkeyAction,
-    RawKeyPress, RootScannerPipeline, ScannerAction,
+    RawKeyPress, RootScannerPipeline, ScannerAction, SCANNER_IDLE_RESET_MS,
 };
 use crate::theme::ThemeMode;
+use iced::widget::text_input;
 use iced::{Subscription, Task};
 use pos_core::config::{
     save_config_to_path, BarcodeCaptureMode, CustomerDisplayMode, DesktopConfig, LowSpecMode,
     PrinterTransport, ScaleProtocol as ConfigScaleProtocol,
 };
 use pos_core::currency::{format_rp, parse_rp};
+use pos_core::kiosk_pin::KioskPinManager;
 use pos_core::logging::{LogDiagnostics, RotatingFileLogger};
 use pos_core::offline_catalog::{
     LocalCustomerRecord, LocalDailyReportSummary, LocalDiscountRecord, LocalLoyaltyProgramRecord,
@@ -19,7 +24,10 @@ use pos_core::offline_catalog::{
     OfflineCashCheckoutResult, OfflineCatalogStore, DEFAULT_SCOPE_KEY,
     MAX_OFFLINE_MANUAL_DISCOUNT_PCT,
 };
-use pos_core::offline_sync::{OfflineSyncEngine, OfflineSyncLoginResult, OfflineSyncReport};
+use pos_core::offline_sync::{
+    OfflineLogoutResult, OfflineSyncEngine, OfflineSyncLoginResult, OfflineSyncReport,
+    OfflineSyncStatus,
+};
 use pos_core::outbox::{OutboxEntryRecord, OutboxSaleItemPayload, OutboxStore, OutboxSummary};
 use pos_core::pricing::compute_unit_price;
 use pos_core::printer::{
@@ -35,7 +43,7 @@ use pos_hardware::pole_display::{
 use pos_hardware::scale::{
     read_scale_weight_serial, tare_scale_serial, ScaleProtocol as HwScaleProtocol, ScaleReading,
 };
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 pub const VIRTUAL_SLICE_SIZE: usize = 24;
@@ -43,7 +51,167 @@ pub const LOW_STOCK_THRESHOLD: i64 = 5;
 const MAX_CATALOG_FETCH: usize = 1000;
 const BACKGROUND_SYNC_TICK_SECS: u64 = 45;
 const BARCODE_DEDUP_WINDOW_MS: u64 = 400;
+pub const SEARCH_DEBOUNCE_MS: u64 = 220;
+const RENDERER_SETTLE_SECS: u64 = 2;
 const PERCENT_DIVISOR: f64 = 100.0;
+
+pub fn search_input_id() -> text_input::Id {
+    text_input::Id::new("warung-search-input")
+}
+
+pub fn payment_input_id() -> text_input::Id {
+    text_input::Id::new("warung-payment-input")
+}
+
+pub fn manual_name_input_id() -> text_input::Id {
+    text_input::Id::new("warung-manual-name-input")
+}
+
+pub fn kiosk_pin_input_id() -> text_input::Id {
+    text_input::Id::new("kiosk-exit-pin-input")
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputField {
+    SearchQuery,
+    DiscountInput,
+    PaymentReceived,
+    ManualName,
+    ManualPrice,
+    ManualQty,
+    CustomerQuery,
+    StockQuery,
+    LoginUsername,
+    LoginPin,
+    ShiftStartingCash,
+    KioskPin,
+}
+
+#[derive(Debug, Clone)]
+pub struct TextEditSnapshot {
+    pub field: InputField,
+    pub previous_value: String,
+    pub at: Instant,
+}
+
+#[derive(Debug, Clone)]
+pub struct KioskExitModal {
+    pub window_id: Option<iced::window::Id>,
+    pub pin_configured: bool,
+    pub pin_input: String,
+    pub error: Option<String>,
+}
+
+enum VfdCommand {
+    Write {
+        port: String,
+        baud_rate: u32,
+        payload: CustomerDisplayPayload,
+    },
+    Clear {
+        port: String,
+        baud_rate: u32,
+    },
+}
+
+struct VfdSlot {
+    pending: Option<VfdCommand>,
+    shutdown: bool,
+}
+
+/// Coalescing background worker for serial 2x20 VFD pole display updates.
+/// Rapid cart edits overwrite the single pending slot so stale writes never queue.
+#[derive(Clone)]
+pub struct VfdWorker {
+    shared: Arc<(Mutex<VfdSlot>, Condvar)>,
+}
+
+impl VfdWorker {
+    pub fn spawn(logger: Option<RotatingFileLogger>) -> Self {
+        let shared = Arc::new((
+            Mutex::new(VfdSlot {
+                pending: None,
+                shutdown: false,
+            }),
+            Condvar::new(),
+        ));
+        let worker_shared = Arc::clone(&shared);
+        let _ = std::thread::Builder::new()
+            .name("fahinex-vfd-worker".to_string())
+            .spawn(move || {
+                let (lock, cvar) = &*worker_shared;
+                loop {
+                    let cmd = {
+                        let Ok(mut slot) = lock.lock() else {
+                            break;
+                        };
+                        while slot.pending.is_none() && !slot.shutdown {
+                            slot = match cvar.wait(slot) {
+                                Ok(s) => s,
+                                Err(_) => return,
+                            };
+                        }
+                        if slot.shutdown && slot.pending.is_none() {
+                            break;
+                        }
+                        slot.pending.take()
+                    };
+                    if let Some(cmd) = cmd {
+                        let res = match cmd {
+                            VfdCommand::Write {
+                                port,
+                                baud_rate,
+                                payload,
+                            } => write_pole_display_serial(&port, baud_rate, &payload).map(|_| ()),
+                            VfdCommand::Clear { port, baud_rate } => {
+                                clear_pole_display_serial(&port, baud_rate)
+                            }
+                        };
+                        if let Err(err) = res {
+                            if let Some(ref log) = logger {
+                                log.warn("pole-display", &err);
+                            }
+                        }
+                    }
+                }
+            });
+        Self { shared }
+    }
+
+    pub fn enqueue_write(&self, port: String, baud_rate: u32, payload: CustomerDisplayPayload) {
+        let (lock, cvar) = &*self.shared;
+        if let Ok(mut slot) = lock.lock() {
+            slot.pending = Some(VfdCommand::Write {
+                port,
+                baud_rate,
+                payload,
+            });
+            cvar.notify_one();
+        }
+    }
+
+    pub fn enqueue_clear(&self, port: String, baud_rate: u32) {
+        let (lock, cvar) = &*self.shared;
+        if let Ok(mut slot) = lock.lock() {
+            slot.pending = Some(VfdCommand::Clear { port, baud_rate });
+            cvar.notify_one();
+        }
+    }
+
+    pub fn shutdown(&self) {
+        let (lock, cvar) = &*self.shared;
+        if let Ok(mut slot) = lock.lock() {
+            slot.shutdown = true;
+            cvar.notify_all();
+        }
+    }
+}
+
+impl Drop for AppState {
+    fn drop(&mut self) {
+        self.vfd_worker.shutdown();
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ActiveRoute {
@@ -101,6 +269,8 @@ pub struct StatusBanner {
 pub enum Message {
     Navigate(ActiveRoute),
     ToggleTheme,
+    WindowCloseRequested(iced::window::Id),
+    RendererBootStable,
 
     // Global scanner & hotkeys
     RawKeyPressed(RawKeyPress),
@@ -109,7 +279,9 @@ pub enum Message {
 
     // Warung POS catalog & search
     SearchQueryChanged(String),
+    DebouncedCatalogSearch(u64),
     SubmitSearchOrBarcode,
+    FocusPaymentInput,
     GridPrevPage,
     GridNextPage,
     AddProductToCart(String),
@@ -136,6 +308,7 @@ pub enum Message {
 
     // Loyalty member attach-to-earn (redemption online-only)
     CustomerQueryChanged(String),
+    DebouncedCustomerSearch(u64),
     SelectCustomer(String),
     ClearSelectedCustomer,
 
@@ -146,14 +319,18 @@ pub enum Message {
     ScaleReadCompleted(Result<ScaleReading, String>),
     AddWeighedItemToCart,
 
-    // Receipt preview & ESC/POS printer
+    // Receipt preview & ESC/POS printer (non-blocking)
     ToggleAutoPrint(bool),
     CloseReceiptPreview,
     PrintPreviewReceipt,
+    ReprintLastReceipt,
+    PrintCompleted(Result<String, String>),
     OpenCashDrawer,
+    CashDrawerCompleted(Result<String, String>),
 
     // Stock view
     StockQueryChanged(String),
+    DebouncedStockSearch(u64),
     ToggleLowStockOnly(bool),
     StockPrevPage,
     StockNextPage,
@@ -166,17 +343,26 @@ pub enum Message {
     LoginPinChanged(String),
     SubmitLogin,
     LoginCompleted(Result<OfflineSyncLoginResult, String>),
+    RequestLogout,
+    ConfirmLogout,
+    CancelLogout,
     SubmitLogout,
-    LogoutCompleted(Result<(), String>),
+    LogoutCompleted(Result<OfflineLogoutResult, String>),
     ShiftStartingCashChanged(String),
     SubmitOpenShift,
     OpenShiftCompleted(Result<String, String>),
     TriggerSyncNow,
     BackgroundSyncTick,
     SyncCompleted(Result<OfflineSyncReport, String>),
+    BackgroundSyncCompleted(Result<OfflineSyncReport, String>),
     ToggleIncludeSynced(bool),
     RequeueOutboxEntry(String),
     DeleteOutboxEntry(String),
+
+    // Kiosk exit PIN modal
+    KioskPinInputChanged(String),
+    SubmitKioskPinExit,
+    CloseKioskPinModal,
 
     // Hardware & Settings
     SettingsServerUrlChanged(String),
@@ -200,10 +386,13 @@ pub enum Message {
     SettingsBarcodeVidPidChanged(String),
     SaveHardwareSettings,
     RefreshHardwareInventory,
+    HardwareInventoryCompleted(NativePrintersResponse, Vec<BarcodeDeviceInfo>),
     TestPrintEscPos,
     TestPoleDisplay,
     ClearPoleDisplay,
+    PoleDisplayCompleted(Result<String, String>),
     TestScaleTare,
+    ScaleTareCompleted(Result<bool, String>),
     RefreshLogDiagnostics,
 }
 
@@ -261,17 +450,30 @@ pub struct AppState {
     pub config: DesktopConfig,
     pub system_profile: SystemProfile,
     pub renderer_decision: RendererDecision,
+    pub boot_low_spec_mode: LowSpecMode,
+    pub boot_renderer_backend: RendererBackend,
+    pub restart_required_notice: bool,
+    pub renderer_boot_settled: bool,
     pub logger: Option<RotatingFileLogger>,
 
+    pub db: SqliteWalDb,
     pub outbox: OutboxStore,
     pub catalog: OfflineCatalogStore,
     pub sync: OfflineSyncEngine,
+    pub kiosk_pin: KioskPinManager,
+    pub vfd_worker: VfdWorker,
 
     pub route: ActiveRoute,
     pub theme: ThemeMode,
     pub scanner_pipeline: RootScannerPipeline,
     pub last_barcode_scan: Option<(String, Instant)>,
+    pub last_text_edit: Option<TextEditSnapshot>,
+    pub burst_suppress_until: Option<Instant>,
     pub banner: Option<StatusBanner>,
+
+    // Modals & confirmations
+    pub kiosk_exit_modal: Option<KioskExitModal>,
+    pub logout_confirm_pending_count: Option<usize>,
 
     // Cached scope & bootstrap state
     pub bootstrap: OfflineBootstrapPayload,
@@ -282,6 +484,7 @@ pub struct AppState {
 
     // Warung POS state
     pub search_query: String,
+    pub search_debounce_seq: u64,
     pub products: Vec<LocalProductRecord>,
     pub grid_page: usize,
     pub cart: Vec<CartLine>,
@@ -292,11 +495,13 @@ pub struct AppState {
     pub discount_input: String,
     pub payment_received_input: String,
     pub auto_print_receipt: bool,
+    pub print_busy: bool,
     pub receipt_preview: Option<ThermalReceiptPreview>,
     pub last_receipt: Option<ThermalReceiptPreview>,
 
     // Loyalty attach-to-earn state
     pub customer_query: String,
+    pub customer_debounce_seq: u64,
     pub customers: Vec<LocalCustomerRecord>,
     pub selected_customer: Option<LocalCustomerRecord>,
     pub loyalty_program: Option<LocalLoyaltyProgramRecord>,
@@ -309,6 +514,7 @@ pub struct AppState {
 
     // Stock monitor state
     pub stock_query: String,
+    pub stock_debounce_seq: u64,
     pub stock_low_only: bool,
     pub stock_products: Vec<LocalProductRecord>,
     pub stock_page: usize,
@@ -321,6 +527,8 @@ pub struct AppState {
     pub login_pin: String,
     pub shift_starting_cash: String,
     pub sync_busy: bool,
+    pub bg_sync_in_flight: bool,
+    pub bg_sync_paused_for_subscription: bool,
     pub include_synced_outbox: bool,
     pub outbox_entries: Vec<OutboxEntryRecord>,
     pub outbox_summary: OutboxSummary,
@@ -373,30 +581,51 @@ impl AppState {
         };
 
         let settings_draft = HardwareSettingsDraft::from(&config);
+        let kiosk_pin = KioskPinManager::new(Arc::clone(sync.vault()));
+        let vfd_worker = VfdWorker::spawn(logger.clone());
+        let boot_low_spec_mode = config.low_spec_mode;
+        let boot_renderer_backend = renderer_decision.backend;
+        let initial_banner = if renderer_decision.fallback_triggered {
+            Some(StatusBanner {
+                text: renderer_decision.reason.clone(),
+                is_error: false,
+            })
+        } else if recovered > 0 {
+            Some(StatusBanner {
+                text: format!(
+                    "{recovered} transaksi sinkronisasi tertunda dipulihkan kembali ke antrean."
+                ),
+                is_error: false,
+            })
+        } else {
+            None
+        };
 
         let mut state = Self {
             paths,
             config,
             system_profile,
             renderer_decision,
+            boot_low_spec_mode,
+            boot_renderer_backend,
+            restart_required_notice: false,
+            renderer_boot_settled: false,
             logger,
+            db,
             outbox,
             catalog,
             sync,
+            kiosk_pin,
+            vfd_worker,
             route: ActiveRoute::WarungPos,
             theme: ThemeMode::ObsidianDark,
             scanner_pipeline: RootScannerPipeline::new(),
             last_barcode_scan: None,
-            banner: if recovered > 0 {
-                Some(StatusBanner {
-                    text: format!(
-                        "{recovered} transaksi sinkronisasi tertunda dipulihkan kembali ke antrean."
-                    ),
-                    is_error: false,
-                })
-            } else {
-                None
-            },
+            last_text_edit: None,
+            burst_suppress_until: None,
+            banner: initial_banner,
+            kiosk_exit_modal: None,
+            logout_confirm_pending_count: None,
             bootstrap: OfflineBootstrapPayload {
                 paired: false,
                 has_sync_session: false,
@@ -412,12 +641,14 @@ impl AppState {
                     dead_letter_count: 0,
                     synced_count: 0,
                 },
+                total_pending_outbox_all_scopes: 0,
             },
             active_scope_key: DEFAULT_SCOPE_KEY.to_string(),
             active_scope: None,
             active_discounts: Vec::new(),
             store_info: ReceiptStoreInfo::default(),
             search_query: String::new(),
+            search_debounce_seq: 0,
             products: Vec::new(),
             grid_page: 0,
             cart: Vec::new(),
@@ -428,9 +659,11 @@ impl AppState {
             discount_input: String::new(),
             payment_received_input: String::new(),
             auto_print_receipt: false,
+            print_busy: false,
             receipt_preview: None,
             last_receipt: None,
             customer_query: String::new(),
+            customer_debounce_seq: 0,
             customers: Vec::new(),
             selected_customer: None,
             loyalty_program: None,
@@ -439,6 +672,7 @@ impl AppState {
             scale_item_label: "Item Timbangan".to_string(),
             scale_busy: false,
             stock_query: String::new(),
+            stock_debounce_seq: 0,
             stock_low_only: false,
             stock_products: Vec::new(),
             stock_page: 0,
@@ -447,6 +681,8 @@ impl AppState {
             login_pin: String::new(),
             shift_starting_cash: "0".to_string(),
             sync_busy: false,
+            bg_sync_in_flight: false,
+            bg_sync_paused_for_subscription: false,
             include_synced_outbox: false,
             outbox_entries: Vec::new(),
             outbox_summary: OutboxSummary {
@@ -845,10 +1081,20 @@ impl AppState {
 
     /// Executes an offline `CASH`-only checkout via `pos_core::offline_catalog::OfflineCatalogStore::checkout_cash`.
     /// Strictly rejects non-CASH methods (including retired Bon/Kasbon) and offline loyalty redemption.
+    #[cfg(test)]
     pub fn submit_offline_checkout(
         &mut self,
         payment_method: &str,
         redeem_loyalty_reward: bool,
+    ) -> Result<OfflineCashCheckoutResult, String> {
+        self.submit_offline_checkout_inner(payment_method, redeem_loyalty_reward, true)
+    }
+
+    fn submit_offline_checkout_inner(
+        &mut self,
+        payment_method: &str,
+        redeem_loyalty_reward: bool,
+        dispatch_inline_print: bool,
     ) -> Result<OfflineCashCheckoutResult, String> {
         if payment_method != "CASH" {
             return Err(format!(
@@ -931,13 +1177,21 @@ impl AppState {
 
         self.push_pole_display(None, None, Some(payment_received), Some(change_given));
 
-        if self.auto_print_receipt {
-            if let Err(err) = print_raw_bytes(&preview.raw_escpos_bytes, &self.config) {
-                self.set_error(format!(
-                    "Transaksi {} tersimpan, namun cetak struk gagal: {err}",
-                    result.entry.offline_receipt_code
-                ));
-            }
+        if dispatch_inline_print && self.auto_print_receipt {
+            let bytes = preview.raw_escpos_bytes.clone();
+            let cfg = self.config.clone();
+            let receipt_code = result.entry.offline_receipt_code.clone();
+            let logger = self.logger.clone();
+            std::thread::spawn(move || {
+                if let Err(err) = print_raw_bytes(&bytes, &cfg) {
+                    if let Some(ref log) = logger {
+                        log.warn(
+                            "printer",
+                            &format!("Auto-print struk {receipt_code} gagal: {err}"),
+                        );
+                    }
+                }
+            });
         }
 
         self.cart.clear();
@@ -947,6 +1201,135 @@ impl AppState {
         self.reload_all_local_data();
 
         Ok(result)
+    }
+
+    fn pending_outbox_all_scopes_count(&self) -> usize {
+        self.outbox
+            .count_pending_all_scopes()
+            .map(|c| c.max(0) as usize)
+            .unwrap_or_else(|_| self.bootstrap.total_pending_outbox_all_scopes.max(0) as usize)
+    }
+
+    fn should_suppress_input_at(&self, now: Instant) -> bool {
+        self.scanner_pipeline.is_rapid_sequence()
+            || self.burst_suppress_until.is_some_and(|until| now <= until)
+    }
+
+    fn get_input_value(&self, field: InputField) -> &str {
+        match field {
+            InputField::SearchQuery => &self.search_query,
+            InputField::DiscountInput => &self.discount_input,
+            InputField::PaymentReceived => &self.payment_received_input,
+            InputField::ManualName => &self.manual_name,
+            InputField::ManualPrice => &self.manual_price,
+            InputField::ManualQty => &self.manual_qty,
+            InputField::CustomerQuery => &self.customer_query,
+            InputField::StockQuery => &self.stock_query,
+            InputField::LoginUsername => &self.login_username,
+            InputField::LoginPin => &self.login_pin,
+            InputField::ShiftStartingCash => &self.shift_starting_cash,
+            InputField::KioskPin => self
+                .kiosk_exit_modal
+                .as_ref()
+                .map(|m| m.pin_input.as_str())
+                .unwrap_or(""),
+        }
+    }
+
+    fn set_input_value(&mut self, field: InputField, value: String) {
+        match field {
+            InputField::SearchQuery => self.search_query = value,
+            InputField::DiscountInput => self.discount_input = value,
+            InputField::PaymentReceived => self.payment_received_input = value,
+            InputField::ManualName => self.manual_name = value,
+            InputField::ManualPrice => self.manual_price = value,
+            InputField::ManualQty => self.manual_qty = value,
+            InputField::CustomerQuery => self.customer_query = value,
+            InputField::StockQuery => self.stock_query = value,
+            InputField::LoginUsername => self.login_username = value,
+            InputField::LoginPin => self.login_pin = value,
+            InputField::ShiftStartingCash => self.shift_starting_cash = value,
+            InputField::KioskPin => {
+                if let Some(ref mut modal) = self.kiosk_exit_modal {
+                    modal.pin_input = value;
+                }
+            }
+        }
+    }
+
+    /// Captures pre-edit value before mutating any field, and drops edits that arrive
+    /// during an active `<35ms` HID scanner burst so payment/discount/PIN fields stay clean.
+    fn apply_guarded_input(&mut self, field: InputField, next: String, now: Instant) -> bool {
+        if self.should_suppress_input_at(now) {
+            return false;
+        }
+        let prev = self.get_input_value(field).to_string();
+        if prev != next {
+            self.last_text_edit = Some(TextEditSnapshot {
+                field,
+                previous_value: prev,
+                at: now,
+            });
+            self.set_input_value(field, next);
+        }
+        true
+    }
+
+    fn rollback_leaked_burst_char(&mut self, now: Instant) {
+        let Some(snapshot) = self.last_text_edit.clone() else {
+            return;
+        };
+        if now.saturating_duration_since(snapshot.at)
+            <= Duration::from_millis(SCANNER_IDLE_RESET_MS + 15)
+        {
+            self.set_input_value(snapshot.field, snapshot.previous_value);
+            self.last_text_edit = None;
+        }
+    }
+
+    fn strip_leaked_barcode_from_fields(&mut self, code: &str) {
+        if code.is_empty() {
+            return;
+        }
+        let first_char = code.chars().next();
+        let search_trimmed = self.search_query.clone();
+        if search_trimmed == code {
+            self.search_query.clear();
+        } else if let Some(stripped) = search_trimmed.strip_suffix(code) {
+            self.search_query = stripped.to_string();
+        } else if let Some(ch) = first_char {
+            if search_trimmed.len() == 1 && search_trimmed.starts_with(ch) {
+                self.search_query.clear();
+            } else if search_trimmed.ends_with(ch)
+                && self
+                    .last_text_edit
+                    .as_ref()
+                    .is_some_and(|s| s.field == InputField::SearchQuery)
+            {
+                let prev = self
+                    .last_text_edit
+                    .as_ref()
+                    .map(|s| s.previous_value.clone())
+                    .unwrap_or_default();
+                self.search_query = prev;
+            }
+        }
+    }
+
+    fn schedule_print_task(&mut self, bytes: Vec<u8>, label: String) -> Task<Message> {
+        let cfg = self.config.clone();
+        self.print_busy = true;
+        run_blocking(
+            move || {
+                print_raw_bytes(&bytes, &cfg).map(|res| {
+                    format!(
+                        "{label} dikirim ke printer {} ({} byte).",
+                        res.target, res.bytes_written
+                    )
+                })
+            },
+            Message::PrintCompleted,
+        )
     }
 
     fn push_pole_display(
@@ -978,15 +1361,12 @@ impl AppState {
             },
             ..CustomerDisplayPayload::default()
         };
-        if let Err(err) = write_pole_display_serial(
-            &self.config.customer_display_port,
+        // Non-blocking coalescing worker: rapid cart edits overwrite the latest slot
+        self.vfd_worker.enqueue_write(
+            self.config.customer_display_port.clone(),
             self.config.customer_display_baud_rate,
-            &payload,
-        ) {
-            if let Some(logger) = &self.logger {
-                logger.warn("pole-display", &err);
-            }
-        }
+            payload,
+        );
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
@@ -1011,21 +1391,112 @@ impl AppState {
                 self.theme = self.theme.toggle();
                 Task::none()
             }
+            Message::RendererBootStable => {
+                if !self.renderer_boot_settled {
+                    self.renderer_boot_settled = true;
+                    clear_renderer_sentinel(&self.paths.renderer_sentinel_path);
+                }
+                Task::none()
+            }
+            Message::WindowCloseRequested(window_id) => {
+                let pin_configured = self.kiosk_pin.is_configured_best_effort();
+                if pin_configured {
+                    self.kiosk_exit_modal = Some(KioskExitModal {
+                        window_id: Some(window_id),
+                        pin_configured: true,
+                        pin_input: String::new(),
+                        error: None,
+                    });
+                    text_input::focus(kiosk_pin_input_id())
+                } else {
+                    if let Err(err) = self.db.checkpoint_truncate() {
+                        if let Some(ref log) = self.logger {
+                            log.warn("sqlite", &format!("Checkpoint saat tutup gagal: {err}"));
+                        }
+                    }
+                    clear_renderer_sentinel(&self.paths.renderer_sentinel_path);
+                    iced::window::close(window_id)
+                }
+            }
+            Message::KioskPinInputChanged(v) => {
+                let now = Instant::now();
+                if !self.should_suppress_input_at(now) {
+                    if let Some(ref mut modal) = self.kiosk_exit_modal {
+                        self.last_text_edit = Some(TextEditSnapshot {
+                            field: InputField::KioskPin,
+                            previous_value: modal.pin_input.clone(),
+                            at: now,
+                        });
+                        modal.pin_input = v;
+                        modal.error = None;
+                    }
+                }
+                Task::none()
+            }
+            Message::CloseKioskPinModal => {
+                self.kiosk_exit_modal = None;
+                Task::none()
+            }
+            Message::SubmitKioskPinExit => {
+                let Some(modal) = self.kiosk_exit_modal.as_ref() else {
+                    return Task::none();
+                };
+                if modal.pin_configured {
+                    let pin = modal.pin_input.clone();
+                    if let Err(err) = self.kiosk_pin.verify_for_exit(&pin) {
+                        if let Some(ref mut m) = self.kiosk_exit_modal {
+                            m.pin_input.clear();
+                            m.error = Some(err);
+                        }
+                        return text_input::focus(kiosk_pin_input_id());
+                    }
+                }
+                let target_window = modal.window_id;
+                self.kiosk_exit_modal = None;
+                if let Err(err) = self.db.checkpoint_truncate() {
+                    if let Some(ref log) = self.logger {
+                        log.warn("sqlite", &format!("Checkpoint saat keluar gagal: {err}"));
+                    }
+                }
+                clear_renderer_sentinel(&self.paths.renderer_sentinel_path);
+                if let Some(win_id) = target_window {
+                    iced::window::close(win_id)
+                } else {
+                    iced::exit()
+                }
+            }
             Message::RawKeyPressed(raw) => {
-                let Some(action) = self.scanner_pipeline.process_key_at(
+                let was_rapid = self.scanner_pipeline.is_rapid_sequence();
+                let maybe_action = self.scanner_pipeline.process_key_at(
                     &raw.key,
                     raw.text.as_deref(),
                     raw.modifiers,
                     raw.captured,
                     raw.at,
-                ) else {
+                );
+                let is_rapid_now = self.scanner_pipeline.is_rapid_sequence();
+
+                // As soon as key #2 arrives <35ms after key #1, freeze input mutations
+                // and roll back leaked Char #1 BEFORE payment/discount/PIN fields stay polluted.
+                if is_rapid_now {
+                    self.burst_suppress_until =
+                        Some(raw.at + Duration::from_millis(SCANNER_IDLE_RESET_MS + 30));
+                    if !was_rapid && self.config.barcode_hid_mode == BarcodeCaptureMode::Wedge {
+                        self.rollback_leaked_burst_char(raw.at);
+                    }
+                }
+
+                let Some(action) = maybe_action else {
                     return Task::none();
                 };
                 match action {
                     ScannerAction::BarcodeScanned { code, source } => {
+                        self.burst_suppress_until = None;
                         if self.config.barcode_hid_mode != BarcodeCaptureMode::Wedge {
                             return Task::none();
                         }
+                        self.strip_leaked_barcode_from_fields(&code);
+                        self.last_text_edit = None;
                         if self.route != ActiveRoute::WarungPos {
                             self.route = ActiveRoute::WarungPos;
                         }
@@ -1052,11 +1523,34 @@ impl AppState {
                         HotkeyAction::RouteSettings => {
                             self.update(Message::Navigate(ActiveRoute::HardwareSettings))
                         }
-                        HotkeyAction::SyncNow => self.update(Message::TriggerSyncNow),
+                        HotkeyAction::FocusSearch => {
+                            self.route = ActiveRoute::WarungPos;
+                            text_input::focus(search_input_id())
+                        }
+                        HotkeyAction::FocusPaymentOrSync => {
+                            if self.route == ActiveRoute::OutboxSync {
+                                self.update(Message::TriggerSyncNow)
+                            } else {
+                                self.route = ActiveRoute::WarungPos;
+                                text_input::focus(payment_input_id())
+                            }
+                        }
+                        HotkeyAction::ReprintLastReceipt => {
+                            self.update(Message::ReprintLastReceipt)
+                        }
+                        HotkeyAction::OpenManualItem => {
+                            self.route = ActiveRoute::WarungPos;
+                            self.show_manual_entry = true;
+                            text_input::focus(manual_name_input_id())
+                        }
                         HotkeyAction::ClearCart => self.update(Message::ClearCart),
                         HotkeyAction::OpenCashDrawer => self.update(Message::OpenCashDrawer),
                         HotkeyAction::EscapeModal => {
-                            if self.receipt_preview.is_some() {
+                            if self.kiosk_exit_modal.is_some() {
+                                self.kiosk_exit_modal = None;
+                            } else if self.logout_confirm_pending_count.is_some() {
+                                self.logout_confirm_pending_count = None;
+                            } else if self.receipt_preview.is_some() {
                                 self.receipt_preview = None;
                             } else if self.show_manual_entry {
                                 self.show_manual_entry = false;
@@ -1064,8 +1558,23 @@ impl AppState {
                             Task::none()
                         }
                         HotkeyAction::ToggleKiosk => {
-                            self.set_info("Shortcut kiosk (Ctrl+Shift+K) terdeteksi.");
-                            Task::none()
+                            if self.kiosk_exit_modal.is_some() {
+                                self.kiosk_exit_modal = None;
+                                Task::none()
+                            } else {
+                                let pin_configured = self.kiosk_pin.is_configured_best_effort();
+                                self.kiosk_exit_modal = Some(KioskExitModal {
+                                    window_id: None,
+                                    pin_configured,
+                                    pin_input: String::new(),
+                                    error: None,
+                                });
+                                if pin_configured {
+                                    text_input::focus(kiosk_pin_input_id())
+                                } else {
+                                    Task::none()
+                                }
+                            }
                         }
                     },
                 }
@@ -1082,16 +1591,30 @@ impl AppState {
                 Task::none()
             }
             Message::SearchQueryChanged(q) => {
-                self.search_query = q;
+                let now = Instant::now();
+                if !self.apply_guarded_input(InputField::SearchQuery, q, now) {
+                    return Task::none();
+                }
                 self.grid_page = 0;
-                self.refresh_products();
+                self.search_debounce_seq = self.search_debounce_seq.wrapping_add(1);
+                let seq = self.search_debounce_seq;
+                schedule_debounce(SEARCH_DEBOUNCE_MS, seq, Message::DebouncedCatalogSearch)
+            }
+            Message::DebouncedCatalogSearch(seq) => {
+                if seq == self.search_debounce_seq {
+                    self.refresh_products();
+                }
                 Task::none()
             }
+            Message::FocusPaymentInput => text_input::focus(payment_input_id()),
             Message::SubmitSearchOrBarcode => {
                 let query = self.search_query.trim().to_string();
                 if query.is_empty() {
                     return Task::none();
                 }
+                // Cancel pending debounce and refresh immediately for Enter submits
+                self.search_debounce_seq = self.search_debounce_seq.wrapping_add(1);
+                self.refresh_products();
                 let now = Instant::now();
                 if self.is_duplicate_barcode_at(&query, now) {
                     self.search_query.clear();
@@ -1137,15 +1660,15 @@ impl AppState {
                 Task::none()
             }
             Message::ManualNameChanged(v) => {
-                self.manual_name = v;
+                self.apply_guarded_input(InputField::ManualName, v, Instant::now());
                 Task::none()
             }
             Message::ManualPriceChanged(v) => {
-                self.manual_price = v;
+                self.apply_guarded_input(InputField::ManualPrice, v, Instant::now());
                 Task::none()
             }
             Message::ManualQtyChanged(v) => {
-                self.manual_qty = v;
+                self.apply_guarded_input(InputField::ManualQty, v, Instant::now());
                 Task::none()
             }
             Message::AddManualItem => {
@@ -1188,11 +1711,11 @@ impl AppState {
                 Task::none()
             }
             Message::DiscountInputChanged(v) => {
-                self.discount_input = v;
+                self.apply_guarded_input(InputField::DiscountInput, v, Instant::now());
                 Task::none()
             }
             Message::PaymentReceivedChanged(v) => {
-                self.payment_received_input = v;
+                self.apply_guarded_input(InputField::PaymentReceived, v, Instant::now());
                 Task::none()
             }
             Message::SetExactCash => {
@@ -1207,21 +1730,40 @@ impl AppState {
                 Task::none()
             }
             Message::SubmitCashCheckout => {
-                match self.submit_offline_checkout("CASH", false) {
+                match self.submit_offline_checkout_inner("CASH", false, false) {
                     Ok(res) => {
                         self.set_info(format!(
                             "Checkout TUNAI berhasil ({}). Kembalian: {}",
                             res.entry.offline_receipt_code,
                             format_rp(res.entry.receipt_snapshot.change)
                         ));
+                        if self.auto_print_receipt {
+                            if let Some(preview) = self.last_receipt.clone() {
+                                let label = format!("Struk {}", preview.receipt_code);
+                                return self.schedule_print_task(preview.raw_escpos_bytes, label);
+                            }
+                        }
+                        Task::none()
                     }
-                    Err(err) => self.set_error(err),
+                    Err(err) => {
+                        self.set_error(err);
+                        Task::none()
+                    }
                 }
-                Task::none()
             }
             Message::CustomerQueryChanged(q) => {
-                self.customer_query = q;
-                self.refresh_customers();
+                let now = Instant::now();
+                if !self.apply_guarded_input(InputField::CustomerQuery, q, now) {
+                    return Task::none();
+                }
+                self.customer_debounce_seq = self.customer_debounce_seq.wrapping_add(1);
+                let seq = self.customer_debounce_seq;
+                schedule_debounce(SEARCH_DEBOUNCE_MS, seq, Message::DebouncedCustomerSearch)
+            }
+            Message::DebouncedCustomerSearch(seq) => {
+                if seq == self.customer_debounce_seq {
+                    self.refresh_customers();
+                }
                 Task::none()
             }
             Message::SelectCustomer(id) => {
@@ -1322,26 +1864,56 @@ impl AppState {
                     self.set_error("Belum ada struk transaksi untuk dicetak.");
                     return Task::none();
                 };
-                match print_raw_bytes(&preview.raw_escpos_bytes, &self.config) {
-                    Ok(res) => self.set_info(format!(
-                        "Struk {} dikirim ke printer {} ({} byte).",
-                        preview.receipt_code, res.target, res.bytes_written
-                    )),
-                    Err(err) => self.set_error(err),
+                let label = format!("Struk {}", preview.receipt_code);
+                self.schedule_print_task(preview.raw_escpos_bytes, label)
+            }
+            Message::ReprintLastReceipt => {
+                let Some(preview) = self.last_receipt.clone() else {
+                    self.set_error("Belum ada struk terakhir untuk dicetak ulang.");
+                    return Task::none();
+                };
+                let label = format!("Cetak ulang struk {}", preview.receipt_code);
+                self.schedule_print_task(preview.raw_escpos_bytes, label)
+            }
+            Message::PrintCompleted(res) => {
+                self.print_busy = false;
+                match res {
+                    Ok(msg) => self.set_info(msg),
+                    Err(err) => self.set_error(format!("Cetak struk gagal: {err}")),
                 }
                 Task::none()
             }
             Message::OpenCashDrawer => {
-                match open_cash_drawer_sync(&self.config) {
-                    Ok(res) => self.set_info(format!("Laci kasir dibuka via {}.", res.target)),
+                let cfg = self.config.clone();
+                run_blocking(
+                    move || {
+                        open_cash_drawer_sync(&cfg)
+                            .map(|res| format!("Laci kasir dibuka via {}.", res.target))
+                    },
+                    Message::CashDrawerCompleted,
+                )
+            }
+            Message::CashDrawerCompleted(res) => {
+                match res {
+                    Ok(msg) => self.set_info(msg),
                     Err(err) => self.set_error(err),
                 }
                 Task::none()
             }
             Message::StockQueryChanged(q) => {
-                self.stock_query = q;
+                let now = Instant::now();
+                if !self.apply_guarded_input(InputField::StockQuery, q, now) {
+                    return Task::none();
+                }
                 self.stock_page = 0;
-                self.refresh_stock_products();
+                self.stock_debounce_seq = self.stock_debounce_seq.wrapping_add(1);
+                let seq = self.stock_debounce_seq;
+                schedule_debounce(SEARCH_DEBOUNCE_MS, seq, Message::DebouncedStockSearch)
+            }
+            Message::DebouncedStockSearch(seq) => {
+                if seq == self.stock_debounce_seq {
+                    self.refresh_stock_products();
+                }
                 Task::none()
             }
             Message::ToggleLowStockOnly(val) => {
@@ -1367,11 +1939,11 @@ impl AppState {
                 Task::none()
             }
             Message::LoginUsernameChanged(v) => {
-                self.login_username = v;
+                self.apply_guarded_input(InputField::LoginUsername, v, Instant::now());
                 Task::none()
             }
             Message::LoginPinChanged(v) => {
-                self.login_pin = v;
+                self.apply_guarded_input(InputField::LoginPin, v, Instant::now());
                 Task::none()
             }
             Message::SubmitLogin => {
@@ -1393,6 +1965,7 @@ impl AppState {
                 self.login_pin.clear();
                 match res {
                     Ok(login_res) => {
+                        self.bg_sync_paused_for_subscription = false;
                         self.reload_all_local_data();
                         self.set_info(login_res.message);
                     }
@@ -1400,31 +1973,65 @@ impl AppState {
                 }
                 Task::none()
             }
+            Message::RequestLogout => {
+                let pending = self.pending_outbox_all_scopes_count();
+                if pending > 0 {
+                    self.logout_confirm_pending_count = Some(pending);
+                    Task::none()
+                } else {
+                    self.update(Message::SubmitLogout)
+                }
+            }
+            Message::CancelLogout => {
+                self.logout_confirm_pending_count = None;
+                Task::none()
+            }
+            Message::ConfirmLogout => {
+                self.logout_confirm_pending_count = None;
+                self.update(Message::SubmitLogout)
+            }
             Message::SubmitLogout => {
                 if self.sync_busy {
                     return Task::none();
                 }
                 self.sync_busy = true;
                 let sync = self.sync.clone();
-                run_blocking(move || sync.logout(), Message::LogoutCompleted)
+                let server_url = self.config.server_url.clone();
+                run_blocking(
+                    move || {
+                        let srv = server_url.trim();
+                        sync.logout(if srv.is_empty() { None } else { Some(srv) })
+                    },
+                    Message::LogoutCompleted,
+                )
             }
             Message::LogoutCompleted(res) => {
                 self.sync_busy = false;
+                self.bg_sync_paused_for_subscription = false;
                 match res {
-                    Ok(()) => {
+                    Ok(logout_res) => {
                         self.cart.clear();
                         self.selected_customer = None;
                         self.reload_all_local_data();
-                        self.set_info(
-                            "Logout berhasil. Sesi & PII member dihapus, antrean outbox tetap terjaga.",
-                        );
+                        if let Some(warning) = logout_res.warning {
+                            self.set_error(warning);
+                        } else if logout_res.pending_outbox_remaining > 0 {
+                            self.set_info(format!(
+                                "Logout berhasil. Sesi & PII member dihapus; {} transaksi outbox tetap terjaga di perangkat ini.",
+                                logout_res.pending_outbox_remaining
+                            ));
+                        } else {
+                            self.set_info(
+                                "Logout berhasil. Sesi & PII member dihapus.",
+                            );
+                        }
                     }
                     Err(err) => self.set_error(err),
                 }
                 Task::none()
             }
             Message::ShiftStartingCashChanged(v) => {
-                self.shift_starting_cash = v;
+                self.apply_guarded_input(InputField::ShiftStartingCash, v, Instant::now());
                 Task::none()
             }
             Message::SubmitOpenShift => {
@@ -1455,6 +2062,7 @@ impl AppState {
                 if self.sync_busy {
                     return Task::none();
                 }
+                self.bg_sync_paused_for_subscription = false;
                 self.sync_busy = true;
                 let sync = self.sync.clone();
                 let server = self.config.server_url.clone();
@@ -1465,16 +2073,21 @@ impl AppState {
                 )
             }
             Message::BackgroundSyncTick => {
-                if self.sync_busy || !self.sync.has_sync_session() {
+                if self.bg_sync_in_flight
+                    || self.sync_busy
+                    || self.bg_sync_paused_for_subscription
+                    || !self.sync.has_sync_session()
+                {
                     return Task::none();
                 }
+                self.bg_sync_in_flight = true;
                 let sync = self.sync.clone();
                 let server = self.config.server_url.clone();
                 run_blocking(
                     move || match sync.try_sync_background(&server)? {
                         Some(report) => Ok(report),
                         None => Ok(OfflineSyncReport {
-                            status: pos_core::offline_sync::OfflineSyncStatus::Idle,
+                            status: OfflineSyncStatus::Idle,
                             synced_count: 0,
                             conflict_count: 0,
                             retried_count: 0,
@@ -1482,25 +2095,59 @@ impl AppState {
                             message: String::new(),
                         }),
                     },
-                    Message::SyncCompleted,
+                    Message::BackgroundSyncCompleted,
                 )
+            }
+            Message::BackgroundSyncCompleted(res) => {
+                self.bg_sync_in_flight = false;
+                match res {
+                    Ok(report) => {
+                        if report.status == OfflineSyncStatus::SubscriptionExpired {
+                            self.bg_sync_paused_for_subscription = true;
+                            let msg = if report.message.trim().is_empty() {
+                                "Langganan toko berakhir. Sinkronisasi otomatis dijeda hingga langganan diperbarui — transaksi offline tetap tersimpan aman di outbox lokal.".to_string()
+                            } else {
+                                report.message
+                            };
+                            self.set_error(msg);
+                        } else if report.status != OfflineSyncStatus::Idle {
+                            // Skip heavy reload_all_local_data() when background tick is Idle
+                            self.reload_all_local_data();
+                            if !report.message.is_empty() {
+                                if is_sync_error_status(report.status) {
+                                    self.set_error(report.message);
+                                } else {
+                                    self.set_info(report.message);
+                                }
+                            }
+                        }
+                    }
+                    Err(err) => self.set_error(err),
+                }
+                Task::none()
             }
             Message::SyncCompleted(res) => {
                 self.sync_busy = false;
                 match res {
                     Ok(report) => {
-                        self.reload_all_local_data();
-                        if !report.message.is_empty() {
-                            let is_err = matches!(
-                                report.status,
-                                pos_core::offline_sync::OfflineSyncStatus::Error
-                                    | pos_core::offline_sync::OfflineSyncStatus::AuthRequired
-                                    | pos_core::offline_sync::OfflineSyncStatus::ShiftRequired
-                            );
-                            if is_err {
-                                self.set_error(report.message);
+                        if report.status == OfflineSyncStatus::SubscriptionExpired {
+                            self.bg_sync_paused_for_subscription = true;
+                            let msg = if report.message.trim().is_empty() {
+                                "Langganan toko berakhir. Sinkronisasi otomatis dijeda hingga langganan diperbarui — transaksi offline tetap tersimpan aman di outbox lokal.".to_string()
                             } else {
-                                self.set_info(report.message);
+                                report.message
+                            };
+                            self.set_error(msg);
+                        } else {
+                            if report.status != OfflineSyncStatus::Idle {
+                                self.reload_all_local_data();
+                            }
+                            if !report.message.is_empty() {
+                                if is_sync_error_status(report.status) {
+                                    self.set_error(report.message);
+                                } else {
+                                    self.set_info(report.message);
+                                }
                             }
                         }
                     }
@@ -1612,66 +2259,110 @@ impl AppState {
                 Task::none()
             }
             Message::SaveHardwareSettings => {
-                match self.build_config_from_draft()
+                match self
+                    .build_config_from_draft()
                     .and_then(|cfg| save_config_to_path(&self.paths.config_path, &cfg))
                 {
                     Ok(saved) => {
+                        let low_spec_changed = saved.low_spec_mode != self.boot_low_spec_mode;
                         self.config = saved.clone();
                         self.settings_draft = HardwareSettingsDraft::from(&saved);
-                        let (profile, decision) = configure_backend_before_boot(
+                        let (profile, decision) = configure_backend_before_boot_with_sentinel(
                             saved.low_spec_mode,
                             env!("CARGO_PKG_VERSION"),
+                            &self.paths.renderer_sentinel_path,
                         );
+                        let renderer_changed =
+                            low_spec_changed || decision.backend != self.boot_renderer_backend;
                         self.system_profile = profile;
-                        self.renderer_decision = decision;
-                        self.set_info("Pengaturan perangkat & server disimpan.");
+                        if !renderer_changed {
+                            self.renderer_decision = decision;
+                        }
+                        self.restart_required_notice = renderer_changed;
+                        if renderer_changed {
+                            self.set_info(
+                                "Pengaturan disimpan. Restart diperlukan untuk menerapkan perubahan mode renderer.",
+                            );
+                        } else {
+                            self.set_info("Pengaturan perangkat & server disimpan.");
+                        }
                     }
                     Err(err) => self.set_error(err),
                 }
                 Task::none()
             }
             Message::RefreshHardwareInventory => {
-                self.printers_inventory = Some(list_system_printers_sync());
-                self.barcode_devices = list_barcode_devices();
+                let (tx, rx) = iced::futures::channel::oneshot::channel();
+                std::thread::spawn(move || {
+                    let printers = list_system_printers_sync();
+                    let scanners = list_barcode_devices();
+                    let _ = tx.send((printers, scanners));
+                });
+                Task::perform(async move { rx.await }, |res| match res {
+                    Ok((printers, scanners)) => {
+                        Message::HardwareInventoryCompleted(printers, scanners)
+                    }
+                    Err(_) => Message::HardwareBarcodeError(
+                        "Worker deteksi perangkat berhenti tak terduga.".to_string(),
+                    ),
+                })
+            }
+            Message::HardwareInventoryCompleted(printers, scanners) => {
+                self.printers_inventory = Some(printers);
+                self.barcode_devices = scanners;
                 self.set_info("Daftar printer, port serial, dan scanner diperbarui.");
                 Task::none()
             }
             Message::TestPrintEscPos => {
-                let test_bytes = b"\x1B@\x1Ba\x01FAHINEX POS NATIVE\nTEST PRINT OK\n\n\n\x1DV\x00";
-                match print_raw_bytes(test_bytes, &self.config) {
-                    Ok(res) => self.set_info(format!("Test print berhasil ke {}.", res.target)),
-                    Err(err) => self.set_error(err),
-                }
-                Task::none()
+                let test_bytes =
+                    b"\x1B@\x1Ba\x01FAHINEX POS NATIVE\nTEST PRINT OK\n\n\n\x1DV\x00".to_vec();
+                self.schedule_print_task(test_bytes, "Test print".to_string())
             }
             Message::TestPoleDisplay => {
+                let port = self.config.customer_display_port.clone();
+                let baud = self.config.customer_display_baud_rate;
                 let payload = CustomerDisplayPayload {
                     line1: "FAHINEX POS NATIVE".to_string(),
                     line2: "POLE DISPLAY OK".to_string(),
                     ..CustomerDisplayPayload::default()
                 };
-                match write_pole_display_serial(
-                    &self.config.customer_display_port,
-                    self.config.customer_display_baud_rate,
-                    &payload,
-                ) {
-                    Ok(n) => self.set_info(format!("Pole display test terkirim ({n} byte).")),
-                    Err(err) => self.set_error(err),
-                }
-                Task::none()
+                run_blocking(
+                    move || {
+                        write_pole_display_serial(&port, baud, &payload)
+                            .map(|n| format!("Pole display test terkirim ({n} byte)."))
+                    },
+                    Message::PoleDisplayCompleted,
+                )
             }
             Message::ClearPoleDisplay => {
-                match clear_pole_display_serial(
-                    &self.config.customer_display_port,
+                if self.config.customer_display_port.trim().is_empty() {
+                    self.set_error("Port pole display belum dikonfigurasi.");
+                    return Task::none();
+                }
+                self.vfd_worker.enqueue_clear(
+                    self.config.customer_display_port.clone(),
                     self.config.customer_display_baud_rate,
-                ) {
-                    Ok(()) => self.set_info("Pole display dibersihkan."),
+                );
+                self.set_info("Permintaan bersihkan pole display dijadwalkan.");
+                Task::none()
+            }
+            Message::PoleDisplayCompleted(res) => {
+                match res {
+                    Ok(msg) => self.set_info(msg),
                     Err(err) => self.set_error(err),
                 }
                 Task::none()
             }
             Message::TestScaleTare => {
-                match tare_scale_serial(&self.config.scale_port, self.config.scale_baud_rate) {
+                let port = self.config.scale_port.clone();
+                let baud = self.config.scale_baud_rate;
+                run_blocking(
+                    move || tare_scale_serial(&port, baud),
+                    Message::ScaleTareCompleted,
+                )
+            }
+            Message::ScaleTareCompleted(res) => {
+                match res {
                     Ok(_) => self.set_info("Perintah tare timbangan terkirim."),
                     Err(err) => self.set_error(err),
                 }
@@ -1743,6 +2434,7 @@ impl AppState {
 
     pub fn subscription(&self) -> Subscription<Message> {
         let wedge = wedge_subscription(Message::RawKeyPressed);
+        let close_req = iced::window::close_requests().map(Message::WindowCloseRequested);
         let hw_cfg = HardwareScannerConfig {
             mode: self.config.barcode_hid_mode,
             serial_port: self.config.barcode_serial_port.clone(),
@@ -1756,9 +2448,37 @@ impl AppState {
         );
         let bg_sync = iced::time::every(Duration::from_secs(BACKGROUND_SYNC_TICK_SECS))
             .map(|_| Message::BackgroundSyncTick);
+        let settle = if self.renderer_boot_settled {
+            Subscription::none()
+        } else {
+            iced::time::every(Duration::from_secs(RENDERER_SETTLE_SECS))
+                .map(|_| Message::RendererBootStable)
+        };
 
-        Subscription::batch([wedge, hw_scanner, bg_sync])
+        Subscription::batch([wedge, close_req, hw_scanner, bg_sync, settle])
     }
+}
+
+fn is_sync_error_status(status: OfflineSyncStatus) -> bool {
+    matches!(
+        status,
+        OfflineSyncStatus::Error
+            | OfflineSyncStatus::AuthRequired
+            | OfflineSyncStatus::ShiftRequired
+            | OfflineSyncStatus::SubscriptionExpired
+    )
+}
+
+fn schedule_debounce(delay_ms: u64, seq: u64, map: fn(u64) -> Message) -> Task<Message> {
+    let (tx, rx) = iced::futures::channel::oneshot::channel();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(delay_ms));
+        let _ = tx.send(seq);
+    });
+    Task::perform(async move { rx.await }, move |res| match res {
+        Ok(s) => map(s),
+        Err(_) => map(0),
+    })
 }
 
 fn to_hw_scale_protocol(proto: ConfigScaleProtocol) -> HwScaleProtocol {
@@ -1855,6 +2575,11 @@ mod tests {
                     full_name: "Kasir Rafilah".to_string(),
                     user_role: "cashier".to_string(),
                     last_synced_at: None,
+                    is_active: true,
+                    user_email: None,
+                    plan_tier: None,
+                    plan_label: None,
+                    subscription_state: None,
                 },
                 vec![LocalProductInput {
                     id: prod_id,
@@ -2018,6 +2743,11 @@ mod tests {
                     full_name: "Kasir".to_string(),
                     user_role: "cashier".to_string(),
                     last_synced_at: None,
+                    is_active: true,
+                    user_email: None,
+                    plan_tier: None,
+                    plan_label: None,
+                    subscription_state: None,
                 },
                 products,
                 vec![],
@@ -2127,6 +2857,235 @@ mod tests {
             .submit_offline_checkout("CASH", false)
             .expect_err("checkout with negative discount must fail");
         assert!(checkout_err.contains("negatif"));
+
+        drop(state);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn isolates_hid_burst_from_payment_discount_pin_and_strips_leaked_search_char() {
+        let (dir, mut state) = seeded_state("burst-isolation");
+        state.payment_received_input = "50000".to_string();
+        state.discount_input = "1000".to_string();
+        state.login_pin = "4321".to_string();
+
+        // Simulate Char #1 ('8') leaking into search_query just before key #2 arrives (<35ms)
+        let t0 = Instant::now();
+        let _ = state.update(Message::RawKeyPressed(RawKeyPress {
+            key: iced::keyboard::Key::Character("8".into()),
+            text: Some("8".to_string()),
+            modifiers: iced::keyboard::Modifiers::empty(),
+            captured: true,
+            at: t0,
+        }));
+        state.apply_guarded_input(InputField::SearchQuery, "8".to_string(), t0);
+        assert_eq!(state.search_query, "8");
+
+        let mut t = t0;
+        for ch in "9910021".chars() {
+            t += Duration::from_millis(6);
+            let s = ch.to_string();
+            let _ = state.update(Message::RawKeyPressed(RawKeyPress {
+                key: iced::keyboard::Key::Character(s.clone().into()),
+                text: Some(s.clone()),
+                modifiers: iced::keyboard::Modifiers::empty(),
+                captured: true,
+                at: t,
+            }));
+            // Simulate iced forwarding on_input events to sensitive fields during burst
+            state.apply_guarded_input(InputField::PaymentReceived, "500009".to_string(), t);
+            state.apply_guarded_input(InputField::DiscountInput, "10009".to_string(), t);
+            state.apply_guarded_input(InputField::LoginPin, "43219".to_string(), t);
+        }
+
+        // Complete burst with Enter
+        t += Duration::from_millis(6);
+        let _ = state.update(Message::RawKeyPressed(RawKeyPress {
+            key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter),
+            text: None,
+            modifiers: iced::keyboard::Modifiers::empty(),
+            captured: true,
+            at: t,
+        }));
+
+        // Product scanned, leaked Char #1 stripped, and sensitive fields untouched!
+        assert_eq!(state.cart.len(), 1);
+        assert_eq!(state.cart[0].barcode, "89910021");
+        assert_eq!(state.search_query, "");
+        assert_eq!(state.payment_received_input, "50000");
+        assert_eq!(state.discount_input, "1000");
+        assert_eq!(state.login_pin, "4321");
+
+        drop(state);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn debounces_catalog_search_and_ignores_stale_sequence() {
+        let (dir, mut state) = seeded_state("search-debounce");
+        assert_eq!(state.products.len(), 1);
+
+        let _ = state.update(Message::SearchQueryChanged("tidak-ada".to_string()));
+        let seq1 = state.search_debounce_seq;
+        // Synchronous SQLite search must NOT have run yet
+        assert_eq!(state.products.len(), 1);
+
+        let _ = state.update(Message::SearchQueryChanged("Beras".to_string()));
+        let seq2 = state.search_debounce_seq;
+        assert!(seq2 > seq1);
+
+        // Stale seq1 must be ignored
+        state.products.clear();
+        let _ = state.update(Message::DebouncedCatalogSearch(seq1));
+        assert!(state.products.is_empty());
+
+        // Latest seq2 executes refresh_products()
+        let _ = state.update(Message::DebouncedCatalogSearch(seq2));
+        assert_eq!(state.products.len(), 1);
+
+        drop(state);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn background_sync_uses_separate_flag_and_warns_before_logout_with_pending_outbox() {
+        let (dir, mut state) = seeded_state("bg-sync-logout");
+        state.sync_busy = true;
+        state.bg_sync_in_flight = true;
+
+        // Idle background completion clears bg_sync_in_flight only, never sync_busy
+        let _ = state.update(Message::BackgroundSyncCompleted(Ok(OfflineSyncReport {
+            status: OfflineSyncStatus::Idle,
+            synced_count: 0,
+            conflict_count: 0,
+            retried_count: 0,
+            catalog_refreshed: false,
+            message: String::new(),
+        })));
+        assert!(!state.bg_sync_in_flight);
+        assert!(state.sync_busy);
+        state.sync_busy = false;
+
+        // Enqueue 1 offline cash sale -> RequestLogout MUST warn instead of logging out silently
+        state.handle_barcode_scan("89910021");
+        state.payment_received_input = "70000".to_string();
+        state
+            .submit_offline_checkout("CASH", false)
+            .expect("checkout queued");
+        assert_eq!(state.pending_outbox_all_scopes_count(), 1);
+
+        let _ = state.update(Message::RequestLogout);
+        assert_eq!(state.logout_confirm_pending_count, Some(1));
+
+        let _ = state.update(Message::CancelLogout);
+        assert_eq!(state.logout_confirm_pending_count, None);
+
+        drop(state);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn kiosk_pin_blocks_window_close_and_ctrl_shift_k_opens_modal() {
+        let (dir, mut state) = seeded_state("kiosk-close-guard");
+        state
+            .kiosk_pin
+            .set_pin(None, "2580", false)
+            .expect("configure kiosk PIN");
+
+        let win_id = iced::window::Id::unique();
+        let _ = state.update(Message::WindowCloseRequested(win_id));
+        assert!(state.kiosk_exit_modal.is_some());
+        assert!(state.kiosk_exit_modal.as_ref().unwrap().pin_configured);
+
+        // Wrong PIN keeps modal open with error
+        let _ = state.update(Message::KioskPinInputChanged("0000".to_string()));
+        let _ = state.update(Message::SubmitKioskPinExit);
+        assert!(state.kiosk_exit_modal.is_some());
+        assert!(state.kiosk_exit_modal.as_ref().unwrap().error.is_some());
+
+        // Escape closes modal
+        let _ = state.update(Message::RawKeyPressed(RawKeyPress {
+            key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+            text: None,
+            modifiers: iced::keyboard::Modifiers::empty(),
+            captured: false,
+            at: Instant::now(),
+        }));
+        assert!(state.kiosk_exit_modal.is_none());
+
+        // Ctrl+Shift+K opens modal again
+        let _ = state.update(Message::RawKeyPressed(RawKeyPress {
+            key: iced::keyboard::Key::Character("k".into()),
+            text: None,
+            modifiers: iced::keyboard::Modifiers::CTRL | iced::keyboard::Modifiers::SHIFT,
+            captured: false,
+            at: Instant::now(),
+        }));
+        assert!(state.kiosk_exit_modal.is_some());
+
+        // Correct PIN closes modal & clears checkpoint cleanly
+        let _ = state.update(Message::KioskPinInputChanged("2580".to_string()));
+        let _ = state.update(Message::SubmitKioskPinExit);
+        assert!(state.kiosk_exit_modal.is_none());
+
+        drop(state);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn saving_changed_low_spec_mode_sets_restart_required_notice() {
+        let (dir, mut state) = seeded_state("restart-notice");
+        assert!(!state.restart_required_notice);
+        let target = match state.boot_low_spec_mode {
+            LowSpecMode::On => LowSpecMode::Off,
+            _ => LowSpecMode::On,
+        };
+        state.settings_draft.low_spec_mode = target;
+        let _ = state.update(Message::SaveHardwareSettings);
+        assert!(state.restart_required_notice);
+        assert!(state
+            .banner
+            .as_ref()
+            .is_some_and(|b| b.text.contains("Restart diperlukan")));
+
+        drop(state);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn handles_subscription_expired_without_retry_storm_or_dead_letter_framing() {
+        let (dir, mut state) = seeded_state("sub-expired");
+        state.bg_sync_in_flight = true;
+
+        let _ = state.update(Message::BackgroundSyncCompleted(Ok(OfflineSyncReport {
+            status: OfflineSyncStatus::SubscriptionExpired,
+            synced_count: 0,
+            conflict_count: 0,
+            retried_count: 0,
+            catalog_refreshed: false,
+            message: String::new(),
+        })));
+
+        assert!(!state.bg_sync_in_flight);
+        assert!(state.bg_sync_paused_for_subscription);
+        let banner = state.banner.as_ref().expect("warning banner shown");
+        assert!(banner.is_error);
+        assert!(banner.text.contains("Langganan"));
+        assert!(!banner.text.to_ascii_lowercase().contains("dead-letter"));
+
+        // Further background ticks must not start while paused
+        let _ = state.update(Message::BackgroundSyncTick);
+        assert!(!state.bg_sync_in_flight);
+
+        // Logout clears pause state cleanly
+        let _ = state.update(Message::LogoutCompleted(Ok(OfflineLogoutResult {
+            remote_revoked: false,
+            vault_cleared: true,
+            pii_cleared: true,
+            pending_outbox_remaining: 0,
+            warning: None,
+        })));
+        assert!(!state.bg_sync_paused_for_subscription);
 
         drop(state);
         let _ = fs::remove_dir_all(&dir);

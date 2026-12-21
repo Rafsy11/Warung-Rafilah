@@ -326,7 +326,8 @@ test('Migration 033, password_reset_tokens least-privilege, subscription gating,
       );
       assert.equal(graceLogin.status, 200);
 
-      // Expired tenant (past grace_days) gets 402 on login & protected APIs, but allowed on /me, /logout, /tenant/export, and /
+      // Expired tenant (past grace_days): owner can log in restricted (200) to view banner & export data,
+      // while protected APIs return 402 and /me, /logout, /tenant/export, and / remain accessible.
       await client.query(
         `UPDATE core.tenants
          SET status = 'trial', trial_ends_at = now() - interval '5 days', subscription_ends_at = NULL, grace_days = 3
@@ -341,8 +342,10 @@ test('Migration 033, password_reset_tokens least-privilege, subscription gating,
           body: JSON.stringify({ username: 'owner-p0@example.com', pin: 'Password2026' }),
         })
       );
-      assert.equal(expiredLogin.status, 402);
-      assert.equal((await expiredLogin.json()).error.code, 'subscription_expired');
+      assert.equal(expiredLogin.status, 200);
+      const expiredLoginBody = await expiredLogin.json();
+      assert.equal(expiredLoginBody.subscription?.state, 'expired');
+      assert.equal(expiredLoginBody.subscription?.access_allowed, false);
 
       const expiredProducts = await proxy(
         new NextRequest('http://localhost:3000/api/products', { headers: { cookie } })

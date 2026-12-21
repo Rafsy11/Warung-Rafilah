@@ -492,10 +492,15 @@ test('Multi-tenant migrations 026-028 preserve existing data and enforce Postgre
       assert.equal(meJson.outlet_id, outletB);
       assert.equal(meJson.tenant_name, 'Toko Maju B');
 
-      // Suspending Tenant B immediately revokes access in proxy
+      // Suspending Tenant B restricts owner_b to me/logout/export (402 on operational routes);
+      // archiving Tenant B revokes access completely (401).
       await client.query("UPDATE core.tenants SET status = 'suspended' WHERE id = $1", [tenantB]);
       const suspendedRes = await proxy(new NextRequest('http://localhost/api/products', { headers: { cookie: cookieB } }));
-      assert.equal(suspendedRes.status, 401);
+      assert.equal(suspendedRes.status, 402);
+
+      await client.query("UPDATE core.tenants SET status = 'archived' WHERE id = $1", [tenantB]);
+      const archivedRes = await proxy(new NextRequest('http://localhost/api/products', { headers: { cookie: cookieB } }));
+      assert.equal(archivedRes.status, 401);
     });
   } finally {
     db.query = originalQuery;

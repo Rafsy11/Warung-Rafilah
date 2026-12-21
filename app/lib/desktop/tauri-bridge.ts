@@ -16,6 +16,7 @@ export type OfflineSyncStatus =
   | 'partial'
   | 'shift_required'
   | 'auth_required'
+  | 'subscription_expired'
   | 'offline'
   | 'error';
 
@@ -322,6 +323,11 @@ export interface LocalScopeInput {
   full_name: string;
   user_role: string;
   last_synced_at?: string | null;
+  is_active?: boolean;
+  user_email?: string | null;
+  plan_tier?: string | null;
+  plan_label?: string | null;
+  subscription_state?: string | null;
 }
 
 export type LocalScopeRecord = LocalScopeInput;
@@ -380,6 +386,7 @@ export interface OfflineBootstrapPayload {
   products_count: number;
   discounts_count: number;
   outbox_summary: OutboxSummary;
+  total_pending_outbox_all_scopes?: number;
 }
 
 export interface OfflineCashCheckoutInput {
@@ -407,6 +414,14 @@ export interface OfflineSyncLoginResult {
   products_synced: number;
   discounts_synced: number;
   message: string;
+}
+
+export interface OfflineLogoutResult {
+  remote_revoked: boolean;
+  vault_cleared: boolean;
+  pii_cleared: boolean;
+  pending_outbox_remaining: number;
+  warning?: string | null;
 }
 
 export interface OfflineSyncReport {
@@ -931,14 +946,40 @@ export async function offlineSyncLogin(
 }
 
 /**
- * Clears `sync-session.dat` and local catalog/discount snapshots while preserving queued outbox rows.
+ * Exchanges a single-use opaque desktop grant code issued by `POST /api/auth/desktop-grant`
+ * for a vault-backed Rust sync session sharing the caller's session family.
  *
+ * @param serverUrl - Active POS server origin URL.
+ * @param code - Single-use opaque grant code (never a raw JWT/cookie).
+ * @returns Sync auth result containing scope metadata and counts.
  * @example
- * await offlineSyncLogout();
+ * await offlineSyncExchangeGrant(window.location.origin, code);
  */
-export async function offlineSyncLogout(): Promise<void> {
+export async function offlineSyncExchangeGrant(
+  serverUrl: string,
+  code: string
+): Promise<OfflineSyncLoginResult> {
   const invoke = requireTauriInvoke();
-  await invoke<null>('offline_sync_logout');
+  return invoke<OfflineSyncLoginResult>('offline_sync_exchange_grant', {
+    serverUrl,
+    code,
+  });
+}
+
+/**
+ * Revokes the remote session (best-effort), wipes the OS keyring vault entry, and clears
+ * local catalog/customer PII while preserving all pending offline outbox rows.
+ *
+ * @param serverUrl - Optional POS server origin URL for best-effort remote logout.
+ * @returns Logout outcome detailing remote revocation, vault/PII clearing, and pending outbox count.
+ * @example
+ * const res = await offlineSyncLogout(window.location.origin);
+ */
+export async function offlineSyncLogout(serverUrl?: string): Promise<OfflineLogoutResult> {
+  const invoke = requireTauriInvoke();
+  return invoke<OfflineLogoutResult>('offline_sync_logout', {
+    serverUrl: serverUrl ?? null,
+  });
 }
 
 /**

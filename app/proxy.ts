@@ -16,6 +16,7 @@ const PUBLIC_PATHS = [
   '/platform-admin',
   '/api/auth/login',
   '/api/auth/signup',
+  '/api/auth/desktop-exchange',
   '/api/auth/forgot-password',
   '/api/auth/reset-password',
   '/api/health',
@@ -176,7 +177,8 @@ export async function proxy(req: NextRequest) {
              AND s.expires_at > now()
              AND u.is_active = true
              AND m.is_active = true
-             AND t.status IN ('active', 'trial')
+             AND t.status IN ('active', 'trial', 'suspended')
+             AND (t.status IN ('active', 'trial') OR m.role = 'owner')
              AND o.is_active = true
            LIMIT 1`,
           [createHash('sha256').update(token).digest('hex'), decoded.sub]

@@ -56,7 +56,7 @@ test('Platform admin helpers enforce fail-closed secret length, constant-time co
   }
 });
 
-test('Platform admin routes enforce 503/401, list MRR KPIs, extend trial, suspend with session revocation, and issue owner reset links', async () => {
+test('Platform admin routes enforce 404/401, list MRR KPIs, extend trial, suspend with session revocation, and issue owner reset links', async () => {
   const prevSecret = process.env.PLATFORM_ADMIN_SECRET;
   const prevAppUrl = process.env.APP_PUBLIC_URL;
   process.env.APP_PUBLIC_URL = 'https://app.fahinex.test';
@@ -92,11 +92,13 @@ test('Platform admin routes enforce 503/401, list MRR KPIs, extend trial, suspen
     }
     await migrate(client, tmpMigDir);
 
-    // 1. Fail-closed 503 when unset
+    // 1. Fail-closed 404 when unset (no env name or length hint leak)
     delete process.env.PLATFORM_ADMIN_SECRET;
     const authStatusUnset = await authGet(new Request('http://localhost:3000/api/platform/auth'));
-    assert.equal(authStatusUnset.status, 200);
-    assert.deepEqual(await authStatusUnset.json(), { configured: false, authenticated: false });
+    assert.equal(authStatusUnset.status, 404);
+    const authStatusBodyText = await authStatusUnset.text();
+    assert.equal(authStatusBodyText.includes('PLATFORM_ADMIN_SECRET'), false);
+    assert.equal(authStatusBodyText.includes('24'), false);
 
     const loginUnset = await authPost(
       new Request('http://localhost:3000/api/platform/auth', {
@@ -105,11 +107,14 @@ test('Platform admin routes enforce 503/401, list MRR KPIs, extend trial, suspen
         body: JSON.stringify({ secret: TEST_SECRET }),
       })
     );
-    assert.equal(loginUnset.status, 503);
-    assert.equal((await loginUnset.json()).error.code, 'platform_admin_disabled');
+    assert.equal(loginUnset.status, 404);
+    const loginUnsetText = await loginUnset.text();
+    assert.equal(JSON.parse(loginUnsetText).error.code, 'not_found');
+    assert.equal(loginUnsetText.includes('PLATFORM_ADMIN_SECRET'), false);
+    assert.equal(loginUnsetText.includes('24'), false);
 
     const listUnset = await tenantsGet(new Request('http://localhost:3000/api/platform/tenants'));
-    assert.equal(listUnset.status, 503);
+    assert.equal(listUnset.status, 404);
 
     // 2. Configure secret -> wrong secret returns 401
     process.env.PLATFORM_ADMIN_SECRET = TEST_SECRET;

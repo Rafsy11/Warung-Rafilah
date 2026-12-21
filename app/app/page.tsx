@@ -56,6 +56,7 @@ import {
 import {
   isTauriDesktop,
   offlineCheckoutCash,
+  offlineSyncExchangeGrant,
   offlineSyncNow,
 } from '@/lib/desktop/tauri-bridge';
 import { buildPosStorageKey } from '@/lib/pos/storage-keys';
@@ -150,6 +151,7 @@ export default function PosDashboard() {
   const [syncingOutbox, setSyncingOutbox] = useState(false);
   const [showOutboxModal, setShowOutboxModal] = useState(false);
   const outboxSyncBusyRef = useRef(false);
+  const desktopGrantPairedKeyRef = useRef('');
   const inFlightCashStatusRef = useRef<Promise<void> | null>(null);
   const inFlightExpiringRef = useRef<Promise<void> | null>(null);
   const [pendingPrintReceipt, setPendingPrintReceipt] = useState<{
@@ -325,6 +327,36 @@ export default function PosDashboard() {
     } catch { /* ignore */ }
   }, [userRole]);
 
+  const exchangeDesktopSessionGrant = useCallback(
+    async (opts?: { force?: boolean; tId?: string; oId?: string; uId?: string }): Promise<boolean> => {
+      if (typeof window === 'undefined' || !isTauriDesktop()) return false;
+      const tId = opts?.tId ?? tenantIdRef.current;
+      const oId = opts?.oId ?? outletIdRef.current;
+      const uId = opts?.uId ?? userIdRef.current;
+      if (!tId || !oId || !uId) return false;
+      const scopePairKey = `${tId}:${oId}:${uId}`;
+      if (!opts?.force && desktopGrantPairedKeyRef.current === scopePairKey) {
+        return true;
+      }
+      try {
+        const grantRes = await fetch('/api/auth/desktop-grant', {
+          method: 'POST',
+          cache: 'no-store',
+        });
+        if (!grantRes.ok) return false;
+        const grantData = (await grantRes.json()) as { code?: string };
+        if (!grantData.code) return false;
+        await offlineSyncExchangeGrant(window.location.origin, grantData.code);
+        desktopGrantPairedKeyRef.current = scopePairKey;
+        return true;
+      } catch (err) {
+        console.warn('Desktop session grant exchange failed:', err);
+        return false;
+      }
+    },
+    []
+  );
+
   // Fetch current user details on load to get the role (guarded against StrictMode duplicate bootstrap)
   const bootstrapDoneRef = useRef(false);
   useEffect(() => {
@@ -357,6 +389,13 @@ export default function PosDashboard() {
           setUserRole(data.role);
           setUserId(data.id);
           userIdRef.current = data.id;
+          if (isTauriDesktop()) {
+            void exchangeDesktopSessionGrant({
+              tId: nextTenantId,
+              oId: nextOutletId,
+              uId: data.id,
+            });
+          }
           try {
             const savedMode = localStorage.getItem('pos_preferred_mode');
             const requestedMode = new URLSearchParams(window.location.search).get('mode');
@@ -408,7 +447,7 @@ export default function PosDashboard() {
         void fetchExpiringAlertItems();
       })
       .catch(() => setCheckingSession(false));
-  }, [fetchCashStatus, fetchExpiringAlertItems]);
+  }, [fetchCashStatus, fetchExpiringAlertItems, exchangeDesktopSessionGrant]);
 
   const refreshOutlets = useCallback(async () => {
     try {
@@ -459,6 +498,14 @@ export default function PosDashboard() {
           outletName: typeof data.outlet_name === 'string' ? data.outlet_name : '',
         });
         setProductCacheScope(tenantId, targetOutletId);
+        if (isTauriDesktop()) {
+          void exchangeDesktopSessionGrant({
+            force: true,
+            tId: tenantId,
+            oId: targetOutletId,
+            uId: userId,
+          });
+        }
 
         await Promise.all([
           refreshSettings(true),
@@ -499,6 +546,8 @@ export default function PosDashboard() {
       refreshOutlets,
       fetchCashStatus,
       fetchExpiringAlertItems,
+      exchangeDesktopSessionGrant,
+      userId,
     ]
   );
 
@@ -968,7 +1017,13 @@ export default function PosDashboard() {
       outboxSyncBusyRef.current = true;
       setSyncingOutbox(true);
       try {
-        const report = await offlineSyncNow(scopeKey);
+        let report = await offlineSyncNow(scopeKey);
+        if (report.status === 'auth_required') {
+          const refreshed = await exchangeDesktopSessionGrant({ force: true });
+          if (refreshed) {
+            report = await offlineSyncNow(scopeKey);
+          }
+        }
         const remaining = await reloadOfflineOutbox();
         if (report.synced_count > 0) {
           showToast(
@@ -984,6 +1039,12 @@ export default function PosDashboard() {
             'warning'
           );
           setShowOutboxModal(true);
+        } else if (report.status === 'subscription_expired') {
+          showToast(
+            report.message ||
+              'Langganan toko berakhir. Sinkronisasi dijeda sementara (data lokal tetap aman).',
+            'warning'
+          );
         } else if (report.status === 'shift_required') {
           showToast('Buka shift kasir terlebih dahulu sebelum menyinkronkan transaksi offline.', 'warning');
         } else if (report.status === 'auth_required') {
@@ -1080,7 +1141,7 @@ export default function PosDashboard() {
       outboxSyncBusyRef.current = false;
       setSyncingOutbox(false);
     }
-  }, [reloadOfflineOutbox, showToast, fetchCashStatus]);
+  }, [reloadOfflineOutbox, showToast, fetchCashStatus, exchangeDesktopSessionGrant]);
 
   const handleRetryConflictEntry = useCallback(async (checkoutKey: string) => {
     const scopeKey = buildOfflineScopeKey(tenantIdRef.current, outletIdRef.current);
@@ -1237,6 +1298,8 @@ export default function PosDashboard() {
             payment_method: 'CASH',
             payment_received: payload.payment_received,
             change_given: payload.change_given,
+            customer_id: payload.customer_id ?? null,
+            redeem_loyalty_reward: payload.redeem_loyalty_reward,
             items: payload.items,
           },
           receipt_snapshot: {
@@ -1249,26 +1312,48 @@ export default function PosDashboard() {
           },
         };
         if (isTauriDesktop()) {
-          await offlineCheckoutCash({
-            scope_key: scopeKey,
-            checkout_key: payload.checkout_key,
-            offline_receipt_code: offlineCode,
-            cashier_name: entry.receipt_snapshot.cashier,
-            total_amount: payload.total_amount,
-            discount: payload.discount,
-            payment_received: payload.payment_received,
-            change_given: payload.change_given,
-            items: payload.items.map(item => ({
-              product_id: 'product_id' in item ? (item.product_id ?? null) : null,
-              is_manual: Boolean(item.is_manual),
-              custom_name: 'custom_name' in item ? (item.custom_name ?? null) : null,
-              quantity: item.quantity,
-              unit_price: item.unit_price,
-              subtotal: item.subtotal,
-              barcode: 'barcode' in item ? (item.barcode ?? null) : null,
-              name: 'name' in item ? (item.name ?? null) : null,
-            })),
-          });
+          try {
+            await offlineCheckoutCash({
+              scope_key: scopeKey,
+              checkout_key: payload.checkout_key,
+              offline_receipt_code: offlineCode,
+              cashier_name: entry.receipt_snapshot.cashier,
+              total_amount: payload.total_amount,
+              discount: payload.discount,
+              payment_received: payload.payment_received,
+              change_given: payload.change_given,
+              customer_id: payload.customer_id ?? null,
+              redeem_loyalty_reward: payload.redeem_loyalty_reward,
+              items: payload.items.map(item => ({
+                product_id: 'product_id' in item ? (item.product_id ?? null) : null,
+                is_manual: Boolean(item.is_manual),
+                custom_name: 'custom_name' in item ? (item.custom_name ?? null) : null,
+                quantity: item.quantity,
+                unit_price: item.unit_price,
+                subtotal: item.subtotal,
+                barcode: 'barcode' in item ? (item.barcode ?? null) : null,
+                name: 'name' in item ? (item.name ?? null) : null,
+              })),
+            });
+          } catch (sqliteErr) {
+            console.warn('offlineCheckoutCash failed, attempting outbox enqueue fallback:', sqliteErr);
+            try {
+              await idbSaveOfflineSale(entry);
+              showToast(
+                'Katalog offline belum tersinkron penuh; transaksi disimpan langsung ke antrean outbox.',
+                'warning'
+              );
+            } catch (queueErr) {
+              const msg =
+                queueErr instanceof Error
+                  ? queueErr.message
+                  : sqliteErr instanceof Error
+                    ? sqliteErr.message
+                    : 'Penyimpanan offline desktop belum siap.';
+              showToast(`Gagal menyimpan transaksi offline: ${msg}`, 'error');
+              throw queueErr;
+            }
+          }
         } else {
           await idbSaveOfflineSale(entry);
         }

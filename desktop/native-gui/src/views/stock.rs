@@ -1,4 +1,4 @@
-use crate::state::{AppState, LOW_STOCK_THRESHOLD, Message, VIRTUAL_SLICE_SIZE};
+use crate::state::{AppState, LOW_STOCK_THRESHOLD, Message};
 use crate::theme::{
     elevated_card_style, format_rupiah, input_style, secondary_button_style, surface_card_style,
 };
@@ -11,38 +11,37 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
     let visible = state.visible_stock_slice();
 
     let controls = row![
-        text("Monitor Stok Lokal (Read-Only)").size(16),
-        Space::with_width(16),
+        text("Stok lokal (read-only)").size(14),
         text_input("Cari produk / barcode...", &state.stock_query)
             .on_input(Message::StockQueryChanged)
-            .padding([8, 12])
-            .size(13)
+            .padding([6, 10])
+            .size(12)
             .style(input_style(state.theme))
-            .width(Length::Fixed(280.0)),
+            .width(Length::Fill),
         checkbox(
-            format!("Stok menipis (<= {LOW_STOCK_THRESHOLD})"),
+            format!("Menipis (<= {LOW_STOCK_THRESHOLD})"),
             state.stock_low_only
         )
         .on_toggle(Message::ToggleLowStockOnly)
-        .size(16),
-        Space::with_width(Length::Fill),
+        .text_size(12)
+        .size(14),
         button(text("<").size(12))
-            .padding([6, 10])
+            .padding([5, 9])
             .style(secondary_button_style(state.theme, false))
             .on_press(Message::StockPrevPage),
         text(format!(
-            "Hal {} / {total_pages} ({} item, slice {VIRTUAL_SLICE_SIZE})",
+            "Hal {}/{total_pages} ({} item)",
             state.stock_page + 1,
             state.stock_products.len()
         ))
-        .size(12)
+        .size(11)
         .color(p.text_muted),
         button(text(">").size(12))
-            .padding([6, 10])
+            .padding([5, 9])
             .style(secondary_button_style(state.theme, false))
             .on_press(Message::StockNextPage),
     ]
-    .spacing(10)
+    .spacing(8)
     .align_y(Alignment::Center);
 
     let list: Element<'_, Message> = if visible.is_empty() {

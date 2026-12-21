@@ -162,6 +162,10 @@ export function PlatformAdminConsole() {
     async function checkAuth() {
       try {
         const res = await fetch('/api/platform/auth', { cache: 'no-store' });
+        if (res.status === 404 || res.status === 503) {
+          if (active) setAuthState('disabled');
+          return;
+        }
         const data = (await res.json()) as { configured?: boolean; authenticated?: boolean };
         if (!active) return;
         if (!data.configured) {
@@ -191,7 +195,7 @@ export function PlatformAdminConsole() {
     const query = qs.toString();
     const res = await fetch(`/api/platform/tenants${query ? `?${query}` : ''}`, { cache: 'no-store' });
 
-    if (res.status === 503) {
+    if (res.status === 404 || res.status === 503) {
       return { kind: 'disabled' as const };
     }
     if (res.status === 401) {
@@ -296,7 +300,7 @@ export function PlatformAdminConsole() {
         body: JSON.stringify({ secret: secretInput }),
       });
       const data = (await res.json()) as { authenticated?: boolean; error?: { message?: string } };
-      if (res.status === 503) {
+      if (res.status === 404 || res.status === 503) {
         setAuthState('disabled');
         return;
       }
@@ -436,18 +440,11 @@ export function PlatformAdminConsole() {
             <ShieldAlert className="h-5 w-5 text-[var(--warning)] shrink-0 mt-0.5" aria-hidden="true" />
             <div className="space-y-2">
               <h1 id="disabled-heading" className="text-lg font-semibold tracking-tight">
-                Platform Admin Dinonaktifkan (HTTP 503)
+                Halaman Tidak Ditemukan (404)
               </h1>
               <p className="text-sm text-[var(--on-surface-variant)] leading-relaxed">
-                Demi keamanan fail-closed, konsol founder tidak aktif sampai variabel lingkungan{' '}
-                <code className="font-mono text-xs px-1.5 py-0.5 rounded bg-[var(--surface-container-low)] border border-[var(--outline-variant)]">
-                  PLATFORM_ADMIN_SECRET
-                </code>{' '}
-                dikonfigurasi minimal <strong>24 karakter</strong> di server produksi.
+                Sumber daya yang Anda minta tidak tersedia atau telah dinonaktifkan.
               </p>
-              <div className="rounded-lg border border-[var(--outline-variant)] bg-[var(--surface-container-low)] p-3 font-mono text-xs text-[var(--on-surface)] overflow-x-auto">
-                PLATFORM_ADMIN_SECRET=&lt;random-hex-minimal-24-karakter&gt;
-              </div>
             </div>
           </div>
         </section>
@@ -487,7 +484,7 @@ export function PlatformAdminConsole() {
                 autoComplete="current-password"
                 value={secretInput}
                 onChange={e => setSecretInput(e.target.value)}
-                placeholder="Masukkan PLATFORM_ADMIN_SECRET"
+                placeholder="Masukkan kunci akses"
                 className="w-full rounded-lg border border-[var(--outline-variant)] bg-[var(--surface-container-low)] px-3 py-2.5 text-sm text-[var(--on-surface)] focus:border-[var(--primary)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)]/20"
               />
             </div>

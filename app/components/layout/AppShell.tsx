@@ -30,6 +30,7 @@ import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import { useDeviceEnvironment } from '@/hooks/useDeviceEnvironment';
 import { resolveThemePreference, type ThemePreference } from '@/lib/device/environment';
 import { clearProductCache } from '@/lib/cache/product-cache';
+import { isTauriDesktop, offlineSyncLogout } from '@/lib/desktop/tauri-bridge';
 
 type AppShellProps = {
   children: React.ReactNode;
@@ -96,12 +97,16 @@ export default function AppShell({
   const [showUtilityMenu, setShowUtilityMenu] = useState(false);
   const [showUserDropdown, setShowUserDropdown] = useState(false);
   const [fetchedSubscription, setFetchedSubscription] = useState<TenantSubscriptionSummary | null>(null);
+  const [userProfile, setUserProfile] = useState<{
+    full_name?: string | null;
+    username?: string | null;
+    email?: string | null;
+  } | null>(null);
 
   const resolvedSubscription =
     subscriptionProp !== undefined ? subscriptionProp : fetchedSubscription;
 
   useEffect(() => {
-    if (subscriptionProp !== undefined) return;
     const controller = new AbortController();
     let cancelled = false;
 
@@ -112,12 +117,23 @@ export default function AppShell({
           signal: controller.signal,
         });
         if (!res.ok || cancelled) return;
-        const data = (await res.json()) as { subscription?: TenantSubscriptionSummary | null };
-        if (!cancelled && data.subscription) {
+        const data = (await res.json()) as {
+          subscription?: TenantSubscriptionSummary | null;
+          full_name?: string | null;
+          username?: string | null;
+          email?: string | null;
+        };
+        if (cancelled) return;
+        if (subscriptionProp === undefined && data.subscription) {
           setFetchedSubscription(data.subscription);
         }
+        setUserProfile({
+          full_name: data.full_name ?? null,
+          username: data.username ?? null,
+          email: data.email ?? null,
+        });
       } catch {
-        // Ignore abort and transient network errors for optional banner
+        // Ignore abort and transient network errors for optional banner/profile
       }
     })();
 
@@ -171,14 +187,43 @@ export default function AppShell({
   const handleLogout = useCallback(async () => {
     setShowUserDropdown(false);
     clearProductCache();
+
+    if (typeof window !== 'undefined') {
+      try {
+        const keysToRemove: string[] = [];
+        for (let i = 0; i < window.localStorage.length; i += 1) {
+          const key = window.localStorage.key(i);
+          if (key && key.startsWith('fahinex_offline_held_carts:')) {
+            keysToRemove.push(key);
+          }
+        }
+        for (const key of keysToRemove) {
+          window.localStorage.removeItem(key);
+        }
+      } catch {
+        // Ignore storage restrictions
+      }
+    }
+
+    let webLogoutOk = false;
     try {
       const res = await fetch('/api/auth/logout', { method: 'POST' });
-      if (res.ok) {
-        router.push('/login');
-        router.refresh();
-      }
+      webLogoutOk = res.ok;
     } catch (err) {
       console.error('Gagal logout:', err);
+    }
+
+    if (typeof window !== 'undefined' && isTauriDesktop()) {
+      try {
+        await offlineSyncLogout(window.location.origin);
+      } catch (err) {
+        console.warn('Gagal membersihkan sesi desktop:', err);
+      }
+    }
+
+    if (webLogoutOk || (typeof window !== 'undefined' && isTauriDesktop())) {
+      router.push('/login');
+      router.refresh();
     }
   }, [router]);
 
@@ -830,6 +875,26 @@ export default function AppShell({
                 onKeyDown={(e) => handleMenuKeyDown(e, 'user')}
                 className="fahinex-popover-menu w-60 z-50"
               >
+                <div className="px-3.5 py-2.5 border-b border-outline-variant">
+                  <div className="text-xs font-semibold text-on-surface truncate">
+                    {userProfile?.full_name || (userRole === 'owner' ? 'Pemilik' : userRole === 'warehouse' ? 'Gudang' : 'Kasir')}
+                  </div>
+                  {userProfile?.username && (
+                    <div className="text-[0.6875rem] font-mono text-on-surface-variant truncate mt-0.5">
+                      @{userProfile.username}
+                    </div>
+                  )}
+                  {userProfile?.email && (
+                    <div className="text-[0.6875rem] text-on-surface-variant truncate">
+                      {userProfile.email}
+                    </div>
+                  )}
+                  {resolvedSubscription?.plan_label && (
+                    <div className="mt-1.5 inline-flex items-center px-1.5 py-0.5 rounded border border-outline-variant bg-surface-container-high text-[0.6875rem] font-medium text-on-surface">
+                      Paket {resolvedSubscription.plan_label}
+                    </div>
+                  )}
+                </div>
                 {outlets.length > 1 && onSwitchOutlet && (
                   <>
                     <div className="px-3.5 pt-2 pb-1 text-[0.6875rem] font-semibold text-on-surface-variant flex items-center gap-1.5">

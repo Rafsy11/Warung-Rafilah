@@ -33,10 +33,12 @@ function resolvePlatformAuthActor(req: Request): string {
 }
 
 export async function GET(req: Request) {
-  const configured = isPlatformAdminConfigured();
-  const authenticated = configured && isPlatformAdminCookieAuthenticated(req);
+  if (!isPlatformAdminConfigured()) {
+    return platformAdminDisabledResponse();
+  }
+  const authenticated = isPlatformAdminCookieAuthenticated(req);
   return NextResponse.json(
-    { configured, authenticated },
+    { configured: true, authenticated },
     { headers: { 'Cache-Control': 'private, no-store' } }
   );
 }
@@ -99,6 +101,9 @@ export async function POST(req: Request) {
 }
 
 export async function DELETE(req: Request) {
+  if (!isPlatformAdminConfigured()) {
+    return platformAdminDisabledResponse();
+  }
   const res = NextResponse.json(
     { ok: true, authenticated: false },
     { headers: { 'Cache-Control': 'private, no-store' } }

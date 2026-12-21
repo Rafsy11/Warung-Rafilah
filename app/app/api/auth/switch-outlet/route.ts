@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/rbac';
 import { withTenantTransaction } from '@/lib/transaction';
@@ -82,24 +83,42 @@ export async function POST(req: NextRequest) {
         return { kind: 'forbidden' as const };
       }
 
-      // 3. Preserve remaining session lifetime when rotating token
+      // 3. Preserve remaining session lifetime & session_family_id when rotating token,
+      //    and revoke all old-outlet sibling sessions in the same family.
       let durationSec = SESSION_DURATION_DEFAULT_SEC;
+      let sessionFamilyId: string = randomUUID();
       if (currentTokenHash) {
-        const existingSession = await client.query<{ remaining_sec: number }>(
-          `SELECT GREATEST(0, EXTRACT(EPOCH FROM (expires_at - now())))::int AS remaining_sec
+        const existingSession = await client.query<{
+          remaining_sec: number;
+          session_family_id: string | null;
+        }>(
+          `SELECT
+             GREATEST(0, EXTRACT(EPOCH FROM (expires_at - now())))::int AS remaining_sec,
+             session_family_id
            FROM core.sessions
            WHERE token_hash = $1 AND user_id = $2
            LIMIT 1`,
           [currentTokenHash, userId]
         );
-        const remaining = Number(existingSession.rows[0]?.remaining_sec ?? 0);
+        const existingRow = existingSession.rows[0];
+        const remaining = Number(existingRow?.remaining_sec ?? 0);
         if (remaining > 0) {
           durationSec = Math.max(remaining, 300);
         }
-        await client.query('DELETE FROM core.sessions WHERE token_hash = $1 AND user_id = $2', [
-          currentTokenHash,
-          userId,
-        ]);
+        if (existingRow?.session_family_id) {
+          sessionFamilyId = existingRow.session_family_id;
+          await client.query(
+            `DELETE FROM core.sessions
+             WHERE user_id = $1
+               AND (token_hash = $2 OR session_family_id = $3)`,
+            [userId, currentTokenHash, sessionFamilyId]
+          );
+        } else {
+          await client.query('DELETE FROM core.sessions WHERE token_hash = $1 AND user_id = $2', [
+            currentTokenHash,
+            userId,
+          ]);
+        }
       }
 
       const signed = signSessionJwt(
@@ -115,9 +134,9 @@ export async function POST(req: NextRequest) {
       );
 
       await client.query(
-        `INSERT INTO core.sessions (token_hash, user_id, tenant_id, outlet_id, expires_at)
-         VALUES ($1, $2, $3, $4, to_timestamp($5))`,
-        [signed.tokenHash, userId, tenantContext.tenantId, targetOutlet.id, signed.exp]
+        `INSERT INTO core.sessions (token_hash, user_id, tenant_id, outlet_id, session_family_id, expires_at)
+         VALUES ($1, $2, $3, $4, $5, to_timestamp($6))`,
+        [signed.tokenHash, userId, tenantContext.tenantId, targetOutlet.id, sessionFamilyId, signed.exp]
       );
 
       return {

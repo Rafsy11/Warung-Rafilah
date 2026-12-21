@@ -295,6 +295,31 @@ pub fn kiosk_initialization_script(
     handleExitRequest(detail.action || 'kiosk');
   }});
 
+  function stripLeakedWedgeChar(target) {{
+    if (!target || typeof target.value !== 'string' || !target.value.length) return;
+    var tag = target.tagName ? String(target.tagName).toUpperCase() : '';
+    if (tag !== 'INPUT' && tag !== 'TEXTAREA') return;
+    var t = tag === 'INPUT' ? String(target.type || 'text').toLowerCase() : 'textarea';
+    if (tag === 'INPUT' && (t === 'checkbox' || t === 'radio' || t === 'button' || t === 'submit' || t === 'reset' || t === 'file' || t === 'range' || t === 'color')) return;
+    var start = typeof target.selectionStart === 'number' ? target.selectionStart : target.value.length;
+    var end = typeof target.selectionEnd === 'number' ? target.selectionEnd : start;
+    if (start !== end || start <= 0) return;
+    var nextVal = target.value.slice(0, start - 1) + target.value.slice(start);
+    var proto = tag === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+    var desc = proto && Object.getOwnPropertyDescriptor(proto, 'value');
+    if (desc && typeof desc.set === 'function') {{
+      desc.set.call(target, nextVal);
+    }} else {{
+      target.value = nextVal;
+    }}
+    try {{
+      target.setSelectionRange(start - 1, start - 1);
+    }} catch (_) {{}}
+    try {{
+      target.dispatchEvent(new Event('input', {{ bubbles: true }}));
+    }} catch (_) {{}}
+  }}
+
   window.addEventListener('keydown', function(e) {{
     if (pinDialog && pinDialog.open) {{
       e.stopPropagation();
@@ -313,6 +338,9 @@ pub fn kiosk_initialization_script(
       if (k.length === 1) {{
         if (delta < 35) {{
           wedgeBufferCount += 1;
+          if (wedgeBufferCount === 2) {{
+            stripLeakedWedgeChar(e.target || document.activeElement);
+          }}
           if (wedgeBufferCount >= 2) {{
             e.preventDefault();
             e.stopPropagation();
@@ -460,5 +488,7 @@ mod tests {
         let script_off = kiosk_initialization_script(false, true);
         assert!(script_off.contains("window.__FAHINEX_KIOSK_GUARD__ = false;"));
         assert!(script_off.contains("window.__FAHINEX_RAW_HID_PINNED__ = true;"));
+        assert!(script_off.contains("stripLeakedWedgeChar"));
+        assert!(script_off.contains("wedgeBufferCount === 2"));
     }
 }

@@ -50,10 +50,13 @@ impl ThemeMode {
 pub struct Palette {
     pub canvas: Color,
     pub surface: Color,
+    pub surface_low: Color,
     pub elevated: Color,
     pub primary: Color,
     pub primary_hover: Color,
     pub on_primary: Color,
+    pub accent_text: Color,
+    pub focus_ring: Color,
     pub text: Color,
     pub text_muted: Color,
     pub border: Color,
@@ -71,35 +74,43 @@ const fn rgb_hex(hex: u32) -> Color {
 }
 
 impl Palette {
-    /// Obsidian Dark palette: `#0B0E14` canvas, `#131823` surface, `#1B2232` elevated,
-    /// `#10B981` emerald primary, `#F8FAFC` text.
+    /// Obsidian Black dark-first palette (DESIGN.md v1.2 — Enterprise Craft):
+    /// `#070709` canvas, `#101114` surface, `#15171C` surface_low, `#1D2027` elevated,
+    /// `#008080` Core Teal primary CTA, `#2DD4BF` accent text, `#14B8A6` focus ring.
     pub const OBSIDIAN_DARK: Self = Self {
-        canvas: rgb_hex(0x0B0E14),
-        surface: rgb_hex(0x131823),
-        elevated: rgb_hex(0x1B2232),
-        primary: rgb_hex(0x10B981),
-        primary_hover: rgb_hex(0x059669),
-        on_primary: rgb_hex(0x0B0E14),
+        canvas: rgb_hex(0x070709),
+        surface: rgb_hex(0x101114),
+        surface_low: rgb_hex(0x15171C),
+        elevated: rgb_hex(0x1D2027),
+        primary: rgb_hex(0x008080),
+        primary_hover: rgb_hex(0x044A4D),
+        on_primary: rgb_hex(0xFFFFFF),
+        accent_text: rgb_hex(0x2DD4BF),
+        focus_ring: rgb_hex(0x14B8A6),
         text: rgb_hex(0xF8FAFC),
         text_muted: rgb_hex(0x94A3B8),
-        border: rgb_hex(0x273244),
-        success: rgb_hex(0x10B981),
+        border: rgb_hex(0x262932),
+        success: rgb_hex(0x34D399),
         warning: rgb_hex(0xFBBF24),
         danger: rgb_hex(0xF87171),
     };
 
-    /// Neutral Slate Light palette: `#F8FAFC` canvas, `#FFFFFF` surface, `#F1F5F9` elevated,
-    /// `#059669` primary, `#0F172A` text.
+    /// Neutral Slate Light palette (DESIGN.md v1.2 — Enterprise Craft):
+    /// `#F8FAFC` canvas, `#FFFFFF` surface, `#F1F5F9` surface_low, `#E2E8F0` elevated/outline,
+    /// `#008080` Core Teal primary CTA, `#006B6B` accent text, `#0F172A` text.
     pub const NEUTRAL_SLATE_LIGHT: Self = Self {
         canvas: rgb_hex(0xF8FAFC),
         surface: rgb_hex(0xFFFFFF),
-        elevated: rgb_hex(0xF1F5F9),
-        primary: rgb_hex(0x059669),
-        primary_hover: rgb_hex(0x047857),
-        on_primary: rgb_hex(0x0F172A),
+        surface_low: rgb_hex(0xF1F5F9),
+        elevated: rgb_hex(0xE2E8F0),
+        primary: rgb_hex(0x008080),
+        primary_hover: rgb_hex(0x044A4D),
+        on_primary: rgb_hex(0xFFFFFF),
+        accent_text: rgb_hex(0x006B6B),
+        focus_ring: rgb_hex(0x008080),
         text: rgb_hex(0x0F172A),
         text_muted: rgb_hex(0x475569),
-        border: rgb_hex(0xCBD5E1),
+        border: rgb_hex(0xE2E8F0),
         success: rgb_hex(0x047857),
         warning: rgb_hex(0xB45309),
         danger: rgb_hex(0xDC2626),
@@ -141,7 +152,7 @@ pub fn elevated_card_style(mode: ThemeMode) -> impl Fn(&Theme) -> container::Sty
     move |_| {
         let p = mode.palette();
         container::Style {
-            background: Some(p.elevated.into()),
+            background: Some(p.surface_low.into()),
             text_color: Some(p.text),
             border: Border {
                 color: p.border,
@@ -159,12 +170,28 @@ pub fn status_banner_style(
 ) -> impl Fn(&Theme) -> container::Style {
     move |_| {
         let p = mode.palette();
-        let border_color = if is_error { p.danger } else { p.primary };
+        let border_color = if is_error { p.danger } else { p.focus_ring };
         container::Style {
             background: Some(p.elevated.into()),
             text_color: Some(if is_error { p.danger } else { p.text }),
             border: Border {
                 color: border_color,
+                width: 1.0,
+                radius: 6.0.into(),
+            },
+            ..Default::default()
+        }
+    }
+}
+
+pub fn warning_banner_style(mode: ThemeMode) -> impl Fn(&Theme) -> container::Style {
+    move |_| {
+        let p = mode.palette();
+        container::Style {
+            background: Some(p.surface_low.into()),
+            text_color: Some(p.warning),
+            border: Border {
+                color: p.warning,
                 width: 1.0,
                 radius: 6.0.into(),
             },
@@ -189,7 +216,11 @@ pub fn primary_button_style(mode: ThemeMode) -> impl Fn(&Theme, button::Status) 
             background: Some(bg.into()),
             text_color: fg,
             border: Border {
-                color: p.primary,
+                color: if matches!(status, button::Status::Disabled) {
+                    p.border
+                } else {
+                    p.primary
+                },
                 width: 1.0,
                 radius: 6.0.into(),
             },
@@ -215,7 +246,7 @@ pub fn secondary_button_style(
                 }
             }
         };
-        let border_color = if active { p.primary } else { p.border };
+        let border_color = if active { p.focus_ring } else { p.border };
         let text_color = match status {
             button::Status::Disabled => p.text_muted,
             _ => p.text,
@@ -257,16 +288,16 @@ pub fn input_style(mode: ThemeMode) -> impl Fn(&Theme, text_input::Status) -> te
     move |_, status| {
         let p = mode.palette();
         let border_color = match status {
-            text_input::Status::Focused => p.primary,
+            text_input::Status::Focused => p.focus_ring,
             text_input::Status::Hovered => p.text_muted,
             _ => p.border,
         };
         text_input::Style {
-            background: p.elevated.into(),
+            background: p.surface_low.into(),
             border: Border {
                 color: border_color,
                 width: if matches!(status, text_input::Status::Focused) {
-                    1.5
+                    2.0
                 } else {
                     1.0
                 },
@@ -313,17 +344,21 @@ mod tests {
     fn switches_between_obsidian_dark_and_neutral_slate_light() {
         let dark = ThemeMode::ObsidianDark;
         assert_eq!(dark.palette(), Palette::OBSIDIAN_DARK);
-        assert_eq!(dark.palette().canvas, rgb_hex(0x0B0E14));
-        assert_eq!(dark.palette().surface, rgb_hex(0x131823));
-        assert_eq!(dark.palette().elevated, rgb_hex(0x1B2232));
-        assert_eq!(dark.palette().primary, rgb_hex(0x10B981));
+        assert_eq!(dark.palette().canvas, rgb_hex(0x070709));
+        assert_eq!(dark.palette().surface, rgb_hex(0x101114));
+        assert_eq!(dark.palette().surface_low, rgb_hex(0x15171C));
+        assert_eq!(dark.palette().elevated, rgb_hex(0x1D2027));
+        assert_eq!(dark.palette().primary, rgb_hex(0x008080));
+        assert_eq!(dark.palette().accent_text, rgb_hex(0x2DD4BF));
+        assert_eq!(dark.palette().focus_ring, rgb_hex(0x14B8A6));
         assert_eq!(dark.palette().text, rgb_hex(0xF8FAFC));
 
         let light = dark.toggle();
         assert_eq!(light, ThemeMode::NeutralSlateLight);
         assert_eq!(light.palette().canvas, rgb_hex(0xF8FAFC));
         assert_eq!(light.palette().surface, rgb_hex(0xFFFFFF));
-        assert_eq!(light.palette().primary, rgb_hex(0x059669));
+        assert_eq!(light.palette().primary, rgb_hex(0x008080));
+        assert_eq!(light.palette().accent_text, rgb_hex(0x006B6B));
         assert_eq!(light.palette().text, rgb_hex(0x0F172A));
         assert_eq!(light.toggle(), ThemeMode::ObsidianDark);
     }
@@ -341,12 +376,32 @@ mod tests {
                 "{mode:?} text vs surface contrast failed AA"
             );
             assert!(
+                contrast_ratio(p.text, p.surface_low) >= 4.5,
+                "{mode:?} text vs surface_low contrast failed AA"
+            );
+            assert!(
                 contrast_ratio(p.text, p.elevated) >= 4.5,
                 "{mode:?} text vs elevated contrast failed AA"
             );
             assert!(
+                contrast_ratio(p.accent_text, p.canvas) >= 4.5,
+                "{mode:?} accent_text vs canvas contrast failed AA"
+            );
+            assert!(
+                contrast_ratio(p.accent_text, p.surface) >= 4.5,
+                "{mode:?} accent_text vs surface contrast failed AA"
+            );
+            assert!(
+                contrast_ratio(p.accent_text, p.surface_low) >= 4.5,
+                "{mode:?} accent_text vs surface_low contrast failed AA"
+            );
+            assert!(
                 contrast_ratio(p.on_primary, p.primary) >= 4.5,
                 "{mode:?} on_primary vs primary contrast failed AA"
+            );
+            assert!(
+                contrast_ratio(p.on_primary, p.primary_hover) >= 4.5,
+                "{mode:?} on_primary vs primary_hover contrast failed AA"
             );
         }
     }

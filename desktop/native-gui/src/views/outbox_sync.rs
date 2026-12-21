@@ -34,7 +34,7 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
                     button(text("Logout").size(13))
                         .padding([8, 14])
                         .style(danger_button_style(state.theme))
-                        .on_press(Message::SubmitLogout),
+                        .on_press(Message::RequestLogout),
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
@@ -42,6 +42,7 @@ pub fn view(state: &AppState) -> Element<'_, Message> {
                     text("Buka Shift Kasir (Modal Awal):").size(13),
                     text_input("0", &state.shift_starting_cash)
                         .on_input(Message::ShiftStartingCashChanged)
+                        .on_submit(Message::SubmitOpenShift)
                         .padding(7)
                         .size(13)
                         .style(input_style(state.theme))

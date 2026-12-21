@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-offline-sync-exchange-grant"
+description = "Enables the offline_sync_exchange_grant command without any pre-configured scope."
+commands.allow = ["offline_sync_exchange_grant"]
+
+[[permission]]
+identifier = "deny-offline-sync-exchange-grant"
+description = "Denies the offline_sync_exchange_grant command without any pre-configured scope."
+commands.deny = ["offline_sync_exchange_grant"]

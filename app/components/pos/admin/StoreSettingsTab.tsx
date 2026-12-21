@@ -601,9 +601,17 @@ export default function StoreSettingsTab({
 
   const handleToggleKioskLive = async () => {
     if (!desktopConfig || togglingKiosk) return;
+    const nextEnabled = !(kioskState?.kiosk_mode ?? Boolean(desktopConfig.kiosk_mode));
+    if (!nextEnabled && kioskState?.pin_configured) {
+      window.dispatchEvent(
+        new CustomEvent('fahinex-kiosk-exit-request', {
+          detail: { action: 'disable_kiosk' },
+        })
+      );
+      return;
+    }
     setTogglingKiosk(true);
     try {
-      const nextEnabled = !(kioskState?.kiosk_mode ?? Boolean(desktopConfig.kiosk_mode));
       const updated = await setKioskMode({
         enabled: nextEnabled,
         alwaysOnTop: Boolean(desktopConfig.kiosk_always_on_top),
@@ -726,6 +734,14 @@ export default function StoreSettingsTab({
   };
 
   const handleOpenDesktopLauncher = async () => {
+    if (kioskState?.pin_configured && (kioskState.kiosk_mode || desktopConfig?.kiosk_mode)) {
+      window.dispatchEvent(
+        new CustomEvent('fahinex-kiosk-exit-request', {
+          detail: { action: 'open_launcher' },
+        })
+      );
+      return;
+    }
     try {
       await openDesktopLauncher();
     } catch (err) {
@@ -2024,15 +2040,42 @@ export default function StoreSettingsTab({
               <p className="text-[0.6875rem] text-on-surface-variant leading-relaxed">
                 Setiap cabang memiliki katalog, stok, shift kasir, dan pengaturan struk yang terisolasi otomatis.
               </p>
-              <button
-                id="btn-open-add-outlet"
-                type="button"
-                onClick={() => setAddOutletOpen(true)}
-                className="min-h-[40px] px-3.5 py-2 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0"
-              >
-                <Plus size={14} aria-hidden="true" />
-                <span>Tambah Cabang</span>
-              </button>
+              {(() => {
+                const outletQuotaReached = Boolean(
+                  subscriptionInfo &&
+                    usageInfo &&
+                    usageInfo.outlets >= subscriptionInfo.limits.max_outlets
+                );
+                return (
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {outletQuotaReached && (
+                      <a
+                        id="btn-upgrade-plan-outlet"
+                        href="mailto:support@fahinex.com?subject=Upgrade%20Paket%20Fahinex%20POS"
+                        className="min-h-[40px] px-3.5 py-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                      >
+                        <ArrowUpCircle size={14} aria-hidden="true" />
+                        <span>Upgrade Paket</span>
+                      </a>
+                    )}
+                    <button
+                      id="btn-open-add-outlet"
+                      type="button"
+                      disabled={outletQuotaReached}
+                      title={
+                        outletQuotaReached
+                          ? `Batas cabang paket ${subscriptionInfo?.plan_label ?? ''} (${subscriptionInfo?.limits.max_outlets}) telah tercapai.`
+                          : undefined
+                      }
+                      onClick={() => setAddOutletOpen(true)}
+                      className="min-h-[40px] px-3.5 py-2 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 cursor-pointer transition-colors shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <Plus size={14} aria-hidden="true" />
+                      <span>Tambah Cabang</span>
+                    </button>
+                  </div>
+                );
+              })()}
             </div>
 
             {loadingOutlets && outlets.length === 0 ? (
@@ -2152,7 +2195,7 @@ export default function StoreSettingsTab({
           <div
             className={`flex items-center justify-between gap-3 pt-2 ${
               isServerSettingsDirty
-                ? 'sticky bottom-0 z-20 -mx-2 px-3 py-3 rounded-xl bg-surface-container/95 backdrop-blur-sm border border-outline-variant shadow-lg'
+                ? 'sticky bottom-0 z-20 -mx-2 px-3 py-3 rounded-xl bg-surface-container border border-outline-variant shadow-lg'
                 : 'justify-end'
             }`}
           >

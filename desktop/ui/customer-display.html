@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="id">
+<html lang="id" class="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -17,10 +17,31 @@
       --accent: #008080;
       --accent-soft: #0d2b28;
       --accent-text: #2dd4bf;
+      --warn: #fbbf24;
+      --warn-soft: #2a1f0a;
+      --warn-border: #92400e;
+      --brand-mark: #ffffff;
+    }
+
+    html.light {
+      color-scheme: light;
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-high: #f1f5f9;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #008080;
+      --accent-soft: #e6f4f4;
+      --accent-text: #006b6b;
+      --warn: #b45309;
+      --warn-soft: #fffbeb;
+      --warn-border: #fcd34d;
+      --brand-mark: #008080;
     }
 
     @media (prefers-color-scheme: light) {
-      :root {
+      html:not(.dark):not(.light) {
         --bg: #f8fafc;
         --surface: #ffffff;
         --surface-high: #f1f5f9;
@@ -28,8 +49,12 @@
         --text: #0f172a;
         --muted: #475569;
         --accent: #008080;
-        --accent-soft: #d1fae5;
+        --accent-soft: #e6f4f4;
         --accent-text: #006b6b;
+        --warn: #b45309;
+        --warn-soft: #fffbeb;
+        --warn-border: #fcd34d;
+        --brand-mark: #008080;
       }
     }
 
@@ -61,43 +86,68 @@
       justify-content: space-between;
       gap: 16px;
       padding-bottom: 14px;
-      border-bottom: 2px solid var(--border);
+      border-bottom: 1px solid var(--border);
     }
 
     .cd-brand {
       display: flex;
       align-items: center;
       gap: 12px;
+      min-width: 0;
     }
 
     .cd-mark {
-      width: 44px;
-      height: 44px;
-      border-radius: 10px;
-      background: var(--accent);
-      color: #ffffff;
+      width: 40px;
+      height: 40px;
       display: grid;
       place-items: center;
-      font-weight: 800;
-      font-size: 18px;
+      color: var(--brand-mark);
+      flex-shrink: 0;
+    }
+
+    .cd-brand-text {
+      min-width: 0;
     }
 
     .cd-title {
       margin: 0;
       font-size: clamp(18px, 2.4vw, 26px);
       font-weight: 700;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .cd-subtitle {
+      margin: 2px 0 0;
+      font-size: 12px;
+      color: var(--muted);
     }
 
     .cd-status {
       padding: 6px 14px;
-      border-radius: 9999px;
+      border-radius: 6px;
       background: var(--accent-soft);
       color: var(--accent-text);
       border: 1px solid var(--accent);
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 700;
       letter-spacing: 0.04em;
       text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .cd-status[data-state="standby"] {
+      background: var(--surface-high);
+      color: var(--muted);
+      border-color: var(--border);
+    }
+
+    .cd-status[data-state="disconnected"] {
+      background: var(--warn-soft);
+      color: var(--warn);
+      border-color: var(--warn-border);
     }
 
     .cd-main {
@@ -105,15 +155,15 @@
       display: flex;
       flex-direction: column;
       justify-content: center;
-      gap: 18px;
+      gap: 14px;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 16px;
+      border-radius: 12px;
       padding: clamp(20px, 4vw, 40px);
     }
 
     .cd-label {
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 600;
       color: var(--muted);
       text-transform: uppercase;
@@ -130,10 +180,16 @@
 
     .cd-line2 {
       margin: 0;
-      font-size: clamp(20px, 3vw, 34px);
+      font-size: clamp(18px, 2.6vw, 30px);
       font-weight: 600;
       color: var(--accent-text);
       font-variant-numeric: tabular-nums;
+    }
+
+    .cd-conn-hint {
+      margin: 6px 0 0;
+      font-size: 12px;
+      color: var(--muted);
     }
 
     .cd-totals {
@@ -145,7 +201,7 @@
     .cd-metric {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 14px;
+      border-radius: 10px;
       padding: 16px 20px;
     }
 
@@ -155,7 +211,7 @@
     }
 
     .cd-metric-label {
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 600;
       color: var(--muted);
       text-transform: uppercase;
@@ -171,8 +227,11 @@
     }
 
     .cd-footer {
-      text-align: center;
-      font-size: 13px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12px;
       color: var(--muted);
     }
   </style>
@@ -181,16 +240,26 @@
   <div class="cd-shell">
     <header class="cd-header">
       <div class="cd-brand">
-        <div class="cd-mark" aria-hidden="true">FX</div>
-        <h1 class="cd-title">Fahinex POS</h1>
+        <div class="cd-mark" aria-hidden="true">
+          <svg width="36" height="36" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M 9 56 A 20 20 0 0 1 29 36 L 43 36 L 43 96 L 9 96 Z" fill="currentColor" />
+            <path d="M 43 4 L 91 4 L 91 16 A 20 20 0 0 1 71 36 L 43 36 Z" fill="currentColor" />
+            <path d="M 51 45 L 73 45 L 73 49 A 19 19 0 0 1 54 68 L 51 68 Z" fill="currentColor" />
+          </svg>
+        </div>
+        <div class="cd-brand-text">
+          <h1 class="cd-title" id="cd-store-name">Fahinex POS</h1>
+          <p class="cd-subtitle">Layar Informasi Pelanggan</p>
+        </div>
       </div>
-      <div class="cd-status" id="cd-status">SIAP MELAYANI</div>
+      <div class="cd-status" id="cd-status" data-state="standby">SIAGA</div>
     </header>
 
     <main class="cd-main">
       <div class="cd-label" id="cd-context-label">Selamat Datang</div>
       <p class="cd-line1" id="cd-line1">Silakan serahkan barang ke kasir</p>
-      <p class="cd-line2" id="cd-line2">Terima kasih telah berbelanja</p>
+      <p class="cd-line2" id="cd-line2">Total belanja akan tampil di layar ini</p>
+      <p class="cd-conn-hint" id="cd-conn-hint">Menunggu pemindaian dari terminal kasir...</p>
     </main>
 
     <section class="cd-totals" aria-label="Ringkasan Pembayaran">
@@ -208,20 +277,65 @@
       </div>
     </section>
 
-    <footer class="cd-footer">Fahinex POS — Layar Informasi Pelanggan</footer>
+    <footer class="cd-footer">
+      <span id="cd-footer-store">Fahinex POS</span>
+      <span id="cd-footer-state">Siaga · Menunggu transaksi</span>
+    </footer>
   </div>
 
   <script>
     (function () {
       'use strict';
 
+      var rootEl = document.documentElement;
+      var storeNameEl = document.getElementById('cd-store-name');
+      var footerStoreEl = document.getElementById('cd-footer-store');
+      var footerStateEl = document.getElementById('cd-footer-state');
       var statusEl = document.getElementById('cd-status');
       var contextEl = document.getElementById('cd-context-label');
       var line1El = document.getElementById('cd-line1');
       var line2El = document.getElementById('cd-line2');
+      var connHintEl = document.getElementById('cd-conn-hint');
       var totalEl = document.getElementById('cd-total');
       var paidEl = document.getElementById('cd-paid');
       var changeEl = document.getElementById('cd-change');
+
+      var currentStoreName = 'Fahinex POS';
+      var lastUpdateAt = 0;
+
+      function applyTheme(theme) {
+        var mode = String(theme || '').toLowerCase();
+        if (mode === 'light') {
+          rootEl.classList.remove('dark');
+          rootEl.classList.add('light');
+        } else if (mode === 'dark') {
+          rootEl.classList.remove('light');
+          rootEl.classList.add('dark');
+        }
+      }
+
+      function applyInitialTheme() {
+        try {
+          var saved = localStorage.getItem('theme');
+          if (saved === 'light' || saved === 'dark') {
+            applyTheme(saved);
+            return;
+          }
+          var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          applyTheme(sysDark ? 'dark' : 'light');
+        } catch (e) {
+          applyTheme('dark');
+        }
+      }
+
+      function applyStoreName(name) {
+        var cleaned = name ? String(name).trim() : '';
+        if (!cleaned) return;
+        currentStoreName = cleaned;
+        storeNameEl.textContent = cleaned;
+        footerStoreEl.textContent = cleaned;
+        document.title = cleaned + ' — Layar Pelanggan';
+      }
 
       function formatRp(val) {
         if (val === null || val === undefined || !Number.isFinite(Number(val))) {
@@ -230,28 +344,60 @@
         return 'Rp ' + Math.round(Number(val)).toLocaleString('id-ID');
       }
 
+      function setIdleState(statusText, hintText) {
+        statusEl.textContent = statusText || 'SIAGA';
+        statusEl.dataset.state = statusText === 'TERPUTUS' ? 'disconnected' : 'standby';
+        contextEl.textContent = 'Selamat Datang';
+        line1El.textContent = 'Silakan serahkan barang ke kasir';
+        line2El.textContent = 'Total belanja akan tampil di layar ini';
+        connHintEl.textContent = hintText || 'Menunggu pemindaian dari terminal kasir...';
+        footerStateEl.textContent = statusText === 'TERPUTUS' ? 'Terputus dari kasir' : 'Siaga · Menunggu transaksi';
+        totalEl.textContent = 'Rp 0';
+        paidEl.textContent = '—';
+        changeEl.textContent = '—';
+      }
+
       window.__FAHINEX_UPDATE_DISPLAY__ = function (payload) {
         var p = payload || {};
-        statusEl.textContent = (p.status && String(p.status).trim()) || 'MELAYANI';
+        lastUpdateAt = Date.now();
+        if (p.theme) applyTheme(p.theme);
+        if (p.store_name) applyStoreName(p.store_name);
+
+        if (p.connected === false) {
+          setIdleState('TERPUTUS', 'Koneksi ke terminal kasir terputus. Menunggu sambungan ulang...');
+          return;
+        }
+
+        var statusStr = p.status ? String(p.status).trim() : '';
+        var isPaid = p.paid !== null && p.paid !== undefined;
+        statusEl.textContent = statusStr || (isPaid ? 'PEMBAYARAN SELESAI' : 'MELAYANI');
+        statusEl.dataset.state = 'active';
+        footerStateEl.textContent = 'Terhubung ke kasir';
 
         if (p.line1 || p.line2) {
-          contextEl.textContent = 'Informasi Transaksi';
+          contextEl.textContent = isPaid ? 'Terima Kasih' : 'Informasi Transaksi';
           line1El.textContent = p.line1 ? String(p.line1) : ' ';
           line2El.textContent = p.line2 ? String(p.line2) : ' ';
+          connHintEl.textContent = isPaid
+            ? 'Terima kasih telah berbelanja di ' + currentStoreName + '.'
+            : '';
         } else if (p.item_name) {
-          contextEl.textContent = 'Item Terakhir';
+          contextEl.textContent = 'Item Dipindai';
           line1El.textContent = String(p.item_name);
           line2El.textContent = p.item_price !== null && p.item_price !== undefined
             ? formatRp(p.item_price)
             : '';
-        } else {
-          contextEl.textContent = 'Ringkasan Belanja';
-          line1El.textContent = p.paid !== null && p.paid !== undefined
-            ? 'Pembayaran Selesai'
-            : 'Fahinex POS';
+          connHintEl.textContent = '';
+        } else if (isPaid) {
+          contextEl.textContent = 'Terima Kasih';
+          line1El.textContent = 'Pembayaran selesai';
           line2El.textContent = p.change !== null && p.change !== undefined
             ? 'Kembalian: ' + formatRp(p.change)
-            : 'Terima kasih telah berbelanja';
+            : 'Terima kasih telah berbelanja di ' + currentStoreName;
+          connHintEl.textContent = 'Silakan ambil struk Anda.';
+        } else {
+          setIdleState('SIAGA', 'Menunggu pemindaian dari terminal kasir...');
+          return;
         }
 
         totalEl.textContent = p.total !== null && p.total !== undefined ? formatRp(p.total) : 'Rp 0';
@@ -260,14 +406,31 @@
       };
 
       window.__FAHINEX_CLEAR_DISPLAY__ = function () {
-        statusEl.textContent = 'SIAP MELAYANI';
-        contextEl.textContent = 'Selamat Datang';
-        line1El.textContent = 'Silakan serahkan barang ke kasir';
-        line2El.textContent = 'Terima kasih telah berbelanja';
-        totalEl.textContent = 'Rp 0';
-        paidEl.textContent = '—';
-        changeEl.textContent = '—';
+        lastUpdateAt = Date.now();
+        setIdleState('SIAGA', 'Menunggu pemindaian dari terminal kasir...');
       };
+
+      applyInitialTheme();
+      try {
+        var params = new URLSearchParams(window.location.search);
+        if (params.get('store')) applyStoreName(params.get('store'));
+        if (params.get('theme')) applyTheme(params.get('theme'));
+      } catch (e) {}
+
+      if (window.addEventListener) {
+        window.addEventListener('storage', function (e) {
+          if (e && e.key === 'theme' && (e.newValue === 'light' || e.newValue === 'dark')) {
+            applyTheme(e.newValue);
+          }
+        });
+      }
+
+      if (!window.__TAURI_INTERNALS__ && !window.__TAURI__) {
+        connHintEl.textContent = 'Mode pratinjau — belum terhubung ke Fahinex POS Desktop.';
+      }
+      if (!lastUpdateAt) {
+        footerStateEl.textContent = 'Siaga · Menunggu transaksi';
+      }
     })();
   </script>
 </body>

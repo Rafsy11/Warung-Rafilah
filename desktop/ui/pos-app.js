@@ -30,6 +30,7 @@
       dead_letter_count: 0,
       synced_count: 0,
     },
+    totalPendingAllScopes: 0,
     catalog: [],
     catalogCategory: 'Semua',
     quickPickOpen: false,
@@ -52,6 +53,7 @@
     localReport: null,
     activeTab: 'panel-pos',
     utilityMenuOpen: false,
+    accountMenuOpen: false,
     themePreference: 'dark',
     resolvedTheme: 'dark',
     secondaryDisplayOpen: false,
@@ -88,6 +90,17 @@
     btnKioskToggle: document.getElementById('btn-kiosk-toggle'),
     btnKioskToggleLabel: document.getElementById('btn-kiosk-toggle-label'),
     btnOpenLauncher: document.getElementById('btn-open-launcher'),
+    noIpcBanner: document.getElementById('no-ipc-banner'),
+    accountMenuContainer: document.getElementById('account-menu-container'),
+    accountMenuPopover: document.getElementById('account-menu-popover'),
+    accountFullName: document.getElementById('account-full-name'),
+    accountMetaLine: document.getElementById('account-meta-line'),
+    accountEmailLine: document.getElementById('account-email-line'),
+    accountPlanBadge: document.getElementById('account-plan-badge'),
+    accountPendingBadge: document.getElementById('account-pending-badge'),
+    btnAccountLogin: document.getElementById('btn-account-login'),
+    btnAccountSync: document.getElementById('btn-account-sync'),
+    btnAccountLogout: document.getElementById('btn-account-logout'),
     userProfilePill: document.getElementById('user-profile-pill'),
     userInitials: document.getElementById('user-initials'),
     userDisplayName: document.getElementById('user-display-name'),
@@ -169,7 +182,6 @@
     btnCancelManual: document.getElementById('btn-cancel-manual'),
     outboxDialog: document.getElementById('outbox-dialog'),
     btnCloseOutbox: document.getElementById('btn-close-outbox'),
-    btnDoneOutbox: document.getElementById('btn-done-outbox'),
     syncScopeLabel: document.getElementById('sync-scope-label'),
     syncSummaryLabel: document.getElementById('sync-summary-label'),
     syncLoginForm: document.getElementById('sync-login-form'),
@@ -210,7 +222,91 @@
   function getInvoke() {
     var tauri = window.__TAURI__;
     var invoke = tauri && tauri.core && tauri.core.invoke;
-    return typeof invoke === 'function' ? invoke : null;
+    if (typeof invoke === 'function') return invoke;
+    var internals = window.__TAURI_INTERNALS__;
+    if (internals && typeof internals.invoke === 'function') return internals.invoke;
+    return null;
+  }
+
+  function hasPendingWorkBeforeLeave() {
+    return state.cart.length > 0 || state.heldCarts.length > 0;
+  }
+
+  function confirmLeaveIfPending(targetLabel) {
+    if (!hasPendingWorkBeforeLeave()) return true;
+    var parts = [];
+    if (state.cart.length > 0) parts.push(state.cart.length + ' item di keranjang aktif');
+    if (state.heldCarts.length > 0) parts.push(state.heldCarts.length + ' transaksi ditahan');
+    if (typeof window.confirm !== 'function') return true;
+    return window.confirm(
+      'Ada ' +
+        parts.join(' dan ') +
+        '. Meninggalkan halaman kasir offline ke ' +
+        (targetLabel || 'halaman lain') +
+        ' dapat menghilangkan keranjang aktif. Lanjutkan?'
+    );
+  }
+
+  function focusBarcodeInput() {
+    if (
+      state.activeTab === 'panel-pos' &&
+      el.searchInput &&
+      typeof el.searchInput.focus === 'function'
+    ) {
+      el.searchInput.focus();
+    }
+  }
+
+  function getScopePendingCount() {
+    return (
+      Number(state.outboxSummary.queued_count || 0) +
+      Number(state.outboxSummary.syncing_count || 0) +
+      Number(state.outboxSummary.conflict_count || 0) +
+      Number(state.outboxSummary.dead_letter_count || 0)
+    );
+  }
+
+  function getEffectivePendingAllScopes() {
+    return Math.max(Number(state.totalPendingAllScopes || 0), getScopePendingCount());
+  }
+
+  function setAccountMenuOpen(open) {
+    state.accountMenuOpen = Boolean(open);
+    if (el.userProfilePill) {
+      el.userProfilePill.setAttribute('aria-expanded', state.accountMenuOpen ? 'true' : 'false');
+    }
+    if (el.accountMenuPopover) {
+      el.accountMenuPopover.classList.toggle('hidden', !state.accountMenuOpen);
+    }
+  }
+
+  function updateNoIpcUi(missing) {
+    if (el.noIpcBanner) {
+      el.noIpcBanner.classList.toggle('hidden', !missing);
+    }
+    if (!missing) return;
+    var disableIds = [
+      el.btnPayCash,
+      el.btnSyncNow,
+      el.btnSyncLogin,
+      el.btnSyncLogout,
+      el.btnOpenShift,
+      el.btnCheckOnline,
+      el.btnReprintLast,
+      el.btnKickDrawer,
+      el.btnKioskToggle,
+      el.btnOpenLauncher,
+      el.btnReadScale,
+      el.btnAccountLogin,
+      el.btnAccountSync,
+      el.btnAccountLogout,
+      el.btnDiagRefresh,
+      el.btnDiagTareScale,
+      el.btnDiagToggleDisplay,
+    ];
+    for (var i = 0; i < disableIds.length; i += 1) {
+      if (disableIds[i]) disableIds[i].disabled = true;
+    }
   }
 
   function safeStorageGet(key) {
@@ -721,22 +817,67 @@
     el.storeTitle.textContent = storeName;
 
     var userLabel = 'Kasir';
+    var outletLabel = '';
     if (state.paired && state.activeScope) {
-      var outletLabel = state.activeScope.outlet_name || state.activeScope.outlet_id;
+      outletLabel = state.activeScope.outlet_name || state.activeScope.outlet_id || '';
       userLabel = state.activeScope.full_name || state.activeScope.username || 'Kasir';
-      el.scopeSubtitle.textContent =
-        outletLabel + ' · ' + userLabel + ' (' + state.scopeKey + ')';
+      el.scopeSubtitle.textContent = outletLabel + ' · ' + userLabel;
       if (el.userProfilePill) {
         el.userProfilePill.setAttribute('title', outletLabel + ' · ' + userLabel);
       }
       el.offlineModeBadge.textContent = 'Offline · Lokal';
     } else {
-      el.scopeSubtitle.textContent =
-        'Belum dipasangkan (scope: default) — item manual tersedia';
+      el.scopeSubtitle.textContent = 'Belum dipasangkan · Mode manual';
       if (el.userProfilePill) {
-        el.userProfilePill.setAttribute('title', 'Belum dipasangkan — mode manual tersedia');
+        el.userProfilePill.setAttribute('title', 'Belum dipasangkan — klik untuk menu akun');
       }
       el.offlineModeBadge.textContent = 'Offline';
+    }
+
+    var pendingTotal = getScopePendingCount();
+    var pendingAll = getEffectivePendingAllScopes();
+    var hasConflict =
+      Number(state.outboxSummary.conflict_count || 0) +
+        Number(state.outboxSummary.dead_letter_count || 0) >
+      0;
+
+    if (el.accountFullName) {
+      el.accountFullName.textContent = state.paired ? userLabel : 'Belum Login';
+    }
+    if (el.accountMetaLine) {
+      if (state.paired && state.activeScope) {
+        var uname = state.activeScope.username ? '@' + state.activeScope.username : '';
+        el.accountMetaLine.textContent = [uname, outletLabel].filter(Boolean).join(' · ');
+      } else {
+        el.accountMetaLine.textContent = 'Mode kasir offline lokal (manual)';
+      }
+    }
+    if (el.accountEmailLine) {
+      var email = state.activeScope && state.activeScope.user_email;
+      el.accountEmailLine.textContent = email || '';
+      el.accountEmailLine.classList.toggle('hidden', !email);
+    }
+    if (el.accountPlanBadge) {
+      var planLabel = state.activeScope && state.activeScope.plan_label;
+      el.accountPlanBadge.textContent = planLabel || '';
+      el.accountPlanBadge.classList.toggle('hidden', !planLabel);
+    }
+    if (el.accountPendingBadge) {
+      el.accountPendingBadge.textContent = pendingAll + ' transaksi belum sinkron';
+      el.accountPendingBadge.classList.toggle('hidden', pendingAll <= 0);
+    }
+    if (el.btnAccountLogin) {
+      el.btnAccountLogin.classList.toggle('hidden', state.paired && state.hasSyncSession && !state.authRequired);
+    }
+    if (el.btnAccountSync) {
+      el.btnAccountSync.disabled =
+        !state.paired ||
+        !state.hasSyncSession ||
+        pendingTotal <= 0 ||
+        (typeof navigator !== 'undefined' && navigator.onLine === false);
+    }
+    if (el.btnAccountLogout) {
+      el.btnAccountLogout.classList.toggle('hidden', !state.paired && !state.hasSyncSession);
     }
 
     if (el.userDisplayName) {
@@ -751,15 +892,6 @@
       el.userInitials.textContent = initials || 'CA';
     }
 
-    var pendingTotal =
-      Number(state.outboxSummary.queued_count || 0) +
-      Number(state.outboxSummary.syncing_count || 0) +
-      Number(state.outboxSummary.conflict_count || 0) +
-      Number(state.outboxSummary.dead_letter_count || 0);
-    var hasConflict =
-      Number(state.outboxSummary.conflict_count || 0) +
-        Number(state.outboxSummary.dead_letter_count || 0) >
-      0;
     el.outboxCount.textContent = String(pendingTotal);
     el.outboxCount.classList.toggle('has-pending', pendingTotal > 0 && !hasConflict);
     el.outboxCount.classList.toggle('has-conflict', hasConflict);
@@ -1571,11 +1703,13 @@
   async function loadBootstrap(scopeKeyOverride) {
     var invoke = getInvoke();
     if (!invoke) {
+      updateNoIpcUi(true);
       renderHeader();
       renderCatalog();
       renderCart();
       return;
     }
+    updateNoIpcUi(false);
     try {
       var results = await Promise.all([
         invoke('offline_get_bootstrap', { scopeKey: scopeKeyOverride || null }),
@@ -1596,6 +1730,9 @@
       state.activeScope = (boot && boot.active_scope) || null;
       state.storeSettings = (boot && boot.store_settings) || null;
       state.outboxSummary = (boot && boot.outbox_summary) || state.outboxSummary;
+      state.totalPendingAllScopes = Number(
+        (boot && boot.total_pending_outbox_all_scopes) || 0
+      );
       state.scopeKey =
         (state.activeScope && state.activeScope.scope_key) ||
         (state.outboxSummary && state.outboxSummary.scope_key) ||
@@ -1973,9 +2110,12 @@
       var row = document.createElement('tr');
       var cell = document.createElement('td');
       cell.colSpan = 5;
-      cell.textContent = 'Perangkat belum dipasangkan. Login lewat menu Antrean.';
+      cell.className = 'empty-state-cell';
+      cell.textContent = 'Perangkat belum dipasangkan. Login lewat menu Antrean untuk memuat stok lokal.';
       row.appendChild(cell);
       el.stockTableBody.replaceChildren(row);
+      if (el.stockTotalSku) el.stockTotalSku.textContent = '0 SKU';
+      if (el.stockLowCount) el.stockLowCount.textContent = '0 menipis';
       return;
     }
     try {
@@ -2020,6 +2160,7 @@
         var emptyTr = document.createElement('tr');
         var emptyTd = document.createElement('td');
         emptyTd.colSpan = 5;
+        emptyTd.className = 'empty-state-cell';
         emptyTd.textContent = 'Tidak ada produk yang cocok.';
         emptyTr.appendChild(emptyTd);
         rows.push(emptyTr);
@@ -2044,11 +2185,9 @@
       if (el.reportTotalSales) el.reportTotalSales.textContent = formatRp(report.total_cash_sales || 0);
       if (el.reportTotalDiscount) el.reportTotalDiscount.textContent = formatRp(report.total_discount || 0);
       if (el.reportPendingSync) {
+        var qCount = Number(report.queued_count || 0);
         el.reportPendingSync.textContent =
-          String(report.queued_count || 0) +
-          ' antre · ' +
-          String(report.synced_count || 0) +
-          ' synced';
+          qCount > 0 ? qCount + ' menunggu sinkron' : 'Semua tersinkron';
       }
 
       var txs = Array.isArray(report.transactions) ? report.transactions : [];
@@ -2086,6 +2225,7 @@
         var emptyTr = document.createElement('tr');
         var emptyTd = document.createElement('td');
         emptyTd.colSpan = 6;
+        emptyTd.className = 'empty-state-cell';
         emptyTd.textContent = 'Belum ada transaksi lokal hari ini.';
         emptyTr.appendChild(emptyTd);
         rows.push(emptyTr);
@@ -2177,7 +2317,13 @@
       }
     }
 
-    if (panelId === 'panel-stock') {
+    if (el.btnFooterAltn) {
+      el.btnFooterAltn.classList.toggle('hidden', panelId !== 'panel-pos');
+    }
+
+    if (panelId === 'panel-pos') {
+      focusBarcodeInput();
+    } else if (panelId === 'panel-stock') {
       void refreshStockTab();
     } else if (panelId === 'panel-report') {
       void refreshReportTab();
@@ -2199,20 +2345,36 @@
       state.outboxSummary = summary || state.outboxSummary;
       renderHeader();
 
+      var scopeLabel =
+        state.paired && state.activeScope
+          ? state.activeScope.outlet_name || state.activeScope.outlet_id || 'Terhubung'
+          : 'Belum dipasangkan';
       el.syncScopeLabel.textContent =
-        state.scopeKey +
+        scopeLabel +
         (state.authRequired
           ? ' (Sesi kedaluwarsa — login ulang)'
           : state.hasSyncSession
             ? ' (Sesi sinkron aktif)'
             : ' (Belum login)');
-      el.syncSummaryLabel.textContent =
-        String(state.outboxSummary.queued_count || 0) +
-        ' antre · ' +
-        String(state.outboxSummary.conflict_count || 0) +
-        ' konflik · ' +
-        String(state.outboxSummary.dead_letter_count || 0) +
-        ' gagal';
+
+      var queuedCnt = Number(state.outboxSummary.queued_count || 0);
+      var syncingCnt = Number(state.outboxSummary.syncing_count || 0);
+      var conflictCnt = Number(state.outboxSummary.conflict_count || 0);
+      var deadCnt = Number(state.outboxSummary.dead_letter_count || 0);
+      var pendingCnt = queuedCnt + syncingCnt + conflictCnt + deadCnt;
+      if (pendingCnt === 0) {
+        el.syncSummaryLabel.textContent = 'Tidak ada antrean';
+      } else {
+        var summaryParts = [];
+        if (queuedCnt + syncingCnt > 0) summaryParts.push(queuedCnt + syncingCnt + ' antre');
+        if (conflictCnt > 0) summaryParts.push(conflictCnt + ' konflik');
+        if (deadCnt > 0) summaryParts.push(deadCnt + ' gagal');
+        el.syncSummaryLabel.textContent = summaryParts.join(' · ');
+      }
+
+      var isOfflineBrowser = typeof navigator !== 'undefined' && navigator.onLine === false;
+      el.btnSyncNow.disabled =
+        state.busySync || !state.paired || !state.hasSyncSession || pendingCnt === 0 || isOfflineBrowser;
 
       el.syncLoginForm.classList.toggle('hidden', state.hasSyncSession && !state.authRequired);
       el.btnSyncLogout.classList.toggle('hidden', !state.hasSyncSession && !state.paired);
@@ -2384,6 +2546,12 @@
         state.hasSyncSession = false;
         el.syncLoginForm.classList.remove('hidden');
         showToast('Silakan login ulang untuk melanjutkan sinkronisasi.', 'warning');
+      } else if (report && report.status === 'subscription_expired') {
+        var expMsg =
+          (report && report.message) ||
+          'Masa aktif langganan berakhir. Antrean transaksi tetap aman di perangkat ini — perpanjang langganan untuk melanjutkan sinkronisasi.';
+        el.syncStatusMessage.textContent = expMsg;
+        showToast(expMsg, 'warning');
       } else if (report && report.status === 'synced') {
         state.authRequired = false;
         if (report.synced_count > 0) {
@@ -2406,20 +2574,38 @@
   async function handleSyncLogout() {
     var invoke = getInvoke();
     if (!invoke || state.busySync) return;
+    var pendingAll = getEffectivePendingAllScopes();
+    if (pendingAll > 0 && typeof window.confirm === 'function') {
+      var confirmed = window.confirm(
+        'Masih ada ' +
+          pendingAll +
+          ' transaksi offline yang belum tersinkron di semua cabang. Logout akan menghapus cache katalog & sesi, namun antrean transaksi tetap disimpan di SQLite. Lanjutkan logout?'
+      );
+      if (!confirmed) return;
+    }
     state.busySync = true;
     try {
-      await invoke('offline_sync_logout');
+      var serverUrl = (state.desktopConfig && state.desktopConfig.server_url) || null;
+      var result = await invoke('offline_sync_logout', { serverUrl: serverUrl });
       state.authRequired = false;
       state.cart = [];
       state.selectedCartIds = [];
       state.catalog = [];
       state.discounts = [];
       el.openShiftForm.classList.add('hidden');
-      el.syncStatusMessage.textContent =
-        'Sesi sinkron & katalog dihapus. Antrean transaksi tetap aman di SQLite.';
+      var remaining = result && typeof result.pending_outbox_remaining === 'number'
+        ? result.pending_outbox_remaining
+        : pendingAll;
+      var msg =
+        'Sesi sinkron & cache katalog dibersihkan.' +
+        (remaining > 0 ? ' ' + remaining + ' transaksi antrean tetap aman di SQLite.' : '');
+      if (result && result.warning) {
+        msg += ' (' + result.warning + ')';
+      }
+      el.syncStatusMessage.textContent = msg;
       await loadBootstrap('default');
       await refreshOutboxDialog();
-      showToast('Logout berhasil. Katalog lokal dibersihkan, antrean tetap terjaga.', 'info');
+      showToast(msg, 'info');
     } catch (err) {
       showToast('Gagal logout: ' + String(err), 'error');
     } finally {
@@ -2469,6 +2655,7 @@
     try {
       var health = await invoke('check_server_health', { serverUrl: targetUrl });
       if (health && health.ok) {
+        if (!confirmLeaveIfPending('mode server online')) return;
         window.location.replace(targetUrl.replace(/\/+$/, ''));
       } else {
         showToast(
@@ -2519,6 +2706,10 @@
   }
 
   function handleEscapeAction() {
+    if (state.accountMenuOpen) {
+      setAccountMenuOpen(false);
+      return;
+    }
     if (state.utilityMenuOpen) {
       setUtilityMenuOpen(false);
       return;
@@ -2577,7 +2768,36 @@
     if (el.btnUtilityMenu) {
       el.btnUtilityMenu.addEventListener('click', function (ev) {
         if (typeof ev.stopPropagation === 'function') ev.stopPropagation();
+        setAccountMenuOpen(false);
         setUtilityMenuOpen(!state.utilityMenuOpen);
+      });
+    }
+    // Account Menu (#user-profile-pill)
+    if (el.userProfilePill) {
+      el.userProfilePill.addEventListener('click', function (ev) {
+        if (typeof ev.stopPropagation === 'function') ev.stopPropagation();
+        setUtilityMenuOpen(false);
+        setAccountMenuOpen(!state.accountMenuOpen);
+      });
+    }
+    if (el.btnAccountLogin) {
+      el.btnAccountLogin.addEventListener('click', function () {
+        setAccountMenuOpen(false);
+        el.outboxDialog.showModal();
+        void refreshOutboxDialog();
+      });
+    }
+    if (el.btnAccountSync) {
+      el.btnAccountSync.addEventListener('click', function () {
+        setAccountMenuOpen(false);
+        el.outboxDialog.showModal();
+        void handleSyncNow();
+      });
+    }
+    if (el.btnAccountLogout) {
+      el.btnAccountLogout.addEventListener('click', function () {
+        setAccountMenuOpen(false);
+        void handleSyncLogout();
       });
     }
     if (el.btnToggleTheme) {
@@ -2593,9 +2813,25 @@
       });
     }
 
-    // Outside click dismiss for Alat dropdown & search dropdown
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('beforeunload', function (ev) {
+        if (!hasPendingWorkBeforeLeave()) return;
+        ev.preventDefault();
+        ev.returnValue = '';
+      });
+    }
+
+    // Outside click dismiss for Alat dropdown, Account menu & search dropdown
     document.addEventListener('pointerdown', function (ev) {
       var target = ev && ev.target;
+      if (
+        state.accountMenuOpen &&
+        el.accountMenuContainer &&
+        typeof el.accountMenuContainer.contains === 'function' &&
+        !el.accountMenuContainer.contains(target)
+      ) {
+        setAccountMenuOpen(false);
+      }
       if (
         state.utilityMenuOpen &&
         el.utilityMenuContainer &&
@@ -2867,6 +3103,12 @@
           void handleScannedBarcode(code);
         }
       });
+      void window.__TAURI__.event.listen('fahinex://outbox-updated', function () {
+        void loadBootstrap(state.scopeKey);
+        if (el.outboxDialog && el.outboxDialog.open) {
+          void refreshOutboxDialog();
+        }
+      });
     }
 
     // Discount & Cash Inputs (formatted ribuan id-ID)
@@ -2964,10 +3206,6 @@
       el.outboxDialog.close();
     });
 
-    el.btnDoneOutbox.addEventListener('click', function () {
-      el.outboxDialog.close();
-    });
-
     el.syncLoginForm.addEventListener('submit', handleSyncLogin);
     el.openShiftForm.addEventListener('submit', handleOpenShift);
     el.btnSyncNow.addEventListener('click', function () {
@@ -3000,6 +3238,7 @@
       setUtilityMenuOpen(false);
       var invoke = getInvoke();
       if (!invoke) return;
+      if (!confirmLeaveIfPending('Pengaturan Desktop')) return;
       if (
         state.kioskState &&
         state.kioskState.kiosk_mode &&
@@ -3064,6 +3303,9 @@
       } else if (e.key === 'F3') {
         e.preventDefault();
         switchTab('panel-report');
+      } else if (e.key === 'F4') {
+        e.preventDefault();
+        switchTab('panel-diag');
       } else if (e.key === 'F7') {
         e.preventDefault();
         switchTab('panel-pos');
@@ -3103,5 +3345,7 @@
 
   wireEvents();
   startClock();
-  void loadBootstrap(null);
+  void loadBootstrap(null).then(function () {
+    focusBarcodeInput();
+  });
 })();

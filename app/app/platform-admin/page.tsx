@@ -1,5 +1,9 @@
 import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
+import { isPlatformAdminConfigured } from '@/lib/auth/platform-admin';
 import { PlatformAdminConsole } from '@/components/platform/PlatformAdminConsole';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'Platform Admin — Fahinex POS',
@@ -8,5 +12,8 @@ export const metadata: Metadata = {
 };
 
 export default function PlatformAdminPage() {
+  if (!isPlatformAdminConfigured()) {
+    notFound();
+  }
   return <PlatformAdminConsole />;
 }

@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 
 pub const VAULT_SERVICE_NAME: &str = "com.fahinex.pos";
 pub const VAULT_KEY_POS_SESSION: &str = "pos_session";
+pub const VAULT_KEY_POS_SESSION_META: &str = "pos_session_meta";
 pub const VAULT_KEY_KIOSK_PIN_HASH: &str = "kiosk_exit_pin_hash";
 
 /// Abstract encrypted OS credential storage contract.

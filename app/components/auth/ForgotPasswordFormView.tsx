@@ -171,6 +171,9 @@ export default function ForgotPasswordFormView() {
           <p className="text-sm sm:text-base text-on-surface-variant mt-2.5">
             Masukkan email atau username akun Anda untuk menerima tautan reset password.
           </p>
+          <p className="text-xs text-on-surface-variant mt-2 rounded-lg border border-outline-variant bg-surface-container-low px-3 py-2 leading-relaxed">
+            Akun tanpa alamat email (misalnya akun seed <code className="font-mono text-on-surface">admin</code> atau staf tanpa email) tidak dapat menerima tautan reset melalui email dan harus direset oleh Pemilik Toko atau melalui CLI administrator.
+          </p>
 
           <form
             onSubmit={handleSubmit}

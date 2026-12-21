@@ -6,7 +6,9 @@ use crate::offline_catalog::{
 use crate::outbox::{
     OutboxEntryRecord, SYNCED_MAX_ROWS_PER_SCOPE, SYNCED_RETENTION_DAYS,
 };
-use crate::vault::{OsKeyringVault, SessionVault, VAULT_KEY_POS_SESSION};
+use crate::vault::{
+    OsKeyringVault, SessionVault, VAULT_KEY_POS_SESSION, VAULT_KEY_POS_SESSION_META,
+};
 use chrono::Utc;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::fs;
@@ -19,6 +21,7 @@ const SESSION_COOKIE_NAME: &str = "pos_session";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const IO_TIMEOUT: Duration = Duration::from_secs(15);
 const OVERALL_TIMEOUT: Duration = Duration::from_secs(20);
+const LOGOUT_TIMEOUT: Duration = Duration::from_secs(2);
 pub const BACKGROUND_SYNC_INTERVAL_SECS: u64 = 45;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,8 +32,38 @@ pub enum OfflineSyncStatus {
     Partial,
     ShiftRequired,
     AuthRequired,
+    SubscriptionExpired,
     Offline,
     Error,
+}
+
+/// Bound scope metadata stored alongside `pos_session` in the OS keyring vault
+/// to prevent cross-server or cross-outlet token replay.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VaultSessionMetadata {
+    pub server_url: String,
+    pub tenant_id: String,
+    pub outlet_id: String,
+    pub user_id: String,
+}
+
+impl VaultSessionMetadata {
+    pub fn has_complete_scope(&self) -> bool {
+        !self.server_url.trim().is_empty()
+            && !self.tenant_id.trim().is_empty()
+            && !self.outlet_id.trim().is_empty()
+            && !self.user_id.trim().is_empty()
+    }
+}
+
+/// Structured outcome returned by [`OfflineSyncEngine::logout`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OfflineLogoutResult {
+    pub remote_revoked: bool,
+    pub vault_cleared: bool,
+    pub pii_cleared: bool,
+    pub pending_outbox_remaining: i64,
+    pub warning: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -103,9 +136,42 @@ impl OfflineSyncEngine {
         &self.vault
     }
 
-    /// Authenticates against `POST /api/auth/login`, saves `pos_session` inside the OS Credential Vault
-    /// (never inside SQLite or plaintext disk files), upserts `local_scopes`, and pulls
-    /// initial catalog/discounts/loyalty/store-settings into SQLite WAL.
+    /// Reads bound scope metadata stored alongside `pos_session`, returning `Ok(None)`
+    /// for legacy tokens saved before metadata binding existed.
+    pub fn get_session_metadata(&self) -> Result<Option<VaultSessionMetadata>, String> {
+        let Some(raw) = self.vault.get_secret(VAULT_KEY_POS_SESSION_META)? else {
+            return Ok(None);
+        };
+        let parsed = serde_json::from_str::<VaultSessionMetadata>(&raw).map_err(|err| {
+            format!("Metadata sesi vault tidak valid: {err}")
+        })?;
+        Ok(Some(parsed))
+    }
+
+    /// Persists both the session token and its bound scope metadata in the OS keyring vault.
+    pub fn store_session(
+        &self,
+        token: &str,
+        server_url: &str,
+        scope: &LocalScopeInput,
+    ) -> Result<(), String> {
+        let normalized_url = validate_and_normalize_server_url(server_url)?;
+        let meta = VaultSessionMetadata {
+            server_url: normalized_url,
+            tenant_id: scope.tenant_id.trim().to_string(),
+            outlet_id: scope.outlet_id.trim().to_string(),
+            user_id: scope.user_id.trim().to_string(),
+        };
+        let meta_json = serde_json::to_string(&meta)
+            .map_err(|err| format!("Gagal menyusun metadata sesi vault: {err}"))?;
+        self.vault.set_secret(VAULT_KEY_POS_SESSION, token)?;
+        self.vault.set_secret(VAULT_KEY_POS_SESSION_META, &meta_json)?;
+        Ok(())
+    }
+
+    /// Authenticates against `POST /api/auth/login`, saves `pos_session` and bound scope metadata
+    /// inside the OS Credential Vault (never inside SQLite or plaintext disk files), upserts
+    /// `local_scopes` as active, and pulls initial catalog/discounts/loyalty/store-settings into SQLite WAL.
     pub fn login(
         &self,
         server_url: &str,
@@ -151,15 +217,18 @@ impl OfflineSyncEngine {
 
         let login_body: LoginApiResponse = parse_json_response(resp, "Respons login server")?;
 
-        self.vault.set_secret(VAULT_KEY_POS_SESSION, &token)?;
-        let _ = secure_delete_legacy_file(&self.legacy_session_path);
-
-        let mut scope = login_body.user.and_then(user_info_to_scope);
+        let mut scope = login_body.user.and_then(|u| {
+            user_info_to_scope(u, login_body.subscription.as_ref())
+        });
         if scope.is_none() {
             scope = Some(fetch_me_scope(&agent, &base_url, &token)?);
         }
-        let scope = scope.ok_or_else(|| "Metadata tenant/outlet tidak tersedia.".to_string())?;
-        self.catalog.adopt_default_outbox_to_scope(&scope.scope_key)?;
+        let mut scope =
+            scope.ok_or_else(|| "Metadata tenant/outlet tidak tersedia.".to_string())?;
+        scope.is_active = true;
+
+        self.store_session(&token, &base_url, &scope)?;
+        let _ = secure_delete_legacy_file(&self.legacy_session_path);
 
         let (products_synced, discounts_synced) =
             self.pull_snapshot_with_token(&agent, &base_url, &token, &scope)?;
@@ -175,24 +244,191 @@ impl OfflineSyncEngine {
         })
     }
 
-    /// Deletes `pos_session` from the OS Credential Vault (plus any legacy `sync-session.dat`)
-    /// and clears cached catalog/discounts/customers/loyalty/settings/scopes inside `BEGIN IMMEDIATE`,
-    /// strictly preserving all `offline_outbox` rows.
-    /// Always wipes local PII and legacy session files even if vault deletion fails.
-    pub fn logout(&self) -> Result<(), String> {
+    /// Exchanges a short-lived single-use desktop auth grant via `POST /api/auth/desktop-exchange`,
+    /// stores the returned `pos_session` cookie and bound scope metadata in the OS keyring vault,
+    /// activates the scope locally (adopting any `"default"` outbox rows atomically), and pulls
+    /// the latest snapshot.
+    pub fn exchange_desktop_grant(
+        &self,
+        server_url: &str,
+        code: &str,
+    ) -> Result<OfflineSyncLoginResult, String> {
         let _guard = self
             .single_flight
             .lock()
             .map_err(|_| "Gagal mengunci engine sinkronisasi.".to_string())?;
 
-        let vault_res = self.vault.delete_secret(VAULT_KEY_POS_SESSION);
-        let file_res = secure_delete_legacy_file(&self.legacy_session_path);
-        let catalog_res = self.catalog.clear_catalog_preserve_outbox();
+        let base_url = validate_and_normalize_server_url(server_url)?;
+        let trimmed_code = code.trim();
+        if trimmed_code.is_empty() {
+            return Err("Kode grant autentikasi desktop tidak boleh kosong.".to_string());
+        }
 
-        catalog_res?;
-        file_res?;
-        vault_res?;
-        Ok(())
+        let agent = build_http_agent();
+        let exchange_url = format!("{base_url}/api/auth/desktop-exchange");
+        let body_str = serde_json::to_string(&serde_json::json!({ "code": trimmed_code }))
+            .map_err(|err| format!("Gagal menyusun JSON desktop-exchange: {err}"))?;
+
+        let resp = agent
+            .post(&exchange_url)
+            .set("Content-Type", "application/json")
+            .set("Accept", "application/json")
+            .send_string(&body_str)
+            .map_err(|err| format_ureq_error("Pertukaran grant desktop gagal", err))?;
+
+        let set_cookies: Vec<String> = resp
+            .all("set-cookie")
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let token = extract_cookie_from_headers(&set_cookies, SESSION_COOKIE_NAME)
+            .ok_or_else(|| "Server tidak mengirimkan cookie sesi pos_session.".to_string())?;
+
+        let exchange_body: DesktopExchangeApiResponse =
+            parse_json_response(resp, "Respons desktop-exchange server")?;
+
+        let mut scope = exchange_body.into_scope();
+        if scope.is_none() {
+            scope = Some(fetch_me_scope(&agent, &base_url, &token)?);
+        }
+        let mut scope =
+            scope.ok_or_else(|| "Metadata tenant/outlet tidak tersedia.".to_string())?;
+        scope.is_active = true;
+
+        self.store_session(&token, &base_url, &scope)?;
+        let _ = secure_delete_legacy_file(&self.legacy_session_path);
+
+        match self.pull_snapshot_with_token(&agent, &base_url, &token, &scope) {
+            Ok((products_synced, discounts_synced)) => Ok(OfflineSyncLoginResult {
+                ok: true,
+                scope,
+                products_synced,
+                discounts_synced,
+                message: format!(
+                    "Sesi desktop tersambung. {products_synced} produk dan {discounts_synced} diskon disinkronkan."
+                ),
+            }),
+            Err(err) if err.starts_with("SUBSCRIPTION_EXPIRED:") => {
+                // Restricted owner login when tenant subscription has expired: persist active scope without catalog
+                scope.subscription_state = Some("expired".to_string());
+                let _ = self.catalog.cache_snapshot(scope.clone(), vec![], vec![], None);
+                Ok(OfflineSyncLoginResult {
+                    ok: true,
+                    scope,
+                    products_synced: 0,
+                    discounts_synced: 0,
+                    message: err
+                        .trim_start_matches("SUBSCRIPTION_EXPIRED:")
+                        .trim()
+                        .to_string(),
+                })
+            }
+            Err(err) => Err(err),
+        }
+    }
+
+    /// Performs best-effort remote logout (`POST /api/auth/logout`, 2s timeout),
+    /// unconditionally deletes `pos_session` + bound metadata from the OS Credential Vault
+    /// (plus any legacy `sync-session.dat`), and clears cached PII/catalog/settings while
+    /// strictly preserving all `offline_outbox` rows.
+    pub fn logout(&self, server_url: Option<&str>) -> Result<OfflineLogoutResult, String> {
+        let _guard = self
+            .single_flight
+            .lock()
+            .map_err(|_| "Gagal mengunci engine sinkronisasi.".to_string())?;
+
+        let mut warnings: Vec<String> = Vec::new();
+        let token = self.vault.get_secret(VAULT_KEY_POS_SESSION).ok().flatten();
+        let saved_meta = self.get_session_metadata().ok().flatten();
+
+        let effective_url = server_url
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| saved_meta.as_ref().map(|m| m.server_url.clone()));
+
+        let mut remote_revoked = false;
+        if let (Some(raw_url), Some(tok)) = (effective_url.as_deref(), token.as_deref()) {
+            if !tok.trim().is_empty() {
+                match validate_and_normalize_server_url(raw_url) {
+                    Ok(base_url) => {
+                        let logout_agent = build_logout_http_agent();
+                        let logout_url = format!("{base_url}/api/auth/logout");
+                        match logout_agent
+                            .post(&logout_url)
+                            .set("Cookie", &format!("{SESSION_COOKIE_NAME}={tok}"))
+                            .set("Accept", "application/json")
+                            .call()
+                        {
+                            Ok(_) => {
+                                remote_revoked = true;
+                            }
+                            Err(err) => {
+                                warnings.push(format_ureq_error(
+                                    "Gagal mencabut sesi di server (logout lokal tetap dijalankan)",
+                                    err,
+                                ));
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        warnings.push(format!(
+                            "URL server logout tidak valid (logout lokal tetap dijalankan): {err}"
+                        ));
+                    }
+                }
+            }
+        }
+
+        let vault_token_res = self.vault.delete_secret(VAULT_KEY_POS_SESSION);
+        let vault_meta_res = self.vault.delete_secret(VAULT_KEY_POS_SESSION_META);
+        let file_res = secure_delete_legacy_file(&self.legacy_session_path);
+        let catalog_res = self.catalog.clear_active_scope_and_pii();
+
+        let vault_cleared = match (&vault_token_res, &vault_meta_res) {
+            (Ok(()), Ok(())) => true,
+            _ => {
+                if let Err(err) = vault_token_res {
+                    warnings.push(err);
+                }
+                if let Err(err) = vault_meta_res {
+                    warnings.push(err);
+                }
+                false
+            }
+        };
+
+        if let Err(err) = file_res {
+            warnings.push(err);
+        }
+
+        let pii_cleared = match catalog_res {
+            Ok(()) => true,
+            Err(err) => {
+                warnings.push(err);
+                false
+            }
+        };
+
+        let pending_outbox_remaining = self
+            .catalog
+            .outbox()
+            .count_pending_all_scopes()
+            .unwrap_or(0);
+
+        let warning = if warnings.is_empty() {
+            None
+        } else {
+            Some(warnings.join(" | "))
+        };
+
+        Ok(OfflineLogoutResult {
+            remote_revoked,
+            vault_cleared,
+            pii_cleared,
+            pending_outbox_remaining,
+            warning,
+        })
     }
 
     /// Opens an active cashier shift on the server via `POST /api/cashier-sessions/open`
@@ -310,38 +546,129 @@ impl OfflineSyncEngine {
             }
         };
 
+        let vault_meta = match self.get_session_metadata() {
+            Ok(Some(meta)) if meta.has_complete_scope() => meta,
+            Ok(_) => {
+                return Ok(OfflineSyncReport {
+                    status: OfflineSyncStatus::AuthRequired,
+                    synced_count: 0,
+                    conflict_count: 0,
+                    retried_count: 0,
+                    catalog_refreshed: false,
+                    message: "Metadata sesi vault tidak lengkap. Silakan login ulang.".to_string(),
+                });
+            }
+            Err(err) => {
+                return Ok(OfflineSyncReport {
+                    status: OfflineSyncStatus::AuthRequired,
+                    synced_count: 0,
+                    conflict_count: 0,
+                    retried_count: 0,
+                    catalog_refreshed: false,
+                    message: err,
+                });
+            }
+        };
+
+        let meta_base_url = validate_and_normalize_server_url(&vault_meta.server_url).unwrap_or_default();
+        if meta_base_url != base_url {
+            return Ok(OfflineSyncReport {
+                status: OfflineSyncStatus::AuthRequired,
+                synced_count: 0,
+                conflict_count: 0,
+                retried_count: 0,
+                catalog_refreshed: false,
+                message: "URL server tidak cocok dengan sesi vault tersimpan. Silakan login ulang."
+                    .to_string(),
+            });
+        }
+
         let agent = build_http_agent();
+
+        // Always verify token against /api/auth/me (never skip when local_scopes matches)
+        let mut active_scope = match fetch_me_scope(&agent, &base_url, &token) {
+            Ok(s) => s,
+            Err(err) if err.starts_with("SUBSCRIPTION_EXPIRED:") => {
+                return Ok(OfflineSyncReport {
+                    status: OfflineSyncStatus::SubscriptionExpired,
+                    synced_count: 0,
+                    conflict_count: 0,
+                    retried_count: 0,
+                    catalog_refreshed: false,
+                    message: err
+                        .trim_start_matches("SUBSCRIPTION_EXPIRED:")
+                        .trim()
+                        .to_string(),
+                });
+            }
+            Err(err) if err.starts_with("AUTH:") => {
+                return Ok(OfflineSyncReport {
+                    status: OfflineSyncStatus::AuthRequired,
+                    synced_count: 0,
+                    conflict_count: 0,
+                    retried_count: 0,
+                    catalog_refreshed: false,
+                    message: err.trim_start_matches("AUTH:").trim().to_string(),
+                });
+            }
+            Err(err) => {
+                return Ok(OfflineSyncReport {
+                    status: OfflineSyncStatus::Offline,
+                    synced_count: 0,
+                    conflict_count: 0,
+                    retried_count: 0,
+                    catalog_refreshed: false,
+                    message: err,
+                });
+            }
+        };
+
+        let meta_scope_key = format!("{}:{}", vault_meta.tenant_id.trim(), vault_meta.outlet_id.trim());
+        if active_scope.scope_key != meta_scope_key
+            || (!active_scope.user_id.trim().is_empty()
+                && active_scope.user_id.trim() != vault_meta.user_id.trim())
+        {
+            return Ok(OfflineSyncReport {
+                status: OfflineSyncStatus::AuthRequired,
+                synced_count: 0,
+                conflict_count: 0,
+                retried_count: 0,
+                catalog_refreshed: false,
+                message: "Sesi server tidak cocok dengan scope vault (cross-outlet/akun). Silakan login ulang."
+                    .to_string(),
+            });
+        }
 
         let requested = requested_scope_key
             .map(str::trim)
-            .filter(|s| !s.is_empty() && *s != "default");
-        let active_scope = match self.catalog.get_active_scope()? {
-            Some(s) if requested.is_none() || requested == Some(s.scope_key.as_str()) => s,
-            _ => match fetch_me_scope(&agent, &base_url, &token) {
-                Ok(s) => s,
-                Err(err) if err.starts_with("AUTH:") => {
-                    return Ok(OfflineSyncReport {
-                        status: OfflineSyncStatus::AuthRequired,
-                        synced_count: 0,
-                        conflict_count: 0,
-                        retried_count: 0,
-                        catalog_refreshed: false,
-                        message: err.trim_start_matches("AUTH:").trim().to_string(),
-                    });
-                }
-                Err(err) => {
-                    return Ok(OfflineSyncReport {
-                        status: OfflineSyncStatus::Offline,
-                        synced_count: 0,
-                        conflict_count: 0,
-                        retried_count: 0,
-                        catalog_refreshed: false,
-                        message: err,
-                    });
-                }
-            },
-        };
+            .filter(|s| !s.is_empty() && *s != DEFAULT_SCOPE_KEY);
+        if let Some(req_key) = requested {
+            if active_scope.scope_key != req_key {
+                return Ok(OfflineSyncReport {
+                    status: OfflineSyncStatus::AuthRequired,
+                    synced_count: 0,
+                    conflict_count: 0,
+                    retried_count: 0,
+                    catalog_refreshed: false,
+                    message: "Scope sesi server berbeda dengan outlet yang diminta. Silakan login ulang."
+                        .to_string(),
+                });
+            }
+        } else if let Some(local_active) = self.catalog.get_active_scope()? {
+            if active_scope.scope_key != local_active.scope_key {
+                return Ok(OfflineSyncReport {
+                    status: OfflineSyncStatus::AuthRequired,
+                    synced_count: 0,
+                    conflict_count: 0,
+                    retried_count: 0,
+                    catalog_refreshed: false,
+                    message: "Scope sesi server berbeda dengan outlet aktif lokal. Silakan login ulang."
+                        .to_string(),
+                });
+            }
+        }
 
+        active_scope.is_active = true;
         let scope_key = active_scope.scope_key.clone();
         self.catalog.adopt_default_outbox_to_scope(&scope_key)?;
         let outbox = self.catalog.outbox();
@@ -363,6 +690,16 @@ impl OfflineSyncEngine {
                         catalog_refreshed: false,
                         message: "Kasir wajib membuka shift aktif di server sebelum sinkronisasi penjualan."
                             .to_string(),
+                    });
+                }
+                ShiftCheckOutcome::SubscriptionExpired(msg) => {
+                    return Ok(OfflineSyncReport {
+                        status: OfflineSyncStatus::SubscriptionExpired,
+                        synced_count: 0,
+                        conflict_count: 0,
+                        retried_count: 0,
+                        catalog_refreshed: false,
+                        message: msg,
                     });
                 }
                 ShiftCheckOutcome::AuthRequired(msg) => {
@@ -400,6 +737,17 @@ impl OfflineSyncEngine {
                             tx_code.as_deref(),
                         )?;
                         synced_count += 1;
+                    }
+                    SalePushOutcome::SubscriptionExpired(msg) => {
+                        outbox.pause_without_penalty(&candidate.checkout_key, &msg)?;
+                        return Ok(OfflineSyncReport {
+                            status: OfflineSyncStatus::SubscriptionExpired,
+                            synced_count,
+                            conflict_count,
+                            retried_count,
+                            catalog_refreshed: false,
+                            message: msg,
+                        });
                     }
                     SalePushOutcome::AuthRequired(msg) => {
                         outbox.pause_without_penalty(&candidate.checkout_key, &msg)?;
@@ -442,6 +790,19 @@ impl OfflineSyncEngine {
         let pull_res = self.pull_snapshot_with_token(&agent, &base_url, &token, &active_scope);
         let (catalog_refreshed, pull_error) = match pull_res {
             Ok((_prod_count, _disc_count)) => (true, None),
+            Err(err) if err.starts_with("SUBSCRIPTION_EXPIRED:") => {
+                return Ok(OfflineSyncReport {
+                    status: OfflineSyncStatus::SubscriptionExpired,
+                    synced_count,
+                    conflict_count,
+                    retried_count,
+                    catalog_refreshed: false,
+                    message: err
+                        .trim_start_matches("SUBSCRIPTION_EXPIRED:")
+                        .trim()
+                        .to_string(),
+                });
+            }
             Err(err) if err.starts_with("AUTH:") => {
                 return Ok(OfflineSyncReport {
                     status: OfflineSyncStatus::AuthRequired,
@@ -694,6 +1055,16 @@ fn build_http_agent() -> ureq::Agent {
         .build()
 }
 
+fn build_logout_http_agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .redirects(0)
+        .timeout_connect(LOGOUT_TIMEOUT)
+        .timeout_read(LOGOUT_TIMEOUT)
+        .timeout_write(LOGOUT_TIMEOUT)
+        .timeout(LOGOUT_TIMEOUT)
+        .build()
+}
+
 pub fn extract_cookie_from_headers(headers: &[String], cookie_name: &str) -> Option<String> {
     for raw in headers {
         let first_part = raw.split(';').next().unwrap_or("").trim();
@@ -730,6 +1101,18 @@ fn fetch_me_scope(
         return Err("Respons /api/auth/me tidak memiliki tenant_id/outlet_id.".to_string());
     }
 
+    let plan_tier = me
+        .plan_tier
+        .or_else(|| me.subscription.as_ref().and_then(|s| s.plan_tier.clone()));
+    let plan_label = me
+        .subscription
+        .as_ref()
+        .and_then(|s| s.plan_label.clone());
+    let subscription_state = me
+        .subscription
+        .as_ref()
+        .and_then(|s| s.state.clone());
+
     Ok(LocalScopeInput {
         scope_key: format!("{tenant_id}:{outlet_id}"),
         tenant_id,
@@ -741,12 +1124,18 @@ fn fetch_me_scope(
         full_name: me.full_name.unwrap_or_default(),
         user_role: me.role.unwrap_or_else(|| "cashier".to_string()),
         last_synced_at: None,
+        is_active: true,
+        user_email: me.email,
+        plan_tier,
+        plan_label,
+        subscription_state,
     })
 }
 
 enum ShiftCheckOutcome {
     Open,
     ShiftRequired,
+    SubscriptionExpired(String),
     AuthRequired(String),
     Offline(String),
 }
@@ -766,8 +1155,10 @@ fn check_active_shift(agent: &ureq::Agent, base_url: &str, token: &str) -> Shift
             Err(err) => ShiftCheckOutcome::Offline(err),
         },
         Err(ureq::Error::Status(status, resp)) => {
-            let msg = extract_api_error_message(resp, status).1;
-            if status == 401 || status == 403 {
+            let (code, msg) = extract_api_error_message(resp, status);
+            if status == 402 || code == "subscription_expired" {
+                ShiftCheckOutcome::SubscriptionExpired(msg)
+            } else if status == 401 || status == 403 {
                 ShiftCheckOutcome::AuthRequired(msg)
             } else {
                 ShiftCheckOutcome::Offline(msg)
@@ -784,6 +1175,7 @@ enum SalePushOutcome {
         sale_id: Option<String>,
         tx_code: Option<String>,
     },
+    SubscriptionExpired(String),
     AuthRequired(String),
     ShiftRequired(String),
     Retry(String),
@@ -828,6 +1220,9 @@ fn post_sale_entry(
         }
         Err(ureq::Error::Status(status, resp)) => {
             let (code, message) = extract_api_error_message(resp, status);
+            if status == 402 || code == "subscription_expired" {
+                return SalePushOutcome::SubscriptionExpired(message);
+            }
             if status == 401 || status == 403 {
                 return SalePushOutcome::AuthRequired(message);
             }
@@ -870,8 +1265,10 @@ fn parse_json_response<T: serde::de::DeserializeOwned>(
 fn classify_pull_error(prefix: &str, err: ureq::Error) -> String {
     match err {
         ureq::Error::Status(status, resp) => {
-            let (_, msg) = extract_api_error_message(resp, status);
-            if status == 401 || status == 403 {
+            let (code, msg) = extract_api_error_message(resp, status);
+            if status == 402 || code == "subscription_expired" {
+                format!("SUBSCRIPTION_EXPIRED: {msg}")
+            } else if status == 401 || status == 403 {
                 format!("AUTH: {msg}")
             } else {
                 format!("{prefix}: {msg}")
@@ -927,7 +1324,10 @@ fn extract_api_error_message(resp: ureq::Response, status: u16) -> (String, Stri
     )
 }
 
-fn user_info_to_scope(user: LoginUserDto) -> Option<LocalScopeInput> {
+fn user_info_to_scope(
+    user: LoginUserDto,
+    subscription: Option<&SubscriptionApiDto>,
+) -> Option<LocalScopeInput> {
     let tenant_id = user.tenant_id?.trim().to_string();
     let outlet_id = user.outlet_id?.trim().to_string();
     if tenant_id.is_empty() || outlet_id.is_empty() {
@@ -944,36 +1344,104 @@ fn user_info_to_scope(user: LoginUserDto) -> Option<LocalScopeInput> {
         full_name: user.full_name.unwrap_or_default(),
         user_role: user.role.unwrap_or_else(|| "cashier".to_string()),
         last_synced_at: None,
+        is_active: true,
+        user_email: user.email,
+        plan_tier: user
+            .plan_tier
+            .or_else(|| subscription.and_then(|s| s.plan_tier.clone())),
+        plan_label: user
+            .plan_label
+            .or_else(|| subscription.and_then(|s| s.plan_label.clone())),
+        subscription_state: user
+            .subscription_state
+            .or_else(|| subscription.and_then(|s| s.state.clone())),
     })
+}
+
+#[derive(Debug, Deserialize)]
+struct SubscriptionApiDto {
+    plan_tier: Option<String>,
+    plan_label: Option<String>,
+    state: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 struct LoginApiResponse {
     user: Option<LoginUserDto>,
+    subscription: Option<SubscriptionApiDto>,
 }
 
 #[derive(Debug, Deserialize)]
-struct LoginUserDto {
+struct DesktopExchangeApiResponse {
+    user: Option<LoginUserDto>,
     id: Option<String>,
     username: Option<String>,
+    email: Option<String>,
     full_name: Option<String>,
     role: Option<String>,
     tenant_id: Option<String>,
     outlet_id: Option<String>,
     tenant_name: Option<String>,
     outlet_name: Option<String>,
+    plan_tier: Option<String>,
+    subscription: Option<SubscriptionApiDto>,
+}
+
+impl DesktopExchangeApiResponse {
+    fn into_scope(self) -> Option<LocalScopeInput> {
+        let sub_ref = self.subscription.as_ref();
+        if let Some(user) = self.user {
+            return user_info_to_scope(user, sub_ref);
+        }
+        user_info_to_scope(
+            LoginUserDto {
+                id: self.id,
+                username: self.username,
+                email: self.email,
+                full_name: self.full_name,
+                role: self.role,
+                tenant_id: self.tenant_id,
+                outlet_id: self.outlet_id,
+                tenant_name: self.tenant_name,
+                outlet_name: self.outlet_name,
+                plan_tier: self.plan_tier,
+                plan_label: None,
+                subscription_state: None,
+            },
+            sub_ref,
+        )
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct LoginUserDto {
+    id: Option<String>,
+    username: Option<String>,
+    email: Option<String>,
+    full_name: Option<String>,
+    role: Option<String>,
+    tenant_id: Option<String>,
+    outlet_id: Option<String>,
+    tenant_name: Option<String>,
+    outlet_name: Option<String>,
+    plan_tier: Option<String>,
+    plan_label: Option<String>,
+    subscription_state: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 struct AuthMeApiResponse {
     id: Option<String>,
     username: Option<String>,
+    email: Option<String>,
     full_name: Option<String>,
     role: Option<String>,
     tenant_id: String,
     outlet_id: String,
     tenant_name: Option<String>,
     outlet_name: Option<String>,
+    plan_tier: Option<String>,
+    subscription: Option<SubscriptionApiDto>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1450,6 +1918,7 @@ mod tests {
                                 201 => "Created",
                                 400 => "Bad Request",
                                 401 => "Unauthorized",
+                                402 => "Payment Required",
                                 403 => "Forbidden",
                                 409 => "Conflict",
                                 503 => "Service Unavailable",
@@ -1643,6 +2112,9 @@ mod tests {
                     }),
                 );
             }
+            if method == "POST" && path == "/api/auth/logout" {
+                return MockResponse::json(200, serde_json::json!({"ok": true}));
+            }
             if method == "GET" && path == "/api/store-settings" {
                 return MockResponse::json(
                     200,
@@ -1664,6 +2136,11 @@ mod tests {
             vault.get_secret(VAULT_KEY_POS_SESSION).unwrap().as_deref(),
             Some("jwt-secret-token-123")
         );
+        let saved_meta = engine.get_session_metadata().unwrap().expect("meta saved");
+        assert_eq!(saved_meta.server_url, server.base_url);
+        assert_eq!(saved_meta.tenant_id, "t-1");
+        assert_eq!(saved_meta.outlet_id, "o-1");
+        assert_eq!(saved_meta.user_id, "u-1");
         // Never written to plaintext sync-session.dat
         assert!(!engine.session_file_path().exists());
 
@@ -1697,13 +2174,20 @@ mod tests {
             })
             .unwrap();
 
-        // Logout MUST delete vault secret & wipe catalog/discounts/customers/loyalty/scopes, but preserve outbox!
-        engine.logout().unwrap();
+        // Logout MUST revoke remotely, delete vault secret & metadata, wipe PII, and preserve outbox!
+        let logout_res = engine.logout(Some(&server.base_url)).unwrap();
+        assert!(logout_res.remote_revoked);
+        assert!(logout_res.vault_cleared);
+        assert!(logout_res.pii_cleared);
+        assert_eq!(logout_res.pending_outbox_remaining, 1);
+        assert!(logout_res.warning.is_none());
         assert!(!engine.has_sync_session());
         assert_eq!(vault.get_secret(VAULT_KEY_POS_SESSION).unwrap(), None);
+        assert_eq!(vault.get_secret(VAULT_KEY_POS_SESSION_META).unwrap(), None);
         let boot_after = catalog.get_bootstrap(None, false).unwrap();
         assert!(!boot_after.paired);
         assert!(boot_after.active_scope.is_none());
+        assert_eq!(boot_after.total_pending_outbox_all_scopes, 1);
         assert_eq!(catalog.search_products("t-1:o-1", "", None).unwrap().len(), 0);
         assert_eq!(catalog.list_discounts("t-1:o-1").unwrap().len(), 0);
         assert_eq!(catalog.search_customers("t-1:o-1", "", None).unwrap().len(), 0);
@@ -1718,7 +2202,7 @@ mod tests {
     #[test]
     fn open_shift_sends_exact_camelcase_starting_cash_and_sync_handles_shift_auth_conflict_pull() {
         let dir = unique_temp_dir("sync-flow");
-        let (catalog, engine, vault) = setup_engine(&dir);
+        let (catalog, engine, _) = setup_engine(&dir);
         let prod_id = Uuid::new_v4().to_string();
         let prod_id_srv = prod_id.clone();
 
@@ -1734,6 +2218,22 @@ mod tests {
                 return MockResponse::json(
                     401,
                     serde_json::json!({"error":{"code":"unauthorized","message":"Token kedaluwarsa"}}),
+                );
+            }
+
+            if method == "GET" && path == "/api/auth/me" {
+                return MockResponse::json(
+                    200,
+                    serde_json::json!({
+                        "id": "u1",
+                        "username": "kasir",
+                        "full_name": "Kasir 1",
+                        "role": "cashier",
+                        "tenant_id": "t1",
+                        "outlet_id": "o1",
+                        "tenant_name": "Toko",
+                        "outlet_name": "Utama"
+                    }),
                 );
             }
 
@@ -1803,21 +2303,27 @@ mod tests {
             MockResponse::json(404, serde_json::json!({}))
         });
 
-        vault.set_secret(VAULT_KEY_POS_SESSION, "tok-abc").unwrap();
+        let sync_scope = LocalScopeInput {
+            scope_key: "t1:o1".to_string(),
+            tenant_id: "t1".to_string(),
+            outlet_id: "o1".to_string(),
+            tenant_name: "Toko".to_string(),
+            outlet_name: "Utama".to_string(),
+            user_id: "u1".to_string(),
+            username: "kasir".to_string(),
+            full_name: "Kasir 1".to_string(),
+            user_role: "cashier".to_string(),
+            last_synced_at: None,
+            is_active: true,
+            user_email: None,
+            plan_tier: None,
+            plan_label: None,
+            subscription_state: None,
+        };
+        engine.store_session("tok-abc", &server.base_url, &sync_scope).unwrap();
         catalog
             .cache_snapshot(
-                LocalScopeInput {
-                    scope_key: "t1:o1".to_string(),
-                    tenant_id: "t1".to_string(),
-                    outlet_id: "o1".to_string(),
-                    tenant_name: "Toko".to_string(),
-                    outlet_name: "Utama".to_string(),
-                    user_id: "u1".to_string(),
-                    username: "kasir".to_string(),
-                    full_name: "Kasir 1".to_string(),
-                    user_role: "cashier".to_string(),
-                    last_synced_at: None,
-                },
+                sync_scope,
                 vec![LocalProductInput {
                     id: prod_id.clone(),
                     barcode: "899001".to_string(),
@@ -1903,14 +2409,30 @@ mod tests {
     #[test]
     fn sync_handles_network_failure_without_dropping_outbox() {
         let dir = unique_temp_dir("network-fail");
-        let (catalog, engine, vault) = setup_engine(&dir);
-        vault.set_secret(VAULT_KEY_POS_SESSION, "tok-net").unwrap();
-
+        let (catalog, engine, _) = setup_engine(&dir);
         let dead_port = {
             let l = TcpListener::bind("127.0.0.1:0").unwrap();
             l.local_addr().unwrap().port()
         };
         let dead_url = format!("http://127.0.0.1:{dead_port}");
+        let net_scope = LocalScopeInput {
+            scope_key: "t1:o1".to_string(),
+            tenant_id: "t1".to_string(),
+            outlet_id: "o1".to_string(),
+            tenant_name: "Toko".to_string(),
+            outlet_name: "Utama".to_string(),
+            user_id: "u1".to_string(),
+            username: "kasir".to_string(),
+            full_name: "Kasir".to_string(),
+            user_role: "cashier".to_string(),
+            last_synced_at: None,
+            is_active: true,
+            user_email: None,
+            plan_tier: None,
+            plan_label: None,
+            subscription_state: None,
+        };
+        engine.store_session("tok-net", &dead_url, &net_scope).unwrap();
 
         catalog
             .checkout_cash(OfflineCashCheckoutInput {
@@ -2003,6 +2525,21 @@ mod tests {
                 ));
                 return resp;
             }
+            if method == "GET" && path == "/api/auth/me" {
+                return MockResponse::json(
+                    200,
+                    serde_json::json!({
+                        "id": "u-1",
+                        "username": "kasir1",
+                        "full_name": "Kasir Satu",
+                        "role": "cashier",
+                        "tenant_id": "t-adopt",
+                        "outlet_id": "o-adopt",
+                        "tenant_name": "Toko Adopt",
+                        "outlet_name": "Utama"
+                    }),
+                );
+            }
             if method == "GET" && path.starts_with("/api/products") {
                 return MockResponse::json(200, serde_json::json!({"items": [], "total": 0}));
             }
@@ -2092,6 +2629,11 @@ mod tests {
                     full_name: "Kasir".to_string(),
                     user_role: "cashier".to_string(),
                     last_synced_at: None,
+                    is_active: true,
+                    user_email: Some("kasir@toko.test".to_string()),
+                    plan_tier: Some("starter".to_string()),
+                    plan_label: Some("Starter".to_string()),
+                    subscription_state: Some("active".to_string()),
                 },
                 vec![],
                 vec![],
@@ -2135,8 +2677,15 @@ mod tests {
             })
             .unwrap();
 
-        let err = engine.logout().unwrap_err();
-        assert!(err.contains("keyring daemon locked"));
+        let logout_res = engine.logout(None).unwrap();
+        assert!(!logout_res.vault_cleared);
+        assert!(logout_res.pii_cleared);
+        assert_eq!(logout_res.pending_outbox_remaining, 1);
+        assert!(logout_res
+            .warning
+            .as_deref()
+            .unwrap_or("")
+            .contains("keyring daemon locked"));
         // Even though vault.delete_secret errored, PII & legacy file MUST be wiped, outbox kept!
         assert!(catalog.search_customers("t1:o1", "", None).unwrap().is_empty());
         assert!(!legacy_path.exists());
@@ -2159,6 +2708,21 @@ mod tests {
         let cust_id_srv = cust_id.clone();
 
         let server = MockServer::start(move |method, path, _headers, _body| {
+            if method == "GET" && path == "/api/auth/me" {
+                return MockResponse::json(
+                    200,
+                    serde_json::json!({
+                        "id": "u1",
+                        "username": "kasir",
+                        "full_name": "Kasir",
+                        "role": "cashier",
+                        "tenant_id": "t1",
+                        "outlet_id": "o1",
+                        "tenant_name": "Toko",
+                        "outlet_name": "Utama"
+                    }),
+                );
+            }
             if method == "GET" && path.starts_with("/api/products") {
                 return MockResponse::json(200, serde_json::json!({"items": [], "total": 0}));
             }
@@ -2196,24 +2760,26 @@ mod tests {
             MockResponse::json(404, serde_json::json!({}))
         });
 
+        let cust_scope = LocalScopeInput {
+            scope_key: "t1:o1".to_string(),
+            tenant_id: "t1".to_string(),
+            outlet_id: "o1".to_string(),
+            tenant_name: "Toko".to_string(),
+            outlet_name: "Utama".to_string(),
+            user_id: "u1".to_string(),
+            username: "kasir".to_string(),
+            full_name: "Kasir".to_string(),
+            user_role: "cashier".to_string(),
+            last_synced_at: None,
+            is_active: true,
+            user_email: None,
+            plan_tier: None,
+            plan_label: None,
+            subscription_state: None,
+        };
+        engine.store_session("tok-cust", &server.base_url, &cust_scope).unwrap();
         catalog
-            .cache_snapshot(
-                LocalScopeInput {
-                    scope_key: "t1:o1".to_string(),
-                    tenant_id: "t1".to_string(),
-                    outlet_id: "o1".to_string(),
-                    tenant_name: "Toko".to_string(),
-                    outlet_name: "Utama".to_string(),
-                    user_id: "u1".to_string(),
-                    username: "kasir".to_string(),
-                    full_name: "Kasir".to_string(),
-                    user_role: "cashier".to_string(),
-                    last_synced_at: None,
-                },
-                vec![],
-                vec![],
-                None,
-            )
+            .cache_snapshot(cust_scope, vec![], vec![], None)
             .unwrap();
 
         // First sync pulls Pak Budi
@@ -2228,6 +2794,248 @@ mod tests {
         let retained = catalog.search_customers("t1:o1", "Budi", None).unwrap();
         assert_eq!(retained.len(), 1);
         assert_eq!(retained[0].id, cust_id);
+
+        drop(catalog);
+        drop(engine);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn http_402_returns_subscription_expired_without_dead_letter_or_attempt_increment() {
+        let dir = unique_temp_dir("sub-expired-402");
+        let (catalog, engine, _) = setup_engine(&dir);
+
+        let server = MockServer::start(move |method, path, _headers, _body| {
+            if method == "GET" && path == "/api/auth/me" {
+                return MockResponse::json(
+                    200,
+                    serde_json::json!({
+                        "id": "u1",
+                        "username": "kasir",
+                        "full_name": "Kasir",
+                        "role": "cashier",
+                        "tenant_id": "t1",
+                        "outlet_id": "o1",
+                        "tenant_name": "Toko",
+                        "outlet_name": "Utama"
+                    }),
+                );
+            }
+            if method == "GET" && path == "/api/cashier-sessions/active" {
+                return MockResponse::json(200, serde_json::json!({"session": {"id": "sess-1"}}));
+            }
+            if method == "POST" && path == "/api/sales" {
+                return MockResponse::json(
+                    402,
+                    serde_json::json!({
+                        "error": {
+                            "code": "subscription_expired",
+                            "message": "Langganan toko telah berakhir."
+                        }
+                    }),
+                );
+            }
+            MockResponse::json(404, serde_json::json!({}))
+        });
+
+        let scope = LocalScopeInput {
+            scope_key: "t1:o1".to_string(),
+            tenant_id: "t1".to_string(),
+            outlet_id: "o1".to_string(),
+            tenant_name: "Toko".to_string(),
+            outlet_name: "Utama".to_string(),
+            user_id: "u1".to_string(),
+            username: "kasir".to_string(),
+            full_name: "Kasir".to_string(),
+            user_role: "cashier".to_string(),
+            last_synced_at: None,
+            is_active: true,
+            user_email: None,
+            plan_tier: None,
+            plan_label: None,
+            subscription_state: None,
+        };
+        engine.store_session("tok-402", &server.base_url, &scope).unwrap();
+        catalog.cache_snapshot(scope, vec![], vec![], None).unwrap();
+
+        catalog
+            .checkout_cash(OfflineCashCheckoutInput {
+                scope_key: "t1:o1".to_string(),
+                checkout_key: None,
+                offline_receipt_code: None,
+                cashier_name: "Kasir".to_string(),
+                total_amount: 10_000.0,
+                discount: 0.0,
+                payment_received: 10_000.0,
+                change_given: 0.0,
+                items: vec![OutboxSaleItemPayload {
+                    product_id: None,
+                    is_manual: true,
+                    custom_name: Some("Kopi".to_string()),
+                    quantity: 1.0,
+                    unit_price: 10_000.0,
+                    subtotal: 10_000.0,
+                    barcode: None,
+                    name: Some("Kopi".to_string()),
+                }],
+                customer_id: None,
+                redeem_loyalty_reward: false,
+            })
+            .unwrap();
+
+        let report = engine.sync_now(&server.base_url, Some("t1:o1")).unwrap();
+        assert_eq!(report.status, OfflineSyncStatus::SubscriptionExpired);
+        assert_eq!(
+            serde_json::to_string(&report.status).unwrap(),
+            "\"subscription_expired\""
+        );
+
+        let entries = catalog.outbox().list_sales("t1:o1", false).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].status, OutboxStatus::Queued);
+        assert_eq!(entries[0].attempts, 0);
+        assert!(entries[0].next_retry_at.is_none());
+
+        drop(catalog);
+        drop(engine);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn me_scope_mismatch_and_missing_vault_meta_return_auth_required() {
+        let dir = unique_temp_dir("scope-mismatch");
+        let (catalog, engine, vault) = setup_engine(&dir);
+
+        let server = MockServer::start(move |method, path, _headers, _body| {
+            if method == "GET" && path == "/api/auth/me" {
+                return MockResponse::json(
+                    200,
+                    serde_json::json!({
+                        "id": "u1",
+                        "username": "kasir",
+                        "full_name": "Kasir",
+                        "role": "cashier",
+                        "tenant_id": "t1",
+                        "outlet_id": "o-other",
+                        "tenant_name": "Toko",
+                        "outlet_name": "Cabang Lain"
+                    }),
+                );
+            }
+            MockResponse::json(404, serde_json::json!({}))
+        });
+
+        // 1. Legacy token without vault metadata -> AuthRequired
+        vault.set_secret(VAULT_KEY_POS_SESSION, "legacy-tok").unwrap();
+        let missing_meta = engine.sync_now(&server.base_url, Some("t1:o1")).unwrap();
+        assert_eq!(missing_meta.status, OfflineSyncStatus::AuthRequired);
+
+        // 2. Token with metadata bound to o1, but /api/auth/me returns o-other -> AuthRequired
+        let scope = LocalScopeInput {
+            scope_key: "t1:o1".to_string(),
+            tenant_id: "t1".to_string(),
+            outlet_id: "o1".to_string(),
+            tenant_name: "Toko".to_string(),
+            outlet_name: "Utama".to_string(),
+            user_id: "u1".to_string(),
+            username: "kasir".to_string(),
+            full_name: "Kasir".to_string(),
+            user_role: "cashier".to_string(),
+            last_synced_at: None,
+            is_active: true,
+            user_email: None,
+            plan_tier: None,
+            plan_label: None,
+            subscription_state: None,
+        };
+        engine.store_session("tok-o1", &server.base_url, &scope).unwrap();
+        catalog.cache_snapshot(scope, vec![], vec![], None).unwrap();
+
+        let mismatch = engine.sync_now(&server.base_url, Some("t1:o1")).unwrap();
+        assert_eq!(mismatch.status, OfflineSyncStatus::AuthRequired);
+
+        drop(catalog);
+        drop(engine);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn exchange_desktop_grant_stores_cookie_metadata_and_pulls_snapshot() {
+        let dir = unique_temp_dir("desktop-exchange");
+        let (catalog, engine, vault) = setup_engine(&dir);
+
+        let server = MockServer::start(move |method, path, headers, body| {
+            if method == "POST" && path == "/api/auth/desktop-exchange" {
+                let parsed: serde_json::Value = serde_json::from_str(body).unwrap();
+                assert_eq!(parsed["code"], serde_json::json!("opaque-grant-xyz"));
+                let mut resp = MockResponse::json(
+                    200,
+                    serde_json::json!({
+                        "user": {
+                            "id": "u-ex",
+                            "username": "owner1",
+                            "email": "owner@rafi.test",
+                            "full_name": "Owner Satu",
+                            "role": "owner",
+                            "tenant_id": "t-ex",
+                            "outlet_id": "o-ex",
+                            "tenant_name": "Warung Ex",
+                            "outlet_name": "Pusat"
+                        },
+                        "subscription": {
+                            "plan_tier": "pro",
+                            "plan_label": "Pro",
+                            "state": "active"
+                        }
+                    }),
+                );
+                resp.headers.push((
+                    "Set-Cookie".to_string(),
+                    "pos_session=exchanged-jwt-999; Path=/; HttpOnly".to_string(),
+                ));
+                return resp;
+            }
+            let has_cookie = headers
+                .iter()
+                .any(|(k, v)| k == "cookie" && v.contains("pos_session=exchanged-jwt-999"));
+            if !has_cookie {
+                return MockResponse::json(401, serde_json::json!({}));
+            }
+            if method == "GET" && path.starts_with("/api/products") {
+                return MockResponse::json(200, serde_json::json!({"items": []}));
+            }
+            if method == "GET" && path.starts_with("/api/discounts") {
+                return MockResponse::json(200, serde_json::json!({"items": []}));
+            }
+            if method == "GET" && path == "/api/store-settings" {
+                return MockResponse::json(200, serde_json::json!({"store_name": "Warung Ex"}));
+            }
+            MockResponse::json(404, serde_json::json!({}))
+        });
+
+        let res = engine
+            .exchange_desktop_grant(&server.base_url, "opaque-grant-xyz")
+            .expect("exchange should succeed");
+        assert!(res.ok);
+        assert_eq!(res.scope.scope_key, "t-ex:o-ex");
+        assert_eq!(res.scope.user_email.as_deref(), Some("owner@rafi.test"));
+        assert_eq!(res.scope.plan_tier.as_deref(), Some("pro"));
+        assert_eq!(res.scope.plan_label.as_deref(), Some("Pro"));
+        assert_eq!(res.scope.subscription_state.as_deref(), Some("active"));
+        assert_eq!(
+            vault.get_secret(VAULT_KEY_POS_SESSION).unwrap().as_deref(),
+            Some("exchanged-jwt-999")
+        );
+        let meta = engine.get_session_metadata().unwrap().expect("meta saved");
+        assert_eq!(meta.tenant_id, "t-ex");
+        assert_eq!(meta.outlet_id, "o-ex");
+        assert_eq!(meta.user_id, "u-ex");
+
+        let boot = catalog.get_bootstrap(None, true).unwrap();
+        let active = boot.active_scope.expect("active scope");
+        assert_eq!(active.scope_key, "t-ex:o-ex");
+        assert!(active.is_active);
+        assert_eq!(active.plan_label.as_deref(), Some("Pro"));
 
         drop(catalog);
         drop(engine);

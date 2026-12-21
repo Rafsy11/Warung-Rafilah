@@ -35,7 +35,10 @@ export type AuditAction =
   | "password_reset_complete"
   | "platform_tenant_update"
   | "platform_reset_link_created"
-  | "plan_quota_blocked";
+  | "plan_quota_blocked"
+  | "desktop_grant_issued"
+  | "desktop_grant_exchanged"
+  | "desktop_grant_exchange_failed";
 
 export interface AuditLogEntry {
   tenant_id?: string | null;

@@ -806,7 +806,7 @@ export default function ProductManagementTab({
             title={expiringAlertItems.length > 0 ? 'Klik untuk melihat daftar barang hampir/sudah kedaluwarsa' : 'Tidak ada barang mendekati kedaluwarsa'}
           >
             <p className="text-[0.6875rem] sm:text-xs font-medium text-on-surface-variant truncate flex items-center gap-1.5">
-              <span>Hampir exp.</span>
+              <span>Exp. / Hampir exp.</span>
               {expiringAlertItems.length > 0 && (
                 <span className="text-[10px] font-semibold text-error underline underline-offset-2 hidden sm:inline">
                   Lihat
@@ -1097,6 +1097,7 @@ export default function ProductManagementTab({
                           const expiryIso = prod.nearest_expiry_date.slice(0, 10);
                           const todayWib = jakartaDate();
                           const daysLeft = diffCalendarDays(expiryIso, todayWib);
+                          const isOutOfStock = Number(prod.stock_qty) <= 0;
                           const [ey, em, ed] = expiryIso.split('-').map(Number);
                           const expiryLabel =
                             ey && em && ed
@@ -1109,13 +1110,17 @@ export default function ProductManagementTab({
                               : expiryIso;
                           return (
                             <span className={`text-[0.6875rem] px-1.5 py-0.5 rounded w-fit leading-tight font-medium border ${
-                              daysLeft <= 0
+                              daysLeft <= 0 && isOutOfStock
+                                ? 'bg-surface-container-high text-on-surface-variant border-outline-variant'
+                                : daysLeft <= 0
                                 ? 'bg-error-container text-on-error-container border-error/25'
-                                : daysLeft <= EXPIRING_WINDOW_DAYS
+                                : daysLeft <= EXPIRING_WINDOW_DAYS && !isOutOfStock
                                 ? 'bg-warning-container text-on-warning-container border-warning/25'
                                 : 'bg-surface-container-high text-on-surface-variant border-outline-variant'
                             }`}>
-                              Kedaluwarsa: {expiryLabel}
+                              {daysLeft <= 0 && isOutOfStock
+                                ? `Kedaluwarsa (Stok 0): ${expiryLabel}`
+                                : `Kedaluwarsa: ${expiryLabel}`}
                             </span>
                           );
                         })()}

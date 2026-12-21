@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-const LATEST_SCHEMA_VERSION: i64 = 3;
+const LATEST_SCHEMA_VERSION: i64 = 4;
 
 const CONNECTION_PRAGMAS: &str = "
 PRAGMA journal_mode = WAL;
@@ -123,6 +123,18 @@ CREATE TABLE IF NOT EXISTS local_loyalty_program (
   updated_at             TEXT NOT NULL
 );
 PRAGMA user_version = 3;
+";
+
+const MIGRATION_V4_COLUMNS: &[(&str, &str)] = &[
+    ("is_active", "INTEGER NOT NULL DEFAULT 0"),
+    ("user_email", "TEXT"),
+    ("plan_tier", "TEXT"),
+    ("plan_label", "TEXT"),
+    ("subscription_state", "TEXT"),
+];
+
+const MIGRATION_V4_SQL: &str = "
+PRAGMA user_version = 4;
 ";
 
 /// Shared thread-safe SQLite WAL database handle configured for power-loss resilience
@@ -265,6 +277,38 @@ fn apply_migrations(conn: &mut Connection) -> Result<(), String> {
             .map_err(|err| format!("Gagal commit migrasi SQLite v3: {err}"))?;
     }
 
+    if current_version < 4 {
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|err| format!("Gagal memulai migrasi SQLite v4: {err}"))?;
+        let mut existing_cols = std::collections::HashSet::new();
+        {
+            let mut stmt = tx
+                .prepare("PRAGMA table_info(local_scopes);")
+                .map_err(|err| format!("Gagal membaca skema local_scopes v4: {err}"))?;
+            let rows = stmt
+                .query_map([], |row| row.get::<_, String>(1))
+                .map_err(|err| format!("Gagal membaca kolom local_scopes v4: {err}"))?;
+            for row in rows {
+                let name =
+                    row.map_err(|err| format!("Gagal iterasi kolom local_scopes v4: {err}"))?;
+                existing_cols.insert(name);
+            }
+        }
+        for (col_name, col_def) in MIGRATION_V4_COLUMNS {
+            if !existing_cols.contains(*col_name) {
+                let sql = format!("ALTER TABLE local_scopes ADD COLUMN {col_name} {col_def};");
+                tx.execute_batch(&sql).map_err(|err| {
+                    format!("Gagal menambahkan kolom local_scopes.{col_name} pada migrasi v4: {err}")
+                })?;
+            }
+        }
+        tx.execute_batch(MIGRATION_V4_SQL)
+            .map_err(|err| format!("Gagal menjalankan migrasi SQLite v4: {err}"))?;
+        tx.commit()
+            .map_err(|err| format!("Gagal commit migrasi SQLite v4: {err}"))?;
+    }
+
     let final_version: i64 = conn
         .query_row("PRAGMA user_version;", [], |row| row.get(0))
         .map_err(|err| format!("Gagal memverifikasi user_version SQLite: {err}"))?;
@@ -367,5 +411,58 @@ mod tests {
             })
             .expect("count query");
         assert_eq!(count, 0);
+    }
+
+    #[test]
+    fn migrates_v3_database_to_v4_idempotently() {
+        let (dir, db_path) = unique_temp_db("migrate-v3-v4");
+        fs::create_dir_all(&dir).expect("create dir");
+        {
+            let conn = Connection::open(&db_path).expect("create v3 db");
+            conn.execute_batch(CONNECTION_PRAGMAS).unwrap();
+            conn.execute_batch(MIGRATION_V1_SQL).unwrap();
+            conn.execute_batch(MIGRATION_V2_SQL).unwrap();
+            conn.execute_batch(MIGRATION_V3_SQL).unwrap();
+            conn.execute(
+                "INSERT INTO local_scopes (scope_key, tenant_id, outlet_id, username, last_synced_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                rusqlite::params!["t1:o1", "t1", "o1", "kasir1", "2026-12-20T00:00:00Z"],
+            )
+            .unwrap();
+        }
+
+        let db = SqliteWalDb::open(&db_path).expect("migrate v3->v4");
+        let (uv, is_active, user_email, plan_tier, plan_label, sub_state): (
+            i64,
+            i64,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        ) = db
+            .with_conn(|conn| {
+                let version: i64 = conn.query_row("PRAGMA user_version;", [], |r| r.get(0))?;
+                let row = conn.query_row(
+                    "SELECT is_active, user_email, plan_tier, plan_label, subscription_state
+                     FROM local_scopes WHERE scope_key = 't1:o1'",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                )?;
+                Ok((version, row.0, row.1, row.2, row.3, row.4))
+            })
+            .expect("verify v4 schema");
+
+        assert_eq!(uv, 4);
+        assert_eq!(is_active, 0);
+        assert!(user_email.is_none());
+        assert!(plan_tier.is_none());
+        assert!(plan_label.is_none());
+        assert!(sub_state.is_none());
+
+        drop(db);
+        let reopened = SqliteWalDb::open(&db_path).expect("reopen v4");
+        assert!(reopened.integrity_check().unwrap());
+        drop(reopened);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

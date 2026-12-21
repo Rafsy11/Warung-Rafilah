@@ -17,7 +17,10 @@ pub enum HotkeyAction {
     RouteReports,
     RouteOutbox,
     RouteSettings,
-    SyncNow,
+    FocusSearch,
+    FocusPaymentOrSync,
+    ReprintLastReceipt,
+    OpenManualItem,
     ClearCart,
     OpenCashDrawer,
     EscapeModal,
@@ -56,6 +59,10 @@ impl RootScannerPipeline {
         self.last_event_at = None;
     }
 
+    pub fn is_rapid_sequence(&self) -> bool {
+        self.wedge.is_scanning()
+    }
+
     /// Processes a key event with an explicit timestamp `now`.
     /// Distinguishes rapid `<35ms` HID barcode scanner bursts (`>= 4` chars + `Enter`)
     /// from `>=35ms` human typing, while also dispatching global POS hotkeys.
@@ -77,6 +84,15 @@ impl RootScannerPipeline {
             }
         }
 
+        if modifiers.alt() && !modifiers.control() && !modifiers.logo() {
+            if let Key::Character(c) = key {
+                if c.eq_ignore_ascii_case("n") {
+                    self.reset();
+                    return Some(ScannerAction::Hotkey(HotkeyAction::OpenManualItem));
+                }
+            }
+        }
+
         match key {
             Key::Named(Named::F1) => {
                 self.reset();
@@ -94,15 +110,23 @@ impl RootScannerPipeline {
                 self.reset();
                 return Some(ScannerAction::Hotkey(HotkeyAction::ClearCart));
             }
+            Key::Named(Named::F7) => {
+                self.reset();
+                return Some(ScannerAction::Hotkey(HotkeyAction::FocusSearch));
+            }
             Key::Named(Named::F8) => {
                 self.reset();
                 return Some(ScannerAction::Hotkey(HotkeyAction::RouteOutbox));
             }
             Key::Named(Named::F9) => {
                 self.reset();
-                return Some(ScannerAction::Hotkey(HotkeyAction::SyncNow));
+                return Some(ScannerAction::Hotkey(HotkeyAction::FocusPaymentOrSync));
             }
             Key::Named(Named::F10) => {
+                self.reset();
+                return Some(ScannerAction::Hotkey(HotkeyAction::ReprintLastReceipt));
+            }
+            Key::Named(Named::F11) => {
                 self.reset();
                 return Some(ScannerAction::Hotkey(HotkeyAction::RouteSettings));
             }
@@ -420,6 +444,56 @@ mod tests {
                 now
             ),
             Some(ScannerAction::Hotkey(HotkeyAction::ToggleKiosk))
+        );
+        assert_eq!(
+            pipeline.process_key_at(
+                &Key::Named(Named::F7),
+                None,
+                Modifiers::empty(),
+                true,
+                now
+            ),
+            Some(ScannerAction::Hotkey(HotkeyAction::FocusSearch))
+        );
+        assert_eq!(
+            pipeline.process_key_at(
+                &Key::Named(Named::F9),
+                None,
+                Modifiers::empty(),
+                true,
+                now
+            ),
+            Some(ScannerAction::Hotkey(HotkeyAction::FocusPaymentOrSync))
+        );
+        assert_eq!(
+            pipeline.process_key_at(
+                &Key::Named(Named::F10),
+                None,
+                Modifiers::empty(),
+                true,
+                now
+            ),
+            Some(ScannerAction::Hotkey(HotkeyAction::ReprintLastReceipt))
+        );
+        assert_eq!(
+            pipeline.process_key_at(
+                &Key::Named(Named::F11),
+                None,
+                Modifiers::empty(),
+                true,
+                now
+            ),
+            Some(ScannerAction::Hotkey(HotkeyAction::RouteSettings))
+        );
+        assert_eq!(
+            pipeline.process_key_at(
+                &Key::Character("n".into()),
+                None,
+                Modifiers::ALT,
+                true,
+                now
+            ),
+            Some(ScannerAction::Hotkey(HotkeyAction::OpenManualItem))
         );
     }
 }
