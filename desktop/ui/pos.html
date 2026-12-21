@@ -1,166 +1,526 @@
 <!doctype html>
-<html lang="id">
+<html lang="id" class="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="color-scheme" content="dark light">
+  <meta name="color-scheme" content="dark">
   <title>Fahinex POS — Kasir Offline</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' fill='none'%3E%3Cpath d='M 9 56 A 20 20 0 0 1 29 36 L 43 36 L 43 96 L 9 96 Z' fill='%23008080'/%3E%3Cpath d='M 43 4 L 91 4 L 91 16 A 20 20 0 0 1 71 36 L 43 36 Z' fill='%23008080'/%3E%3Cpath d='M 51 45 L 73 45 L 73 49 A 19 19 0 0 1 54 68 L 51 68 Z' fill='%23008080'/%3E%3C/svg%3E">
+  <script>
+    (function () {
+      try {
+        var pref = localStorage.getItem('theme') || 'dark';
+        var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var isDark = pref === 'system' ? sysDark : pref !== 'light';
+        document.documentElement.classList.toggle('dark', isDark);
+        var meta = document.querySelector('meta[name="color-scheme"]');
+        if (meta) {
+          meta.setAttribute('content', isDark ? 'dark' : 'light');
+        }
+      } catch (e) {}
+    })();
+  </script>
   <link rel="stylesheet" href="pos.css">
 </head>
 <body>
   <div class="app-shell">
-    <header class="pos-header">
-      <div class="brand-group">
-        <div class="brand-mark" aria-hidden="true">FX</div>
-        <div class="brand-meta">
-          <p class="brand-title" id="store-title">Fahinex POS Offline</p>
-          <p class="brand-sub" id="scope-subtitle">Memuat basis data lokal...</p>
+    <!-- Single-Row 56px Header (Matches Online AppShell) -->
+    <header id="pos-header" role="banner">
+      <div class="header-left">
+        <div class="brand-lockup">
+          <div class="brand-svg-wrap">
+            <svg width="24" height="24" viewBox="0 0 100 100" fill="none" aria-hidden="true">
+              <path d="M 9 56 A 20 20 0 0 1 29 36 L 43 36 L 43 96 L 9 96 Z" fill="currentColor" />
+              <path d="M 43 4 L 91 4 L 91 16 A 20 20 0 0 1 71 36 L 43 36 Z" fill="currentColor" />
+              <path d="M 51 45 L 73 45 L 73 49 A 19 19 0 0 1 54 68 L 51 68 Z" fill="currentColor" />
+            </svg>
+            <span class="brand-wordmark">Fahinex</span>
+          </div>
+          <div class="header-divider" aria-hidden="true"></div>
+          <h1 id="store-title">Fahinex POS</h1>
         </div>
+
+        <nav id="pos-mode-navigation" role="tablist" aria-label="Navigasi Modul Offline">
+          <button type="button" role="tab" id="tab-btn-pos" class="mode-tab-btn" aria-selected="true" data-panel="panel-pos">
+            <kbd class="kbd">F1</kbd>
+            <span>Kasir</span>
+          </button>
+          <button type="button" role="tab" id="tab-btn-stock" class="mode-tab-btn" aria-selected="false" data-panel="panel-stock">
+            <kbd class="kbd">F2</kbd>
+            <span>Stok</span>
+          </button>
+          <button type="button" role="tab" id="tab-btn-report" class="mode-tab-btn" aria-selected="false" data-panel="panel-report">
+            <kbd class="kbd">F3</kbd>
+            <span>Laporan</span>
+          </button>
+          <button type="button" role="tab" id="tab-btn-diag" class="mode-tab-btn" aria-selected="false" data-panel="panel-diag">
+            <span>Perangkat</span>
+          </button>
+        </nav>
       </div>
 
-      <div class="header-actions">
-        <span class="badge" id="offline-mode-badge" data-tone="warning">Mode Offline · Tunai</span>
-        <button type="button" id="btn-open-outbox">
-          Antrean &amp; Sinkron (<span id="outbox-count" class="mono">0</span>)
+      <div class="header-right">
+        <time id="pos-header-clock"></time>
+
+        <span class="badge" id="offline-mode-badge" data-tone="warning">
+          <span class="badge-dot" aria-hidden="true"></span>
+          <span class="offline-label-long">Offline</span>
+        </span>
+
+        <button type="button" id="btn-open-outbox" class="header-ghost-btn" title="Antrean Transaksi &amp; Sinkronisasi">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="22 12 16 12 14 15 10 15 8 12 2 12" />
+            <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
+          </svg>
+          <span>Antrean</span>
+          <span id="outbox-count" class="outbox-count-pill mono">0</span>
         </button>
-        <button type="button" id="btn-reprint-last">Cetak Ulang</button>
-        <button type="button" id="btn-kick-drawer">Laci Kasir</button>
-        <button type="button" id="btn-kiosk-toggle">Mode Kiosk</button>
-        <button type="button" id="btn-check-online">Cek Server Online</button>
-        <button type="button" id="btn-open-launcher">Pengaturan</button>
+
+        <button type="button" id="btn-check-online" class="header-ghost-btn" title="Cek koneksi ke server online" aria-label="Cek server online">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+            <path d="M21 3v5h-5" />
+          </svg>
+        </button>
+
+        <div id="utility-menu-container" class="utility-menu-wrap">
+          <button
+            type="button"
+            id="btn-utility-menu"
+            class="header-ghost-btn"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            aria-controls="utility-menu-popover"
+            title="Alat &amp; Pengaturan"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="21" x2="14" y1="4" y2="4" />
+              <line x1="10" x2="3" y1="4" y2="4" />
+              <line x1="21" x2="12" y1="12" y2="12" />
+              <line x1="8" x2="3" y1="12" y2="12" />
+              <line x1="21" x2="16" y1="20" y2="20" />
+              <line x1="12" x2="3" y1="20" y2="20" />
+              <line x1="14" x2="14" y1="2" y2="6" />
+              <line x1="8" x2="8" y1="10" y2="14" />
+              <line x1="16" x2="16" y1="18" y2="22" />
+            </svg>
+            <span>Alat</span>
+            <svg class="utility-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
+
+          <div id="utility-menu-popover" class="utility-menu-popover hidden" role="menu" aria-labelledby="btn-utility-menu">
+            <button type="button" id="btn-toggle-theme" class="utility-menu-item" role="menuitem">
+              <span class="utility-menu-item-left">
+                <svg id="theme-icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2M12 20v2m-7.07-14.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2m-3.66-7.07-1.41 1.41M6.34 17.66l-1.41 1.41" />
+                </svg>
+                <svg id="theme-icon-moon" class="hidden" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+                </svg>
+                <span id="btn-toggle-theme-label">Mode Terang</span>
+              </span>
+            </button>
+
+            <button type="button" id="btn-theme-system" class="utility-menu-item" role="menuitemcheckbox" aria-checked="false">
+              <span class="utility-menu-item-left">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect width="20" height="14" x="2" y="3" rx="2" />
+                  <line x1="8" x2="16" y1="21" y2="21" />
+                  <line x1="12" x2="12" y1="17" y2="21" />
+                </svg>
+                <span>Ikuti Tema Sistem</span>
+              </span>
+              <span id="theme-system-active" class="utility-menu-active-tag hidden">Aktif</span>
+            </button>
+
+            <hr class="utility-menu-sep" aria-hidden="true">
+
+            <button type="button" id="btn-reprint-last" class="utility-menu-item" role="menuitem">
+              <span class="utility-menu-item-left">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+                  <path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6" />
+                  <rect width="12" height="8" x="6" y="14" rx="1" />
+                </svg>
+                <span>Cetak Ulang Struk</span>
+              </span>
+              <kbd class="kbd">F10</kbd>
+            </button>
+
+            <button type="button" id="btn-kick-drawer" class="utility-menu-item" role="menuitem">
+              <span class="utility-menu-item-left">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect width="20" height="12" x="2" y="6" rx="2" />
+                  <circle cx="12" cy="12" r="2" />
+                  <path d="M6 12h.01M18 12h.01" />
+                </svg>
+                <span>Buka Laci Kasir</span>
+              </span>
+              <kbd class="kbd">*</kbd>
+            </button>
+
+            <button type="button" id="btn-kiosk-toggle" class="utility-menu-item" role="menuitem">
+              <span class="utility-menu-item-left">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
+                </svg>
+                <span id="btn-kiosk-toggle-label">Mode Kiosk</span>
+              </span>
+            </button>
+
+            <hr class="utility-menu-sep" aria-hidden="true">
+
+            <button type="button" id="btn-open-launcher" class="utility-menu-item" role="menuitem">
+              <span class="utility-menu-item-left">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+                <span>Pengaturan Desktop</span>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div class="header-divider" aria-hidden="true"></div>
+
+        <div id="user-profile-pill" class="user-profile-pill" title="Kasir Offline">
+          <span id="user-initials" class="user-avatar-initials">CA</span>
+          <span id="user-display-name" class="user-display-name">Kasir</span>
+          <span id="scope-subtitle" class="visually-hidden">Memuat basis data lokal...</span>
+        </div>
       </div>
     </header>
 
-    <nav class="pos-tabbar" role="tablist" aria-label="Navigasi Modul Offline">
-      <button type="button" role="tab" id="tab-btn-pos" class="pos-tab" aria-selected="true" data-panel="panel-pos">
-        Kasir Tunai
-      </button>
-      <button type="button" role="tab" id="tab-btn-stock" class="pos-tab" aria-selected="false" data-panel="panel-stock">
-        Stok Lokal
-      </button>
-      <button type="button" role="tab" id="tab-btn-report" class="pos-tab" aria-selected="false" data-panel="panel-report">
-        Laporan Harian
-      </button>
-      <button type="button" role="tab" id="tab-btn-diag" class="pos-tab" aria-selected="false" data-panel="panel-diag">
-        Diagnostik &amp; Perangkat
-      </button>
-    </nav>
+    <!-- Tab 1: Kasir Tunai (Cart-First 2-Pane Matching Online POS) -->
+    <main id="panel-pos" role="tabpanel" aria-labelledby="tab-btn-pos">
+      <section id="cart-table-section" aria-label="Tabel Keranjang Belanja">
+        <div id="cart-table-footer">
+          <div id="barcode-input-container">
+            <form id="barcode-scan-form" autocomplete="off">
+              <svg class="barcode-leading-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" />
+                <path d="M8 7v10M12 7v10M17 7v10" />
+              </svg>
+              <label for="barcode-search-input" class="visually-hidden">Scan atau cari barcode produk</label>
+              <input
+                id="barcode-search-input"
+                type="text"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded="false"
+                aria-controls="barcode-search-results-dropdown"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="Scan barcode, ketik min. 2 huruf, atau klik ▾..."
+              >
+              <div class="barcode-trailing-actions">
+                <button type="button" id="btn-clear-search" class="input-icon-btn hidden" aria-label="Bersihkan pencarian">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+                <button type="button" id="btn-toggle-barcode-dropdown" class="input-icon-btn" tabindex="-1" aria-expanded="false" aria-label="Tampilkan daftar barang katalog" title="Buka pilihan barang katalog">
+                  <svg class="dropdown-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </button>
+              </div>
+              <button type="button" id="btn-search-submit" class="visually-hidden">Cari</button>
 
-    <!-- Tab 1: Kasir Tunai -->
-    <main id="panel-pos" class="pos-main" role="tabpanel" aria-labelledby="tab-btn-pos">
-      <section class="catalog-pane" aria-label="Pencarian dan katalog produk">
-        <div class="scan-bar">
-          <search>
-            <label for="barcode-search-input" class="hidden">Cari produk atau scan barcode</label>
-            <input
-              id="barcode-search-input"
-              type="search"
-              autocomplete="off"
-              spellcheck="false"
-              placeholder="Scan barcode atau ketik nama produk (F7)..."
-            >
-            <button type="button" id="btn-search-submit">Cari</button>
-          </search>
-          <button type="button" id="btn-read-scale">Ambil Berat</button>
-          <span id="scale-weight-badge" class="badge mono hidden">— kg</span>
-          <button type="button" id="btn-open-manual">+ Item Manual (Alt+N)</button>
+              <div id="barcode-search-results-dropdown" class="search-dropdown hidden" role="listbox" aria-label="Hasil pencarian produk">
+                <div class="search-dropdown-head">
+                  <span id="search-dropdown-title">Pilihan barang katalog</span>
+                  <span class="hint">Gunakan ↑↓ &amp; Enter</span>
+                </div>
+                <div id="search-dropdown-list" class="search-dropdown-list"></div>
+              </div>
+            </form>
+
+            <div class="cart-toolbar-actions">
+              <button type="button" id="btn-toggle-quick-pick" class="toolbar-btn" aria-pressed="false" title="Tampilkan / sembunyikan grid produk cepat">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect width="7" height="7" x="3" y="3" rx="1" />
+                  <rect width="7" height="7" x="14" y="3" rx="1" />
+                  <rect width="7" height="7" x="14" y="14" rx="1" />
+                  <rect width="7" height="7" x="3" y="14" rx="1" />
+                </svg>
+                <span>Katalog</span>
+              </button>
+
+              <button type="button" id="btn-open-manual" class="toolbar-btn" title="Tambah barang tanpa barcode / item manual [Alt+N]">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M5 12h14M12 5v14" />
+                </svg>
+                <span>Item Manual</span>
+              </button>
+
+              <button type="button" id="btn-hold-cart" class="toolbar-btn hidden" title="Tahan transaksi sementara">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10" />
+                  <line x1="10" x2="10" y1="15" y2="9" />
+                  <line x1="14" x2="14" y1="15" y2="9" />
+                </svg>
+                <span>Tahan</span>
+              </button>
+
+              <button type="button" id="btn-read-scale" class="toolbar-btn hidden" title="Baca berat timbangan digital">
+                <span>Ambil Berat</span>
+              </button>
+              <span id="scale-weight-badge" class="badge mono hidden">— kg</span>
+
+              <button type="button" id="btn-bulk-remove-cart" class="toolbar-btn toolbar-btn-danger hidden" title="Hapus item terpilih">
+                <span id="bulk-remove-label">Hapus (0)</span>
+              </button>
+
+              <button type="button" id="btn-clear-cart" class="toolbar-btn hidden" title="Kosongkan keranjang">
+                <span>Kosongkan</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 1-Click Held Carts Strip -->
+          <div id="held-carts-quick-strip" class="held-carts-strip hidden" role="region" aria-label="Antrean transaksi ditahan">
+            <span class="held-carts-label" id="held-carts-label">Antrean (0):</span>
+            <div id="held-carts-list" style="display: inline-flex; gap: 0.375rem;"></div>
+          </div>
         </div>
 
-        <section class="catalog-grid-panel" aria-labelledby="catalog-heading">
-          <div class="panel-head">
-            <h2 id="catalog-heading">Katalog Lokal</h2>
-            <span class="panel-meta mono" id="catalog-meta">0 produk</span>
+        <!-- Collapsible Quick-Pick Product Grid -->
+        <section id="quick-pick-panel" class="hidden" aria-label="Katalog produk cepat">
+          <div class="quick-pick-bar">
+            <div id="quick-pick-categories" class="quick-pick-cats"></div>
+            <div class="quick-pick-right-meta">
+              <span class="pos-mouse-only">Klik kanan: −1 ·</span>
+              <span id="catalog-meta" class="mono">0 produk</span>
+              <button type="button" id="btn-refresh-catalog" class="input-icon-btn" title="Muat ulang katalog lokal" aria-label="Muat ulang katalog lokal">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+                  <path d="M21 3v5h-5" />
+                </svg>
+              </button>
+            </div>
           </div>
-          <div class="catalog-list" id="catalog-list"></div>
+          <div id="catalog-list" class="quick-pick-grid"></div>
         </section>
+
+        <!-- 6-Column Cart Table Header -->
+        <header id="cart-table-header" class="cart-table-view">
+          <div class="col-check">
+            <input id="checkbox-select-all-cart" type="checkbox" class="cart-checkbox hidden" aria-label="Pilih semua baris keranjang">
+          </div>
+          <div>Barcode</div>
+          <div>Nama item</div>
+          <div class="col-center">Qty</div>
+          <div class="col-right mono">Harga</div>
+          <div class="col-right col-subtotal-head mono">Subtotal</div>
+        </header>
+
+        <!-- Cart Item Rows -->
+        <div id="cart-list" role="region" aria-label="Daftar Barang Kasir"></div>
       </section>
 
-      <aside class="checkout-pane" aria-label="Keranjang dan pembayaran tunai">
-        <div class="panel-head" style="border-radius: 8px; border: 1px solid var(--outline);">
-          <h2>Keranjang Tunai</h2>
-          <button type="button" id="btn-clear-cart">Kosongkan</button>
+      <!-- Right Pane: Pure PaymentPanel (Matches Online PaymentPanel.tsx) -->
+      <aside id="payment-panel-sidebar" aria-label="Panel Pembayaran Tunai">
+        <div id="payment-panel-container">
+          <!-- Hero Total -->
+          <section class="pos-payment-total" aria-label="Ringkasan Total Harga">
+            <div id="summary-subtotal-row" class="total-sub-row hidden">
+              <span>Subtotal</span>
+              <span id="summary-subtotal" class="mono">Rp 0</span>
+            </div>
+            <div id="summary-discount-row" class="total-sub-row is-discount hidden">
+              <span>Diskon</span>
+              <span id="summary-discount-display" class="mono">- Rp 0</span>
+            </div>
+            <div class="total-hero-row">
+              <span class="total-hero-label">Total bayar</span>
+              <output id="summary-total" aria-live="polite">Rp 0</output>
+            </div>
+          </section>
+
+          <!-- Loyalty Member Disclosure (Collapsed 1-Line Default) -->
+          <button
+            type="button"
+            id="pos-loyalty-disclosure-btn"
+            class="pos-payment-group loyalty-disclosure-btn"
+            aria-expanded="false"
+            aria-controls="pos-loyalty-expanded-panel"
+          >
+            <span class="disclosure-left">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="8" r="6" />
+                <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11" />
+              </svg>
+              <span>Member stempel</span>
+            </span>
+            <span class="disclosure-right">
+              <kbd class="kbd">Alt+M</kbd>
+              <span class="disclosure-plus">+</span>
+            </span>
+          </button>
+
+          <!-- Expanded In-Flow Loyalty Lookup Panel -->
+          <div id="pos-loyalty-expanded-panel" class="loyalty-expanded-panel hidden">
+            <div class="loyalty-expanded-inner">
+              <div class="loyalty-expanded-head">
+                <label for="customer-search-input">Member stempel</label>
+                <button type="button" id="btn-close-loyalty" class="input-icon-btn" aria-label="Tutup pencarian member">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+              <div class="loyalty-search-row">
+                <input
+                  id="customer-search-input"
+                  type="search"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="Cari HP / nama member..."
+                >
+                <button type="button" id="btn-search-customer" class="btn">Cari</button>
+              </div>
+              <div id="customer-results-list" class="customer-results hidden"></div>
+              <div id="loyalty-earn-preview" class="hint">
+                Kaitkan member untuk catat stempel saat sinkron (penukaran hadiah hanya online).
+              </div>
+            </div>
+          </div>
+
+          <!-- Attached Loyalty Member Card -->
+          <div id="selected-customer-box" class="pos-payment-group hidden">
+            <div class="selected-customer-card">
+              <div class="selected-customer-head">
+                <div class="selected-customer-name-wrap">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="8" r="6" />
+                    <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11" />
+                  </svg>
+                  <strong id="selected-customer-name">—</strong>
+                </div>
+                <button type="button" id="btn-clear-customer" class="input-icon-btn" aria-label="Lepas member">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+              <div class="summary-row" style="font-size: 0.6875rem;">
+                <span id="selected-customer-stamps" class="mono">0 stempel</span>
+                <span class="hint" style="font-size: 0.6875rem;">Catat saat sinkron</span>
+              </div>
+              <div id="selected-customer-stamp-dots"></div>
+            </div>
+          </div>
+
+          <!-- Discount Disclosure (<details>, Collapsed Default) -->
+          <details id="pos-discount-details" class="pos-payment-group pos-discount">
+            <summary class="pos-discount-summary">
+              <span id="discount-summary-label">Tambahkan diskon</span>
+              <span id="discount-summary-val">+</span>
+            </summary>
+            <div class="pos-discount-body">
+              <div class="money-input-wrap">
+                <span class="money-prefix">Rp</span>
+                <input
+                  id="input-discount"
+                  type="text"
+                  inputmode="numeric"
+                  aria-label="Diskon dalam rupiah (Maks 25% / Promo Aktif)"
+                  placeholder="0"
+                >
+                <button type="button" id="btn-clear-discount" class="money-clear-btn hidden" aria-label="Hapus diskon">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+              <div class="discount-preset-grid">
+                <button type="button" class="preset-chip-btn btn-discount-preset" data-discount-nominal="2000">2k</button>
+                <button type="button" class="preset-chip-btn btn-discount-preset" data-discount-nominal="5000">5k</button>
+                <button type="button" class="preset-chip-btn btn-discount-preset" data-discount-nominal="10000">10k</button>
+                <button type="button" class="preset-chip-btn btn-discount-preset" data-discount-pct="5">5%</button>
+                <button type="button" class="preset-chip-btn btn-discount-preset" data-discount-pct="10">10%</button>
+              </div>
+              <div id="offline-promo-pills" class="promo-pills-row"></div>
+            </div>
+          </details>
+
+          <!-- Payment Method 3-Col Tabs -->
+          <div class="pos-payment-group">
+            <div class="method-group-head">
+              <span>Metode pembayaran</span>
+              <span class="offline-only-tag">Tunai saja</span>
+            </div>
+            <div class="method-grid">
+              <button type="button" class="method-btn" aria-pressed="true">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect width="20" height="12" x="2" y="6" rx="2" />
+                  <circle cx="12" cy="12" r="2" />
+                  <path d="M6 12h.01M18 12h.01" />
+                </svg>
+                <span>Tunai</span>
+              </button>
+              <button type="button" class="method-btn" disabled title="QRIS memerlukan koneksi internet">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect width="5" height="5" x="3" y="3" rx="1" />
+                  <rect width="5" height="5" x="16" y="3" rx="1" />
+                  <rect width="5" height="5" x="3" y="16" rx="1" />
+                  <path d="M21 16h-3a2 2 0 0 0-2 2v3M21 21v.01M12 7v3a2 2 0 0 1-2 2H7M3 12h.01M12 3h.01M12 16v.01M16 12h1M21 12v.01M12 21v-1" />
+                </svg>
+                <span>QRIS</span>
+              </button>
+              <button type="button" class="method-btn" disabled title="Pembayaran gabungan memerlukan koneksi internet">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6" />
+                  <path d="M18.09 10.37A6 6 0 1 1 10.34 18M7 6h1v4" />
+                </svg>
+                <span>Gabungan</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Cash Input + 3x2 Quick Cash Grid + Kembalian -->
+          <div class="pos-payment-group cash-group">
+            <label for="input-cash-received" class="cash-group-label">Uang diterima</label>
+            <div class="money-input-wrap">
+              <span class="money-prefix">Rp</span>
+              <input
+                id="input-cash-received"
+                type="text"
+                inputmode="numeric"
+                enterkeyhint="done"
+                aria-label="Uang tunai diterima (F9)"
+                placeholder="0"
+              >
+            </div>
+
+            <div id="quick-cash-grid" class="quick-cash-grid">
+              <button type="button" id="btn-exact-cash" class="quick-cash-btn" data-amount="5000">5k</button>
+              <button type="button" class="quick-cash-btn btn-cash-preset" data-amount="10000">10k</button>
+              <button type="button" class="quick-cash-btn btn-cash-preset" data-amount="20000">20k</button>
+              <button type="button" class="quick-cash-btn btn-cash-preset" data-amount="50000">50k</button>
+              <button type="button" class="quick-cash-btn btn-cash-preset" data-amount="100000">100k</button>
+              <button type="button" class="quick-cash-btn btn-cash-preset" data-amount="200000">200k</button>
+            </div>
+
+            <div class="change-row">
+              <span class="change-label">Kembalian</span>
+              <span id="summary-change">—</span>
+            </div>
+          </div>
         </div>
 
-        <div class="cart-list" id="cart-list"></div>
-
-        <!-- Attach-to-Earn Loyalty Member Picker (Redemption strictly online-only) -->
-        <section class="loyalty-box" aria-label="Member kartu stempel">
-          <div class="loyalty-search-row">
-            <label for="customer-search-input" class="hidden">Cari member nama atau no HP</label>
-            <input
-              id="customer-search-input"
-              type="search"
-              autocomplete="off"
-              spellcheck="false"
-              placeholder="Cari member stempel (nama / HP)..."
-            >
-            <button type="button" id="btn-search-customer">Cari</button>
-          </div>
-          <div id="customer-results-list" class="customer-results hidden"></div>
-          <div id="selected-customer-box" class="selected-customer hidden">
-            <div>
-              <strong id="selected-customer-name">—</strong>
-              <div class="hint mono" id="selected-customer-stamps">0 stempel</div>
-            </div>
-            <button type="button" id="btn-clear-customer" class="qty-btn" aria-label="Lepas member">×</button>
-          </div>
-          <div id="loyalty-earn-preview" class="hint">
-            Kaitkan member untuk catat stempel saat sinkron (penukaran hadiah hanya online).
-          </div>
-        </section>
-
-        <div class="summary-box">
-          <div class="summary-row">
-            <span>Subtotal</span>
-            <span class="mono" id="summary-subtotal">Rp 0</span>
-          </div>
-
-          <div class="field">
-            <label for="input-discount">Diskon Global (Maks 25% / Promo Aktif)</label>
-            <input
-              id="input-discount"
-              type="number"
-              min="0"
-              step="100"
-              value="0"
-            >
-          </div>
-
-          <div class="summary-row total">
-            <span>Total Tagihan</span>
-            <span class="mono" id="summary-total">Rp 0</span>
-          </div>
-
-          <div class="field">
-            <label for="input-cash-received">Uang Tunai Diterima (F9)</label>
-            <input
-              id="input-cash-received"
-              type="number"
-              min="0"
-              step="500"
-              placeholder="0"
-            >
-          </div>
-
-          <div class="quick-cash-row">
-            <button type="button" id="btn-exact-cash">Uang Pas (Alt+A)</button>
-            <button type="button" class="btn-cash-preset" data-amount="10000">10rb</button>
-            <button type="button" class="btn-cash-preset" data-amount="20000">20rb</button>
-            <button type="button" class="btn-cash-preset" data-amount="50000">50rb</button>
-            <button type="button" class="btn-cash-preset" data-amount="100000">100rb</button>
-          </div>
-
-          <div class="summary-row">
-            <span>Kembalian</span>
-            <span class="mono" id="summary-change">Rp 0</span>
-          </div>
-
-          <div class="pay-actions">
-            <button type="button" id="btn-pay-cash" class="primary">Bayar Tunai Offline (Alt+P)</button>
-          </div>
-          <p class="hint" style="margin: 0;">
-            Mode offline mendukung pembayaran Tunai saja. Keluar Kiosk: Ctrl+Shift+K.
-          </p>
+        <!-- Bottom Pinned Primary CTA -->
+        <div class="payment-cta-wrap">
+          <div id="cash-shortfall-hint" class="cash-shortfall-hint hidden"></div>
+          <button type="button" id="btn-pay-cash" disabled>
+            <span id="btn-pay-cash-label">Proses Bayar</span>
+            <kbd class="cta-kbd" aria-hidden="true">↵</kbd>
+          </button>
         </div>
       </aside>
     </main>
@@ -168,9 +528,9 @@
     <!-- Tab 2: Stok Lokal (Read-Only) -->
     <section id="panel-stock" class="tab-panel-view hidden" role="tabpanel" aria-labelledby="tab-btn-stock" hidden>
       <div class="subpanel-card">
-        <div class="scan-bar">
-          <search>
-            <label for="stock-search-input" class="hidden">Filter stok produk lokal</label>
+        <div class="subpanel-toolbar">
+          <div class="subpanel-search-form">
+            <label for="stock-search-input" class="visually-hidden">Filter stok produk lokal</label>
             <input
               id="stock-search-input"
               type="search"
@@ -178,8 +538,8 @@
               spellcheck="false"
               placeholder="Filter nama atau barcode produk..."
             >
-            <button type="button" id="btn-refresh-stock">Muat Ulang</button>
-          </search>
+            <button type="button" id="btn-refresh-stock" class="btn">Muat Ulang</button>
+          </div>
           <span class="badge mono" id="stock-total-sku">0 SKU</span>
           <span class="badge mono" id="stock-low-count" data-tone="warning">0 menipis</span>
         </div>
@@ -207,12 +567,12 @@
     <!-- Tab 3: Laporan Harian Lokal (WIB) -->
     <section id="panel-report" class="tab-panel-view hidden" role="tabpanel" aria-labelledby="tab-btn-report" hidden>
       <div class="subpanel-card">
-        <div class="panel-head" style="border: 1px solid var(--outline); border-radius: 10px;">
+        <div class="panel-head">
           <div>
             <h2>Ringkasan Penjualan Tunai Lokal (WIB)</h2>
             <span class="hint mono" id="report-date-wib">—</span>
           </div>
-          <button type="button" id="btn-refresh-report">Perbarui Laporan</button>
+          <button type="button" id="btn-refresh-report" class="btn">Perbarui Laporan</button>
         </div>
 
         <div class="kpi-strip">
@@ -258,12 +618,12 @@
     <!-- Tab 4: Diagnostik & Perangkat -->
     <section id="panel-diag" class="tab-panel-view hidden" role="tabpanel" aria-labelledby="tab-btn-diag" hidden>
       <div class="subpanel-card">
-        <div class="panel-head" style="border: 1px solid var(--outline); border-radius: 10px;">
+        <div class="panel-head">
           <h2>Status Perangkat Keras, Kiosk &amp; Log Lokal</h2>
           <div class="header-actions">
-            <button type="button" id="btn-diag-toggle-display">Layar Pelanggan</button>
-            <button type="button" id="btn-diag-tare-scale">Tare Timbangan</button>
-            <button type="button" id="btn-diag-refresh" class="primary">Muat Ulang</button>
+            <button type="button" id="btn-diag-toggle-display" class="btn">Layar Pelanggan</button>
+            <button type="button" id="btn-diag-tare-scale" class="btn">Tare Timbangan</button>
+            <button type="button" id="btn-diag-refresh" class="btn btn-primary">Muat Ulang</button>
           </div>
         </div>
 
@@ -296,6 +656,29 @@
         </div>
       </div>
     </section>
+
+    <!-- Bottom 36px Shortcut Footer (Matches Online AppShell) -->
+    <footer id="pos-footer" role="contentinfo" aria-label="Status Pintasan Keyboard">
+      <nav class="footer-shortcuts" aria-label="Pintasan Tombol Cepat">
+        <button type="button" id="btn-footer-f7" class="footer-shortcut-btn">
+          <kbd class="kbd">F7</kbd>
+          <span>Cari</span>
+        </button>
+        <button type="button" id="btn-footer-altn" class="footer-shortcut-btn">
+          <kbd class="kbd">Alt+N</kbd>
+          <span>Item Manual</span>
+        </button>
+        <button type="button" id="btn-footer-f10" class="footer-shortcut-btn">
+          <kbd class="kbd">F10</kbd>
+          <span>Cetak Ulang</span>
+        </button>
+        <button type="button" id="btn-footer-esc" class="footer-shortcut-btn">
+          <kbd class="kbd">ESC</kbd>
+          <span>Batal</span>
+        </button>
+      </nav>
+      <div class="footer-version">Fahinex POS · Mode Offline</div>
+    </footer>
   </div>
 
   <div id="toast-bar" class="toast-bar hidden" role="status" aria-live="polite"></div>
@@ -304,7 +687,7 @@
   <dialog id="manual-item-dialog" aria-labelledby="manual-dialog-title">
     <div class="dialog-head">
       <h1 id="manual-dialog-title">Tambah Item Manual (Tanpa Barcode)</h1>
-      <button type="button" id="btn-close-manual">Tutup</button>
+      <button type="button" id="btn-close-manual" class="btn">Tutup</button>
     </div>
     <form id="manual-item-form">
       <div class="dialog-body">
@@ -319,13 +702,13 @@
           </div>
           <div class="field">
             <label for="manual-price">Harga Satuan (Rp)</label>
-            <input id="manual-price" type="number" min="1" step="100" required placeholder="5000">
+            <input id="manual-price" type="number" min="1" step="1" required placeholder="5000">
           </div>
         </div>
       </div>
       <div class="dialog-foot">
-        <button type="button" id="btn-cancel-manual">Batal</button>
-        <button type="submit" class="primary">Tambahkan ke Keranjang</button>
+        <button type="button" id="btn-cancel-manual" class="btn">Batal</button>
+        <button type="submit" class="btn btn-primary">Tambahkan ke Keranjang</button>
       </div>
     </form>
   </dialog>
@@ -334,7 +717,7 @@
   <dialog id="outbox-dialog" aria-labelledby="outbox-dialog-title">
     <div class="dialog-head">
       <h1 id="outbox-dialog-title">Antrean Outbox &amp; Sinkronisasi</h1>
-      <button type="button" id="btn-close-outbox">Tutup</button>
+      <button type="button" id="btn-close-outbox" class="btn">Tutup</button>
     </div>
     <div class="dialog-body">
       <section class="sync-panel" aria-label="Status dan kontrol sinkronisasi">
@@ -362,7 +745,7 @@
             </div>
           </div>
           <div style="margin-top: 8px; display: flex; justify-content: flex-end;">
-            <button type="submit" id="btn-sync-login" class="primary">Login &amp; Sinkron Awal</button>
+            <button type="submit" id="btn-sync-login" class="btn btn-primary">Login &amp; Sinkron Awal</button>
           </div>
         </form>
 
@@ -375,13 +758,13 @@
               <label for="shift-starting-cash">Modal Awal Kas Laci (Rp)</label>
               <input id="shift-starting-cash" type="number" min="0" step="1000" value="0" required>
             </div>
-            <button type="submit" id="btn-open-shift" class="primary">Buka Shift di Server</button>
+            <button type="submit" id="btn-open-shift" class="btn btn-primary">Buka Shift di Server</button>
           </div>
         </form>
 
         <div class="header-actions">
-          <button type="button" id="btn-sync-now" class="primary">Sinkronkan Sekarang</button>
-          <button type="button" id="btn-sync-logout" class="danger hidden">Logout &amp; Hapus Katalog</button>
+          <button type="button" id="btn-sync-now" class="btn btn-primary">Sinkronkan Sekarang</button>
+          <button type="button" id="btn-sync-logout" class="btn btn-danger hidden">Logout &amp; Hapus Katalog</button>
         </div>
         <div class="hint" id="sync-status-message"></div>
       </section>
@@ -389,7 +772,7 @@
       <div id="outbox-entries-list" style="display: flex; flex-direction: column; gap: 8px;"></div>
     </div>
     <div class="dialog-foot">
-      <button type="button" id="btn-done-outbox">Selesai</button>
+      <button type="button" id="btn-done-outbox" class="btn">Selesai</button>
     </div>
   </dialog>
 

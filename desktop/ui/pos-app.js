@@ -4,6 +4,16 @@
   var MAX_OFFLINE_MANUAL_DISCOUNT_PCT = 25;
   var PERCENT_DIVISOR = 100;
   var SEARCH_DEBOUNCE_MS = 180;
+  var KASIR_SEARCH_MIN_CHARS = 2;
+  var KASIR_DROPDOWN_LIMIT = 20;
+  var LOW_STOCK_THRESHOLD = 5;
+  var BARCODE_DEDUP_MS = 400;
+  var MAX_SEGMENT_DOTS = 10;
+  var QUICK_PICK_STORAGE_KEY = 'pos_quick_pick_open';
+  var HELD_CARTS_PREFIX = 'fahinex_offline_held_carts:';
+  var THEME_STORAGE_KEY = 'theme';
+  var DEFAULT_QUICK_CASH = [5000, 10000, 20000, 50000, 100000, 200000];
+  var QUICK_CASH_THRESHOLDS = [1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000];
 
   var state = {
     scopeKey: 'default',
@@ -21,8 +31,15 @@
       synced_count: 0,
     },
     catalog: [],
+    catalogCategory: 'Semua',
+    quickPickOpen: false,
+    searchResults: [],
+    searchSelectedIdx: -1,
+    browseAllOpen: false,
     discounts: [],
     cart: [],
+    selectedCartIds: [],
+    heldCarts: [],
     discount: 0,
     lastReceipt: null,
     kioskState: null,
@@ -30,32 +47,50 @@
     loyaltyProgram: null,
     selectedCustomer: null,
     customerResults: [],
+    loyaltyExpanded: false,
     stockItems: [],
     localReport: null,
     activeTab: 'panel-pos',
+    utilityMenuOpen: false,
+    themePreference: 'dark',
+    resolvedTheme: 'dark',
     secondaryDisplayOpen: false,
     lastBarcodeScan: { code: '', at: 0 },
     busyCheckout: false,
     busySync: false,
   };
 
-  var LOW_STOCK_THRESHOLD = 5;
-  var BARCODE_DEDUP_MS = 400;
-
   var searchTimer = null;
+  var dropdownTimer = null;
+  var stockSearchTimer = null;
   var toastTimer = null;
+  var clockTimer = null;
 
   var el = {
     storeTitle: document.getElementById('store-title'),
     scopeSubtitle: document.getElementById('scope-subtitle'),
     offlineModeBadge: document.getElementById('offline-mode-badge'),
+    headerClock: document.getElementById('pos-header-clock'),
     outboxCount: document.getElementById('outbox-count'),
     btnOpenOutbox: document.getElementById('btn-open-outbox'),
+    btnCheckOnline: document.getElementById('btn-check-online'),
+    utilityMenuContainer: document.getElementById('utility-menu-container'),
+    btnUtilityMenu: document.getElementById('btn-utility-menu'),
+    utilityMenuPopover: document.getElementById('utility-menu-popover'),
+    btnToggleTheme: document.getElementById('btn-toggle-theme'),
+    btnToggleThemeLabel: document.getElementById('btn-toggle-theme-label'),
+    themeIconSun: document.getElementById('theme-icon-sun'),
+    themeIconMoon: document.getElementById('theme-icon-moon'),
+    btnThemeSystem: document.getElementById('btn-theme-system'),
+    themeSystemActive: document.getElementById('theme-system-active'),
     btnReprintLast: document.getElementById('btn-reprint-last'),
     btnKickDrawer: document.getElementById('btn-kick-drawer'),
     btnKioskToggle: document.getElementById('btn-kiosk-toggle'),
-    btnCheckOnline: document.getElementById('btn-check-online'),
+    btnKioskToggleLabel: document.getElementById('btn-kiosk-toggle-label'),
     btnOpenLauncher: document.getElementById('btn-open-launcher'),
+    userProfilePill: document.getElementById('user-profile-pill'),
+    userInitials: document.getElementById('user-initials'),
+    userDisplayName: document.getElementById('user-display-name'),
     tabBtnPos: document.getElementById('tab-btn-pos'),
     tabBtnStock: document.getElementById('tab-btn-stock'),
     tabBtnReport: document.getElementById('tab-btn-report'),
@@ -64,30 +99,66 @@
     panelStock: document.getElementById('panel-stock'),
     panelReport: document.getElementById('panel-report'),
     panelDiag: document.getElementById('panel-diag'),
+    barcodeScanForm: document.getElementById('barcode-scan-form'),
     searchInput: document.getElementById('barcode-search-input'),
+    btnClearSearch: document.getElementById('btn-clear-search'),
+    btnToggleBarcodeDropdown: document.getElementById('btn-toggle-barcode-dropdown'),
     btnSearchSubmit: document.getElementById('btn-search-submit'),
+    searchDropdown: document.getElementById('barcode-search-results-dropdown'),
+    searchDropdownTitle: document.getElementById('search-dropdown-title'),
+    searchDropdownList: document.getElementById('search-dropdown-list'),
+    btnToggleQuickPick: document.getElementById('btn-toggle-quick-pick'),
+    quickPickPanel: document.getElementById('quick-pick-panel'),
+    quickPickCategories: document.getElementById('quick-pick-categories'),
+    btnRefreshCatalog: document.getElementById('btn-refresh-catalog'),
     btnReadScale: document.getElementById('btn-read-scale'),
     scaleWeightBadge: document.getElementById('scale-weight-badge'),
     btnOpenManual: document.getElementById('btn-open-manual'),
+    btnHoldCart: document.getElementById('btn-hold-cart'),
+    btnBulkRemoveCart: document.getElementById('btn-bulk-remove-cart'),
+    bulkRemoveLabel: document.getElementById('bulk-remove-label'),
+    heldCartsStrip: document.getElementById('held-carts-quick-strip'),
+    heldCartsLabel: document.getElementById('held-carts-label'),
+    heldCartsList: document.getElementById('held-carts-list'),
+    checkboxSelectAllCart: document.getElementById('checkbox-select-all-cart'),
     catalogMeta: document.getElementById('catalog-meta'),
     catalogList: document.getElementById('catalog-list'),
     cartList: document.getElementById('cart-list'),
     btnClearCart: document.getElementById('btn-clear-cart'),
+    loyaltyDisclosureBtn: document.getElementById('pos-loyalty-disclosure-btn'),
+    loyaltyExpandedPanel: document.getElementById('pos-loyalty-expanded-panel'),
+    btnCloseLoyalty: document.getElementById('btn-close-loyalty'),
     customerSearchInput: document.getElementById('customer-search-input'),
     btnSearchCustomer: document.getElementById('btn-search-customer'),
     customerResultsList: document.getElementById('customer-results-list'),
     selectedCustomerBox: document.getElementById('selected-customer-box'),
     selectedCustomerName: document.getElementById('selected-customer-name'),
     selectedCustomerStamps: document.getElementById('selected-customer-stamps'),
+    selectedCustomerStampDots: document.getElementById('selected-customer-stamp-dots'),
     btnClearCustomer: document.getElementById('btn-clear-customer'),
     loyaltyEarnPreview: document.getElementById('loyalty-earn-preview'),
+    summarySubtotalRow: document.getElementById('summary-subtotal-row'),
     summarySubtotal: document.getElementById('summary-subtotal'),
+    summaryDiscountRow: document.getElementById('summary-discount-row'),
+    summaryDiscountDisplay: document.getElementById('summary-discount-display'),
+    discountSummaryLabel: document.getElementById('discount-summary-label'),
+    discountSummaryVal: document.getElementById('discount-summary-val'),
+    discountDetails: document.getElementById('pos-discount-details'),
     inputDiscount: document.getElementById('input-discount'),
+    btnClearDiscount: document.getElementById('btn-clear-discount'),
+    offlinePromoPills: document.getElementById('offline-promo-pills'),
     summaryTotal: document.getElementById('summary-total'),
     inputCashReceived: document.getElementById('input-cash-received'),
+    quickCashGrid: document.getElementById('quick-cash-grid'),
     btnExactCash: document.getElementById('btn-exact-cash'),
     summaryChange: document.getElementById('summary-change'),
+    cashShortfallHint: document.getElementById('cash-shortfall-hint'),
     btnPayCash: document.getElementById('btn-pay-cash'),
+    btnPayCashLabel: document.getElementById('btn-pay-cash-label'),
+    btnFooterF7: document.getElementById('btn-footer-f7'),
+    btnFooterAltn: document.getElementById('btn-footer-altn'),
+    btnFooterF10: document.getElementById('btn-footer-f10'),
+    btnFooterEsc: document.getElementById('btn-footer-esc'),
     toastBar: document.getElementById('toast-bar'),
     manualDialog: document.getElementById('manual-item-dialog'),
     manualForm: document.getElementById('manual-item-form'),
@@ -142,8 +213,65 @@
     return typeof invoke === 'function' ? invoke : null;
   }
 
+  function safeStorageGet(key) {
+    try {
+      if (typeof localStorage === 'undefined' || !localStorage) return null;
+      return localStorage.getItem(key);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function safeStorageSet(key, value) {
+    try {
+      if (typeof localStorage === 'undefined' || !localStorage) return;
+      localStorage.setItem(key, value);
+    } catch (e) {}
+  }
+
+  function parseMoneyInput(raw) {
+    var digits = String(raw || '').replace(/[^0-9]/g, '');
+    if (!digits) return 0;
+    var num = Number(digits);
+    return Number.isFinite(num) && num > 0 ? Math.floor(num) : 0;
+  }
+
+  function formatMoneyInput(value) {
+    var n = Math.max(0, Math.round(Number(value) || 0));
+    return n > 0 ? n.toLocaleString('id-ID') : '';
+  }
+
   function formatRp(amount) {
     return 'Rp ' + Math.round(Number(amount) || 0).toLocaleString('id-ID');
+  }
+
+  function formatShortDenom(amount) {
+    if (amount >= 1000000) return (amount / 1000000) + 'jt';
+    if (amount >= 1000) return (amount / 1000) + 'k';
+    return String(amount);
+  }
+
+  function quickCashOptions(total) {
+    if (total <= 0) return DEFAULT_QUICK_CASH.slice();
+    var seen = {};
+    var opts = [];
+    function pushUnique(v) {
+      var rounded = Math.round(v);
+      if (rounded > 0 && !seen[rounded]) {
+        seen[rounded] = true;
+        opts.push(rounded);
+      }
+    }
+    pushUnique(total);
+    for (var i = 0; i < QUICK_CASH_THRESHOLDS.length; i += 1) {
+      var t = QUICK_CASH_THRESHOLDS[i];
+      var ceilVal = Math.ceil(total / t) * t;
+      if (ceilVal >= total) pushUnique(ceilVal);
+    }
+    opts.sort(function (a, b) {
+      return a - b;
+    });
+    return opts.slice(0, 6);
   }
 
   function showToast(message, tone) {
@@ -187,6 +315,114 @@
       '-' +
       hex.slice(20, 32)
     );
+  }
+
+  function createSvgIcon(paths, size) {
+    var s = size || 14;
+    if (typeof document.createElementNS !== 'function') {
+      var span = document.createElement('span');
+      span.textContent = '';
+      return span;
+    }
+    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('width', String(s));
+    svg.setAttribute('height', String(s));
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '2');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    for (var i = 0; i < paths.length; i += 1) {
+      var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', paths[i]);
+      svg.appendChild(path);
+    }
+    return svg;
+  }
+
+  function createTrashIcon(size) {
+    return createSvgIcon(
+      ['M3 6h18', 'M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6', 'M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2', 'M10 11v6', 'M14 11v6'],
+      size || 14
+    );
+  }
+
+  function createBarcodeIcon(size) {
+    return createSvgIcon(
+      ['M3 7V5a2 2 0 0 1 2-2h2', 'M17 3h2a2 2 0 0 1 2 2v2', 'M21 17v2a2 2 0 0 1-2 2h-2', 'M7 21H5a2 2 0 0 1-2-2v-2', 'M8 7v10', 'M12 7v10', 'M17 7v10'],
+      size || 22
+    );
+  }
+
+  // ── Theme Switcher (Dark / Light / System, MWG color-scheme sync) ──
+  function applyTheme(pref, persist) {
+    var normalized = pref === 'light' || pref === 'system' ? pref : 'dark';
+    var sysDark =
+      typeof window.matchMedia === 'function' &&
+      Boolean(window.matchMedia('(prefers-color-scheme: dark)').matches);
+    var resolved = normalized === 'system' ? (sysDark ? 'dark' : 'light') : normalized;
+    state.themePreference = normalized;
+    state.resolvedTheme = resolved;
+
+    if (persist) {
+      safeStorageSet(THEME_STORAGE_KEY, normalized);
+    }
+
+    if (typeof document.documentElement !== 'undefined' && document.documentElement && document.documentElement.classList) {
+      document.documentElement.classList.toggle('dark', resolved === 'dark');
+    }
+
+    if (typeof document.querySelector === 'function') {
+      var meta = document.querySelector('meta[name="color-scheme"]');
+      if (meta && typeof meta.setAttribute === 'function') {
+        meta.setAttribute('content', resolved);
+      }
+    }
+
+    if (el.btnToggleThemeLabel) {
+      el.btnToggleThemeLabel.textContent = resolved === 'dark' ? 'Mode Terang' : 'Mode Gelap';
+    }
+    if (el.themeIconSun) el.themeIconSun.classList.toggle('hidden', resolved !== 'dark');
+    if (el.themeIconMoon) el.themeIconMoon.classList.toggle('hidden', resolved === 'dark');
+    if (el.btnThemeSystem) {
+      el.btnThemeSystem.setAttribute('aria-checked', normalized === 'system' ? 'true' : 'false');
+    }
+    if (el.themeSystemActive) {
+      el.themeSystemActive.classList.toggle('hidden', normalized !== 'system');
+    }
+  }
+
+  function startClock() {
+    if (typeof document.documentElement === 'undefined' || !el.headerClock) return;
+    function tick() {
+      var now = new Date();
+      try {
+        var timeStr = now.toLocaleTimeString('en-US', { hour12: false });
+        var dateStr = now.toLocaleDateString('id-ID', {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        });
+        el.headerClock.textContent = timeStr + ' | ' + dateStr;
+      } catch (e) {
+        el.headerClock.textContent = now.toTimeString().slice(0, 8);
+      }
+      clockTimer = setTimeout(tick, 1000);
+    }
+    if (clockTimer) clearTimeout(clockTimer);
+    tick();
+  }
+
+  function setUtilityMenuOpen(open) {
+    state.utilityMenuOpen = Boolean(open);
+    if (el.btnUtilityMenu) {
+      el.btnUtilityMenu.setAttribute('aria-expanded', state.utilityMenuOpen ? 'true' : 'false');
+    }
+    if (el.utilityMenuPopover) {
+      el.utilityMenuPopover.classList.toggle('hidden', !state.utilityMenuOpen);
+    }
   }
 
   // Exact price & discount parity with app/lib/pos/cart-stock.ts
@@ -260,6 +496,124 @@
     return Math.round(total * 100) / 100;
   }
 
+  function getInCartQtyById() {
+    var map = {};
+    for (var i = 0; i < state.cart.length; i += 1) {
+      var it = state.cart[i];
+      if (!it.is_manual && it.id) {
+        map[it.id] = (map[it.id] || 0) + Number(it.qty || 0);
+      }
+    }
+    return map;
+  }
+
+  function loadHeldCarts() {
+    var raw = safeStorageGet(HELD_CARTS_PREFIX + state.scopeKey);
+    if (!raw) {
+      state.heldCarts = [];
+      return;
+    }
+    try {
+      var parsed = JSON.parse(raw);
+      state.heldCarts = Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      state.heldCarts = [];
+    }
+  }
+
+  function saveHeldCarts() {
+    safeStorageSet(HELD_CARTS_PREFIX + state.scopeKey, JSON.stringify(state.heldCarts));
+  }
+
+  function renderHeldCarts() {
+    if (!el.heldCartsStrip || !el.heldCartsList || !el.heldCartsLabel) return;
+    if (state.heldCarts.length === 0) {
+      el.heldCartsStrip.classList.add('hidden');
+      el.heldCartsList.replaceChildren();
+      return;
+    }
+    el.heldCartsStrip.classList.remove('hidden');
+    el.heldCartsLabel.textContent = 'Antrean (' + state.heldCarts.length + '):';
+    var chips = state.heldCarts.map(function (entry) {
+      var wrap = document.createElement('div');
+      wrap.className = 'held-cart-chip';
+
+      var itemCount = 0;
+      for (var i = 0; i < entry.items.length; i += 1) {
+        itemCount += Number(entry.items[i].qty || 0);
+      }
+
+      var restoreBtn = document.createElement('button');
+      restoreBtn.type = 'button';
+      restoreBtn.className = 'held-cart-restore-btn';
+      restoreBtn.setAttribute(
+        'title',
+        'Klik untuk pulihkan "' + entry.label + '" (' + itemCount + ' item · ' + formatRp(entry.total) + ')'
+      );
+      restoreBtn.textContent =
+        entry.label + ' · ' + itemCount + ' item · ' + formatRp(entry.total);
+      restoreBtn.addEventListener('click', function () {
+        if (state.cart.length > 0) {
+          showToast('Selesaikan atau tahan keranjang aktif terlebih dahulu.', 'warning');
+          return;
+        }
+        state.cart = Array.isArray(entry.items) ? entry.items.slice() : [];
+        state.discount = Number(entry.discount || 0);
+        el.inputDiscount.value = formatMoneyInput(state.discount);
+        state.selectedCartIds = [];
+        state.heldCarts = state.heldCarts.filter(function (h) {
+          return h.id !== entry.id;
+        });
+        saveHeldCarts();
+        renderHeldCarts();
+        renderCart();
+        showToast('Transaksi "' + entry.label + '" dipulihkan.', 'info');
+      });
+
+      var delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'held-cart-delete-btn';
+      delBtn.setAttribute('aria-label', 'Tutup dan hapus ' + entry.label);
+      delBtn.textContent = '×';
+      delBtn.addEventListener('click', function () {
+        state.heldCarts = state.heldCarts.filter(function (h) {
+          return h.id !== entry.id;
+        });
+        saveHeldCarts();
+        renderHeldCarts();
+        showToast('Antrean "' + entry.label + '" dihapus.', 'info');
+      });
+
+      wrap.appendChild(restoreBtn);
+      wrap.appendChild(delBtn);
+      return wrap;
+    });
+    el.heldCartsList.replaceChildren.apply(el.heldCartsList, chips);
+  }
+
+  function handleHoldCurrentCart() {
+    if (state.cart.length === 0) return;
+    var subtotal = getCartSubtotal();
+    var total = Math.max(0, Math.round((subtotal - state.discount) * 100) / 100);
+    var nextNum = state.heldCarts.length + 1;
+    var nowStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    state.heldCarts.push({
+      id: 'hold-' + Date.now(),
+      label: 'Tahan #' + nextNum + ' (' + nowStr + ')',
+      items: state.cart.slice(),
+      discount: state.discount,
+      total: total,
+    });
+    saveHeldCarts();
+    state.cart = [];
+    state.discount = 0;
+    state.selectedCartIds = [];
+    el.inputDiscount.value = '';
+    renderHeldCarts();
+    renderCart();
+    showToast('Transaksi diparkir sementara.', 'info');
+  }
+
   function addCatalogProductToCart(product) {
     var maxStock = Math.max(0, Math.floor(Number(product.effective_stock || 0)));
     if (maxStock <= 0) {
@@ -321,6 +675,14 @@
     renderCart();
   }
 
+  function decrementProductById(productId) {
+    var idx = state.cart.findIndex(function (item) {
+      return !item.is_manual && item.id === productId;
+    });
+    if (idx < 0) return;
+    updateCartItemQty(idx, state.cart[idx].qty - 1);
+  }
+
   function updateCartItemQty(index, requestedQty) {
     var item = state.cart[index];
     if (!item) return;
@@ -355,19 +717,38 @@
     var storeName =
       (state.storeSettings && state.storeSettings.store_name) ||
       (state.activeScope && state.activeScope.tenant_name) ||
-      'Fahinex POS Offline';
+      'Fahinex POS';
     el.storeTitle.textContent = storeName;
 
+    var userLabel = 'Kasir';
     if (state.paired && state.activeScope) {
       var outletLabel = state.activeScope.outlet_name || state.activeScope.outlet_id;
-      var userLabel = state.activeScope.full_name || state.activeScope.username || 'Kasir';
+      userLabel = state.activeScope.full_name || state.activeScope.username || 'Kasir';
       el.scopeSubtitle.textContent =
         outletLabel + ' · ' + userLabel + ' (' + state.scopeKey + ')';
-      el.offlineModeBadge.textContent = 'Mode Offline · Katalog Lokal';
+      if (el.userProfilePill) {
+        el.userProfilePill.setAttribute('title', outletLabel + ' · ' + userLabel);
+      }
+      el.offlineModeBadge.textContent = 'Offline · Lokal';
     } else {
       el.scopeSubtitle.textContent =
         'Belum dipasangkan (scope: default) — item manual tersedia';
-      el.offlineModeBadge.textContent = 'Offline Cold-Start · Tunai';
+      if (el.userProfilePill) {
+        el.userProfilePill.setAttribute('title', 'Belum dipasangkan — mode manual tersedia');
+      }
+      el.offlineModeBadge.textContent = 'Offline';
+    }
+
+    if (el.userDisplayName) {
+      el.userDisplayName.textContent = userLabel;
+    }
+    if (el.userInitials) {
+      var words = String(userLabel).trim().split(/\s+/);
+      var initials =
+        words.length >= 2
+          ? (words[0].charAt(0) + words[1].charAt(0)).toUpperCase()
+          : String(userLabel).slice(0, 2).toUpperCase();
+      el.userInitials.textContent = initials || 'CA';
     }
 
     var pendingTotal =
@@ -375,53 +756,115 @@
       Number(state.outboxSummary.syncing_count || 0) +
       Number(state.outboxSummary.conflict_count || 0) +
       Number(state.outboxSummary.dead_letter_count || 0);
+    var hasConflict =
+      Number(state.outboxSummary.conflict_count || 0) +
+        Number(state.outboxSummary.dead_letter_count || 0) >
+      0;
     el.outboxCount.textContent = String(pendingTotal);
+    el.outboxCount.classList.toggle('has-pending', pendingTotal > 0 && !hasConflict);
+    el.outboxCount.classList.toggle('has-conflict', hasConflict);
 
     if (state.kioskState) {
-      el.btnKioskToggle.textContent = state.kioskState.kiosk_mode
-        ? 'Keluar Kiosk'
-        : 'Mode Kiosk';
+      var kioskLabel = state.kioskState.kiosk_mode ? 'Keluar Kiosk' : 'Mode Kiosk';
+      if (el.btnKioskToggleLabel) {
+        el.btnKioskToggleLabel.textContent = kioskLabel;
+      } else if (el.btnKioskToggle) {
+        el.btnKioskToggle.textContent = kioskLabel;
+      }
     }
   }
 
+  function renderQuickPickCategories() {
+    if (!el.quickPickCategories) return;
+    var catSet = { Semua: true };
+    var cats = ['Semua'];
+    for (var i = 0; i < state.catalog.length; i += 1) {
+      var c = String((state.catalog[i] && state.catalog[i].category) || '').trim();
+      if (c && !catSet[c]) {
+        catSet[c] = true;
+        cats.push(c);
+      }
+    }
+    if (!catSet[state.catalogCategory]) {
+      state.catalogCategory = 'Semua';
+    }
+    var pills = cats.map(function (cat) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'cat-pill';
+      b.setAttribute('aria-pressed', cat === state.catalogCategory ? 'true' : 'false');
+      b.textContent = cat;
+      b.addEventListener('click', function () {
+        state.catalogCategory = cat;
+        renderCatalog();
+      });
+      return b;
+    });
+    el.quickPickCategories.replaceChildren.apply(el.quickPickCategories, pills);
+  }
+
   function renderCatalog() {
+    renderQuickPickCategories();
     if (!state.paired) {
       var info = document.createElement('div');
       info.className = 'empty-state';
       info.textContent =
-        'Perangkat belum dipasangkan ke server. Anda tetap dapat mencatat transaksi Tunai menggunakan tombol "+ Item Manual (Alt+N)" atau login di menu Antrean & Sinkron.';
+        'Perangkat belum dipasangkan ke server. Gunakan tombol "Item Manual (Alt+N)" atau login di menu Antrean.';
       el.catalogList.replaceChildren(info);
-      el.catalogMeta.textContent = 'Unpaired (default)';
+      el.catalogMeta.textContent = 'Belum dipasangkan';
       return;
     }
 
-    el.catalogMeta.textContent = state.catalog.length + ' produk';
-    if (state.catalog.length === 0) {
+    var filtered =
+      state.catalogCategory === 'Semua'
+        ? state.catalog
+        : state.catalog.filter(function (p) {
+            return String((p && p.category) || '').trim() === state.catalogCategory;
+          });
+
+    el.catalogMeta.textContent = filtered.length + ' produk';
+    if (filtered.length === 0) {
       var empty = document.createElement('div');
       empty.className = 'empty-state';
-      empty.textContent = 'Tidak ada produk yang cocok di katalog lokal.';
+      empty.textContent = 'Tidak ada produk di kategori ini.';
       el.catalogList.replaceChildren(empty);
       return;
     }
 
-    var nodes = state.catalog.map(function (prod) {
+    var inCartById = getInCartQtyById();
+    var nodes = filtered.map(function (prod) {
       var btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'product-tile';
+      btn.className = 'quick-pick-card';
       var stock = Math.max(0, Math.floor(Number(prod.effective_stock || 0)));
-      if (stock <= 0) {
+      var inCartQty = inCartById[prod.id] || 0;
+      var remaining = Math.max(0, stock - inCartQty);
+      var outOfStock = stock <= 0;
+      var atMax = !outOfStock && remaining <= 0;
+      if (outOfStock || atMax) {
         btn.disabled = true;
       }
 
+      var top = document.createElement('span');
+      top.className = 'quick-pick-top';
+
       var title = document.createElement('span');
-      title.className = 'product-tile-name';
+      title.className = 'quick-pick-name';
       title.textContent = prod.name;
+      top.appendChild(title);
+
+      if (inCartQty > 0) {
+        var qtyBadge = document.createElement('span');
+        qtyBadge.className = 'quick-pick-qty-badge';
+        qtyBadge.textContent = inCartQty + 'x';
+        top.appendChild(qtyBadge);
+      }
 
       var foot = document.createElement('span');
-      foot.className = 'product-tile-foot';
+      foot.className = 'quick-pick-foot';
 
       var priceSpan = document.createElement('span');
-      priceSpan.className = 'product-tile-price mono';
+      priceSpan.className = 'quick-pick-price';
       var preview = computeUnitPrice(
         1,
         Number(prod.sell_price),
@@ -431,21 +874,177 @@
       priceSpan.textContent = formatRp(preview.unitPrice);
 
       var stockSpan = document.createElement('span');
-      stockSpan.className = 'product-tile-stock mono';
-      stockSpan.textContent = 'Stok: ' + stock;
+      stockSpan.className = 'quick-pick-stock';
+      if (outOfStock) {
+        stockSpan.className += ' is-out';
+        stockSpan.textContent = 'Habis';
+      } else if (atMax) {
+        stockSpan.className += ' is-max';
+        stockSpan.textContent = 'Maks (' + stock + ')';
+      } else {
+        stockSpan.textContent = 'Sisa ' + remaining;
+      }
 
       foot.appendChild(priceSpan);
       foot.appendChild(stockSpan);
-      btn.appendChild(title);
+      btn.appendChild(top);
       btn.appendChild(foot);
 
       btn.addEventListener('click', function () {
         addCatalogProductToCart(prod);
       });
+      btn.addEventListener('contextmenu', function (ev) {
+        if (inCartQty <= 0) return;
+        if (typeof ev.preventDefault === 'function') ev.preventDefault();
+        decrementProductById(prod.id);
+      });
       return btn;
     });
 
     el.catalogList.replaceChildren.apply(el.catalogList, nodes);
+  }
+
+  function syncQuickPickVisibility() {
+    if (el.quickPickPanel) {
+      el.quickPickPanel.classList.toggle('hidden', !state.quickPickOpen);
+    }
+    if (el.btnToggleQuickPick) {
+      el.btnToggleQuickPick.setAttribute('aria-pressed', state.quickPickOpen ? 'true' : 'false');
+    }
+  }
+
+  function hideSearchDropdown() {
+    state.searchResults = [];
+    state.searchSelectedIdx = -1;
+    state.browseAllOpen = false;
+    if (el.searchDropdown) el.searchDropdown.classList.add('hidden');
+    if (el.searchInput) el.searchInput.setAttribute('aria-expanded', 'false');
+    if (el.btnToggleBarcodeDropdown) el.btnToggleBarcodeDropdown.setAttribute('aria-expanded', 'false');
+  }
+
+  function renderSearchDropdown() {
+    if (!el.searchDropdown || !el.searchDropdownList) return;
+    var query = el.searchInput.value.trim();
+    var showEmptyHint =
+      !state.browseAllOpen && query.length >= KASIR_SEARCH_MIN_CHARS && state.searchResults.length === 0;
+
+    if (state.searchResults.length === 0 && !showEmptyHint) {
+      el.searchDropdown.classList.add('hidden');
+      el.searchInput.setAttribute('aria-expanded', 'false');
+      if (el.btnToggleBarcodeDropdown) el.btnToggleBarcodeDropdown.setAttribute('aria-expanded', 'false');
+      return;
+    }
+
+    el.searchDropdown.classList.remove('hidden');
+    el.searchInput.setAttribute('aria-expanded', 'true');
+    if (el.btnToggleBarcodeDropdown) el.btnToggleBarcodeDropdown.setAttribute('aria-expanded', 'true');
+
+    if (showEmptyHint) {
+      if (el.searchDropdownTitle) el.searchDropdownTitle.textContent = 'Hasil pencarian (0)';
+      var missBtn = document.createElement('button');
+      missBtn.type = 'button';
+      missBtn.className = 'search-option';
+      var leftMiss = document.createElement('div');
+      var missTitle = document.createElement('div');
+      missTitle.style.fontWeight = '600';
+      missTitle.style.fontSize = '0.75rem';
+      missTitle.textContent = 'Produk "' + query + '" tidak ditemukan';
+      var missSub = document.createElement('div');
+      missSub.className = 'search-option-meta';
+      missSub.textContent = 'Klik untuk tambah sebagai item manual';
+      leftMiss.appendChild(missTitle);
+      leftMiss.appendChild(missSub);
+      missBtn.appendChild(leftMiss);
+      missBtn.addEventListener('click', function () {
+        hideSearchDropdown();
+        openManualDialogWithName(query);
+      });
+      el.searchDropdownList.replaceChildren(missBtn);
+      return;
+    }
+
+    if (el.searchDropdownTitle) {
+      el.searchDropdownTitle.textContent =
+        state.browseAllOpen && query.length < KASIR_SEARCH_MIN_CHARS
+          ? 'Pilihan barang katalog (' + state.searchResults.length + ')'
+          : 'Hasil pencarian (' + state.searchResults.length + ')';
+    }
+
+    var inCartById = getInCartQtyById();
+    var optionNodes = state.searchResults.map(function (prod, idx) {
+      var opt = document.createElement('button');
+      opt.type = 'button';
+      opt.className = 'search-option';
+      opt.setAttribute('role', 'option');
+      opt.setAttribute('aria-selected', idx === state.searchSelectedIdx ? 'true' : 'false');
+
+      var stock = Math.max(0, Math.floor(Number(prod.effective_stock || 0)));
+      var remaining = Math.max(0, stock - (inCartById[prod.id] || 0));
+      if (remaining <= 0) {
+        opt.setAttribute('aria-disabled', 'true');
+      }
+
+      var left = document.createElement('div');
+      left.style.minWidth = '0';
+      var nameEl = document.createElement('div');
+      nameEl.style.fontWeight = '600';
+      nameEl.style.fontSize = '0.75rem';
+      nameEl.textContent = prod.name;
+      var metaEl = document.createElement('div');
+      metaEl.className = 'search-option-meta';
+      metaEl.textContent =
+        (prod.barcode || 'Tanpa barcode') +
+        ' · ' +
+        (stock <= 0 ? 'Stok habis' : remaining <= 0 ? 'Maks di keranjang' : 'Sisa: ' + remaining);
+      left.appendChild(nameEl);
+      left.appendChild(metaEl);
+
+      var priceEl = document.createElement('span');
+      priceEl.className = 'mono';
+      priceEl.style.fontSize = '0.75rem';
+      priceEl.style.fontWeight = '600';
+      priceEl.textContent = formatRp(Number(prod.sell_price || 0));
+
+      opt.appendChild(left);
+      opt.appendChild(priceEl);
+      opt.addEventListener('click', function () {
+        addCatalogProductToCart(prod);
+        el.searchInput.value = '';
+        if (el.btnClearSearch) el.btnClearSearch.classList.add('hidden');
+        hideSearchDropdown();
+      });
+      return opt;
+    });
+    el.searchDropdownList.replaceChildren.apply(el.searchDropdownList, optionNodes);
+  }
+
+  async function querySearchDropdown(query, forceBrowse) {
+    if (!state.paired) {
+      state.searchResults = [];
+      state.searchSelectedIdx = -1;
+      renderSearchDropdown();
+      return;
+    }
+    var trimmed = String(query || '').trim();
+    if (!forceBrowse && trimmed.length < KASIR_SEARCH_MIN_CHARS) {
+      hideSearchDropdown();
+      return;
+    }
+    var invoke = getInvoke();
+    if (!invoke) return;
+    try {
+      var rows = await invoke('offline_search_products', {
+        scopeKey: state.scopeKey,
+        query: trimmed,
+        limit: KASIR_DROPDOWN_LIMIT,
+      });
+      state.searchResults = Array.isArray(rows) ? rows : [];
+      state.searchSelectedIdx = state.searchResults.length > 0 && !forceBrowse ? 0 : -1;
+      renderSearchDropdown();
+    } catch (e) {
+      state.searchResults = [];
+      renderSearchDropdown();
+    }
   }
 
   function syncCustomerDisplay(payload) {
@@ -457,38 +1056,83 @@
 
   function renderLoyaltyBox() {
     if (!el.selectedCustomerBox || !el.loyaltyEarnPreview) return;
-    if (state.selectedCustomer) {
+
+    var hasMember = Boolean(state.selectedCustomer);
+    if (el.loyaltyDisclosureBtn) {
+      el.loyaltyDisclosureBtn.classList.toggle('hidden', hasMember || state.loyaltyExpanded);
+      el.loyaltyDisclosureBtn.setAttribute(
+        'aria-expanded',
+        !hasMember && state.loyaltyExpanded ? 'true' : 'false'
+      );
+    }
+    if (el.loyaltyExpandedPanel) {
+      el.loyaltyExpandedPanel.classList.toggle('hidden', hasMember || !state.loyaltyExpanded);
+    }
+
+    if (hasMember) {
       el.selectedCustomerBox.classList.remove('hidden');
       if (el.selectedCustomerName) {
         el.selectedCustomerName.textContent =
           state.selectedCustomer.name +
           (state.selectedCustomer.phone ? ' (' + state.selectedCustomer.phone + ')' : '');
       }
+      var target =
+        (state.loyaltyProgram && Number(state.loyaltyProgram.stamps_target)) || 10;
+      var current = Number(state.selectedCustomer.stamp_balance || 0);
+      var subtotal = getCartSubtotal();
+      var finalTotal = Math.max(0, Math.round((subtotal - state.discount) * 100) / 100);
+      var minSpend =
+        (state.loyaltyProgram && Number(state.loyaltyProgram.min_spend_per_stamp)) || 10000;
+      var incoming = state.loyaltyProgram && state.loyaltyProgram.enabled && minSpend > 0
+        ? Math.floor(finalTotal / minSpend)
+        : 0;
       if (el.selectedCustomerStamps) {
-        var target =
-          (state.loyaltyProgram && Number(state.loyaltyProgram.stamps_target)) || 10;
         el.selectedCustomerStamps.textContent =
-          String(state.selectedCustomer.stamp_balance || 0) +
+          String(current) +
           '/' +
           String(target) +
-          ' stempel';
+          ' stempel' +
+          (incoming > 0 ? ' (+' + incoming + ')' : '');
+      }
+      if (el.selectedCustomerStampDots) {
+        if (target <= MAX_SEGMENT_DOTS) {
+          var dotsWrap = document.createElement('div');
+          dotsWrap.className = 'stamp-dots-grid';
+          dotsWrap.style.gridTemplateColumns = 'repeat(' + target + ', minmax(0, 1fr))';
+          for (var d = 0; d < target; d += 1) {
+            var dot = document.createElement('span');
+            dot.className = 'stamp-dot';
+            if (d < current) dot.className += ' is-filled';
+            else if (d < current + incoming) dot.className += ' is-incoming';
+            dotsWrap.appendChild(dot);
+          }
+          el.selectedCustomerStampDots.replaceChildren(dotsWrap);
+        } else {
+          var track = document.createElement('div');
+          track.className = 'stamp-bar-track';
+          var fill = document.createElement('div');
+          fill.className = 'stamp-bar-fill';
+          fill.style.width = Math.min(100, Math.round(((current + incoming) / target) * 100)) + '%';
+          track.appendChild(fill);
+          el.selectedCustomerStampDots.replaceChildren(track);
+        }
       }
     } else {
       el.selectedCustomerBox.classList.add('hidden');
     }
 
-    var subtotal = getCartSubtotal();
-    var finalTotal = Math.max(0, Math.round((subtotal - state.discount) * 100) / 100);
+    var netSubtotal = getCartSubtotal();
+    var netTotal = Math.max(0, Math.round((netSubtotal - state.discount) * 100) / 100);
     if (state.loyaltyProgram && state.loyaltyProgram.enabled) {
-      var minSpend = Number(state.loyaltyProgram.min_spend_per_stamp || 10000);
-      var estStamps = minSpend > 0 ? Math.floor(finalTotal / minSpend) : 0;
-      el.loyaltyEarnPreview.textContent = state.selectedCustomer
+      var minSp = Number(state.loyaltyProgram.min_spend_per_stamp || 10000);
+      var estStamps = minSp > 0 ? Math.floor(netTotal / minSp) : 0;
+      el.loyaltyEarnPreview.textContent = hasMember
         ? 'Estimasi +' +
           estStamps +
           ' stempel saat sinkron (penukaran hadiah hanya online).'
         : state.loyaltyProgram.program_name +
           ' aktif · Min ' +
-          formatRp(minSpend) +
+          formatRp(minSp) +
           '/stempel (penukaran hadiah hanya online).';
     } else {
       el.loyaltyEarnPreview.textContent =
@@ -496,13 +1140,74 @@
     }
   }
 
+  function renderOfflinePromoPills() {
+    if (!el.offlinePromoPills) return;
+    var subtotal = getCartSubtotal();
+    var globals = [];
+    for (var i = 0; i < state.discounts.length; i += 1) {
+      var d = state.discounts[i];
+      if (d && d.is_active !== false && d.discount_type === 'global') {
+        globals.push(d);
+      }
+    }
+    var pills = globals.slice(0, 3).map(function (promo) {
+      var meetsMin = !promo.min_purchase_amount || subtotal >= Number(promo.min_purchase_amount);
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'promo-pill-btn';
+      b.disabled = !meetsMin;
+      b.textContent =
+        promo.name +
+        ' (' +
+        (promo.value_type === 'percentage'
+          ? promo.discount_value + '%'
+          : formatRp(promo.discount_value)) +
+        ')';
+      b.addEventListener('click', function () {
+        var amount =
+          promo.value_type === 'percentage'
+            ? Math.round((subtotal * Number(promo.discount_value)) / PERCENT_DIVISOR)
+            : Number(promo.discount_value);
+        el.inputDiscount.value = formatMoneyInput(Math.min(computeMaxAllowedDiscount(subtotal), amount));
+        renderSummary();
+      });
+      return b;
+    });
+    el.offlinePromoPills.replaceChildren.apply(el.offlinePromoPills, pills);
+  }
+
+  function renderQuickCashGrid(finalTotal, received) {
+    if (!el.quickCashGrid) return;
+    var options = quickCashOptions(finalTotal);
+    var btns = options.map(function (amount, idx) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'quick-cash-btn';
+      if (idx === 0) {
+        b.id = 'btn-exact-cash';
+        el.btnExactCash = b;
+      }
+      if (received > 0 && received === amount) {
+        b.className += ' is-active';
+      }
+      b.textContent =
+        finalTotal > 0 && amount === finalTotal ? 'Uang Pas' : formatShortDenom(amount);
+      b.addEventListener('click', function () {
+        el.inputCashReceived.value = formatMoneyInput(amount);
+        renderSummary();
+      });
+      return b;
+    });
+    el.quickCashGrid.replaceChildren.apply(el.quickCashGrid, btns);
+  }
+
   function renderSummary() {
     var subtotal = getCartSubtotal();
     var maxAllowed = computeMaxAllowedDiscount(subtotal);
-    var requestedDiscount = Math.max(0, Number(el.inputDiscount.value) || 0);
+    var requestedDiscount = parseMoneyInput(el.inputDiscount.value);
     if (requestedDiscount > maxAllowed) {
       state.discount = maxAllowed;
-      el.inputDiscount.value = String(maxAllowed);
+      el.inputDiscount.value = formatMoneyInput(maxAllowed);
       if (subtotal > 0) {
         showToast(
           'Diskon offline maksimal ' +
@@ -516,15 +1221,65 @@
     }
 
     var finalTotal = Math.max(0, Math.round((subtotal - state.discount) * 100) / 100);
-    var received = Math.max(0, Number(el.inputCashReceived.value) || 0);
-    var change = Math.max(0, Math.round((received - finalTotal) * 100) / 100);
+    var received = parseMoneyInput(el.inputCashReceived.value);
+    var change = received - finalTotal;
 
     el.summarySubtotal.textContent = formatRp(subtotal);
-    el.summaryTotal.textContent = formatRp(finalTotal);
-    el.summaryChange.textContent = formatRp(change);
-    el.btnPayCash.disabled =
-      state.busyCheckout || state.cart.length === 0 || received < finalTotal;
+    if (el.summarySubtotalRow) {
+      el.summarySubtotalRow.classList.toggle('hidden', subtotal <= 0);
+    }
+    if (el.summaryDiscountRow) {
+      el.summaryDiscountRow.classList.toggle('hidden', state.discount <= 0);
+    }
+    if (el.summaryDiscountDisplay) {
+      el.summaryDiscountDisplay.textContent = '- ' + formatRp(state.discount);
+    }
+    if (el.discountSummaryLabel) {
+      el.discountSummaryLabel.textContent =
+        state.discount > 0 ? 'Diskon diterapkan' : 'Tambahkan diskon';
+    }
+    if (el.discountSummaryVal) {
+      var isDiscOpen = Boolean(el.discountDetails && el.discountDetails.open);
+      el.discountSummaryVal.textContent =
+        state.discount > 0 ? formatRp(state.discount) : (isDiscOpen ? '−' : '+');
+    }
+    if (el.btnClearDiscount) {
+      el.btnClearDiscount.classList.toggle('hidden', state.discount <= 0);
+    }
 
+    el.summaryTotal.textContent = formatRp(finalTotal);
+
+    if (received <= 0) {
+      el.summaryChange.textContent = '—';
+      el.summaryChange.className = '';
+    } else if (change >= 0) {
+      el.summaryChange.textContent = formatRp(change);
+      el.summaryChange.className = change > 0 ? 'is-positive' : '';
+    } else {
+      el.summaryChange.textContent = formatRp(0);
+      el.summaryChange.className = 'is-short';
+    }
+
+    if (el.cashShortfallHint) {
+      var isShort = finalTotal > 0 && received > 0 && received < finalTotal;
+      el.cashShortfallHint.classList.toggle('hidden', !isShort);
+      if (isShort) {
+        el.cashShortfallHint.textContent = 'Kurang ' + formatRp(finalTotal - received);
+      }
+    }
+
+    var canPay = !state.busyCheckout && state.cart.length > 0 && received >= finalTotal;
+    el.btnPayCash.disabled = !canPay;
+    if (el.btnPayCashLabel) {
+      el.btnPayCashLabel.textContent = state.busyCheckout
+        ? 'Memproses...'
+        : finalTotal > 0
+          ? 'Bayar ' + formatRp(finalTotal)
+          : 'Proses Bayar';
+    }
+
+    renderQuickCashGrid(finalTotal, received);
+    renderOfflinePromoPills();
     renderLoyaltyBox();
 
     if (state.cart.length > 0) {
@@ -542,101 +1297,255 @@
     }
   }
 
+  function syncCartSelectionControls() {
+    var activeIds = state.cart.map(function (it) {
+      return it.id;
+    });
+    state.selectedCartIds = state.selectedCartIds.filter(function (id) {
+      return activeIds.indexOf(id) >= 0;
+    });
+    var hasItems = state.cart.length > 0;
+    if (el.btnHoldCart) el.btnHoldCart.classList.toggle('hidden', !hasItems);
+    if (el.btnClearCart) el.btnClearCart.classList.toggle('hidden', !hasItems);
+    if (el.checkboxSelectAllCart) {
+      el.checkboxSelectAllCart.classList.toggle('hidden', !hasItems);
+      el.checkboxSelectAllCart.checked =
+        hasItems && state.selectedCartIds.length === state.cart.length;
+    }
+    if (el.btnBulkRemoveCart && el.bulkRemoveLabel) {
+      var count = state.selectedCartIds.length;
+      el.btnBulkRemoveCart.classList.toggle('hidden', count === 0);
+      el.bulkRemoveLabel.textContent = 'Hapus (' + count + ')';
+    }
+  }
+
   function renderCart() {
+    syncCartSelectionControls();
+
     if (state.cart.length === 0) {
       state.discount = 0;
-      el.inputDiscount.value = '0';
+      el.inputDiscount.value = '';
       var empty = document.createElement('div');
-      empty.className = 'empty-state';
-      empty.textContent = 'Keranjang kosong. Scan barcode, pilih produk, atau tambah item manual.';
+      empty.className = 'cart-empty-state';
+      empty.appendChild(createBarcodeIcon(22));
+      var title = document.createElement('p');
+      title.className = 'cart-empty-title';
+      title.textContent = 'Scan barcode atau ketik nama barang untuk mulai';
+      var hints = document.createElement('p');
+      hints.className = 'cart-empty-hints';
+      var s1 = document.createElement('span');
+      s1.textContent = 'Cari ';
+      var k1 = document.createElement('kbd');
+      k1.className = 'kbd';
+      k1.textContent = 'F7';
+      s1.appendChild(k1);
+      var dot = document.createElement('span');
+      dot.textContent = '·';
+      var s2 = document.createElement('span');
+      s2.textContent = 'Item manual ';
+      var k2 = document.createElement('kbd');
+      k2.className = 'kbd';
+      k2.textContent = 'Alt+N';
+      s2.appendChild(k2);
+      hints.appendChild(s1);
+      hints.appendChild(dot);
+      hints.appendChild(s2);
+      empty.appendChild(title);
+      empty.appendChild(hints);
       el.cartList.replaceChildren(empty);
+      renderCatalog();
       renderSummary();
       return;
     }
 
-    var cards = state.cart.map(function (item, index) {
-      var card = document.createElement('div');
-      card.className = 'cart-item';
+    var rowGroups = state.cart.map(function (item, index) {
+      var isSelected = state.selectedCartIds.indexOf(item.id) >= 0;
+      var hasCap = !item.is_manual && typeof item.maxStock === 'number';
+      var isOut = hasCap && item.maxStock <= 0;
+      var isAtMax = hasCap && item.qty >= item.maxStock;
+      var isAtMin = item.qty <= 1;
 
-      var top = document.createElement('div');
-      top.className = 'cart-item-top';
+      var group = document.createElement('div');
+      group.className = 'cart-row-group' + (isSelected ? ' is-selected' : '');
 
-      var titleWrap = document.createElement('div');
-      var nameEl = document.createElement('div');
-      nameEl.className = 'cart-item-name';
+      // Desktop 6-Column Grid Row
+      var row = document.createElement('article');
+      row.className = 'cart-table-view cart-row-desktop';
+
+      var checkCol = document.createElement('div');
+      checkCol.className = 'col-check';
+      var cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.className = 'cart-checkbox';
+      cb.checked = isSelected;
+      cb.setAttribute('aria-label', 'Pilih ' + item.name);
+      cb.addEventListener('change', function () {
+        var pos = state.selectedCartIds.indexOf(item.id);
+        if (cb.checked && pos < 0) state.selectedCartIds.push(item.id);
+        else if (!cb.checked && pos >= 0) state.selectedCartIds.splice(pos, 1);
+        syncCartSelectionControls();
+        group.classList.toggle('is-selected', cb.checked);
+      });
+      checkCol.appendChild(cb);
+
+      var barcodeCol = document.createElement('div');
+      barcodeCol.className = 'cart-row-barcode';
+      barcodeCol.textContent = item.is_manual ? 'MANUAL' : item.barcode || '—';
+
+      var nameCol = document.createElement('div');
+      nameCol.className = 'cart-row-name-wrap';
+      var nameEl = document.createElement('span');
+      nameEl.className = 'cart-row-name';
       nameEl.textContent = item.name;
-      titleWrap.appendChild(nameEl);
+      nameCol.appendChild(nameEl);
 
-      if (item.appliedTierName || item.activeDiscount || item.is_manual) {
-        var metaEl = document.createElement('div');
-        metaEl.className = 'cart-item-meta';
-        var tags = [];
-        if (item.is_manual) tags.push('Manual');
-        if (item.appliedTierName) tags.push('Grosir: ' + item.appliedTierName);
-        if (item.activeDiscount) tags.push('Promo: ' + item.activeDiscount.name);
-        metaEl.textContent = tags.join(' · ');
-        titleWrap.appendChild(metaEl);
+      var badges = document.createElement('div');
+      badges.className = 'cart-row-badges';
+      if (item.appliedTierName) {
+        var tierSpan = document.createElement('span');
+        tierSpan.className = 'cart-tier-tag';
+        tierSpan.textContent = item.appliedTierName;
+        badges.appendChild(tierSpan);
+      }
+      if (item.activeDiscount) {
+        var promoSpan = document.createElement('span');
+        promoSpan.className = 'cart-tier-tag';
+        promoSpan.textContent = 'Promo: ' + item.activeDiscount.name;
+        badges.appendChild(promoSpan);
+      }
+      if (hasCap) {
+        var stockSpan = document.createElement('span');
+        stockSpan.className =
+          'cart-stock-hint' + (isOut ? ' is-out' : isAtMax ? ' is-max' : '');
+        stockSpan.textContent = isOut
+          ? 'Stok habis'
+          : isAtMax
+            ? 'Maks: ' + item.maxStock
+            : 'Stok: ' + item.maxStock;
+        badges.appendChild(stockSpan);
+      }
+      if (badges.children.length > 0) {
+        nameCol.appendChild(badges);
       }
 
-      var removeBtn = document.createElement('button');
-      removeBtn.type = 'button';
-      removeBtn.className = 'qty-btn';
-      removeBtn.textContent = '×';
-      removeBtn.setAttribute('aria-label', 'Hapus ' + item.name);
-      removeBtn.addEventListener('click', function () {
-        state.cart.splice(index, 1);
-        renderCart();
-      });
-
-      top.appendChild(titleWrap);
-      top.appendChild(removeBtn);
-
-      var bottom = document.createElement('div');
-      bottom.className = 'cart-item-bottom';
-
-      var qtyCtrl = document.createElement('div');
-      qtyCtrl.className = 'qty-controls';
+      var qtyCol = document.createElement('div');
+      qtyCol.className = 'qty-stepper-wrap';
+      var stepper = document.createElement('div');
+      stepper.className = 'qty-stepper fahinex-input-group';
 
       var decBtn = document.createElement('button');
       decBtn.type = 'button';
-      decBtn.className = 'qty-btn';
+      decBtn.className = 'qty-step-btn';
       decBtn.textContent = '−';
       decBtn.setAttribute('aria-label', 'Kurangi jumlah ' + item.name);
+      if (isAtMin) decBtn.setAttribute('aria-disabled', 'true');
       decBtn.addEventListener('click', function () {
-        updateCartItemQty(index, item.qty - 1);
+        if (!isAtMin) updateCartItemQty(index, item.qty - 1);
       });
 
-      var qtyVal = document.createElement('span');
-      qtyVal.className = 'qty-val mono';
-      qtyVal.textContent = String(item.qty);
+      var qtyInput = document.createElement('input');
+      qtyInput.type = 'text';
+      qtyInput.className = 'qty-step-input';
+      qtyInput.value = String(item.qty);
+      qtyInput.setAttribute('inputmode', 'numeric');
+      qtyInput.setAttribute('aria-label', 'Jumlah ' + item.name);
+      qtyInput.addEventListener('change', function () {
+        var parsed = parseMoneyInput(qtyInput.value);
+        updateCartItemQty(index, parsed > 0 ? parsed : item.qty);
+      });
+      qtyInput.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          var parsed = parseMoneyInput(qtyInput.value);
+          updateCartItemQty(index, parsed > 0 ? parsed : item.qty);
+        }
+      });
 
       var incBtn = document.createElement('button');
       incBtn.type = 'button';
-      incBtn.className = 'qty-btn';
+      incBtn.className = 'qty-step-btn';
       incBtn.textContent = '+';
       incBtn.setAttribute('aria-label', 'Tambah jumlah ' + item.name);
+      if (isAtMax) incBtn.setAttribute('aria-disabled', 'true');
       incBtn.addEventListener('click', function () {
         updateCartItemQty(index, item.qty + 1);
       });
 
-      qtyCtrl.appendChild(decBtn);
-      qtyCtrl.appendChild(qtyVal);
-      qtyCtrl.appendChild(incBtn);
+      stepper.appendChild(decBtn);
+      stepper.appendChild(qtyInput);
+      stepper.appendChild(incBtn);
+      qtyCol.appendChild(stepper);
 
-      var priceWrap = document.createElement('div');
-      priceWrap.className = 'mono';
-      priceWrap.style.textAlign = 'right';
-      priceWrap.textContent = formatRp(item.price) + ' = ' + formatRp(item.subtotal);
+      var priceCol = document.createElement('div');
+      priceCol.className = 'cart-row-price';
+      priceCol.textContent = formatRp(item.price);
 
-      bottom.appendChild(qtyCtrl);
-      bottom.appendChild(priceWrap);
+      var subCol = document.createElement('div');
+      subCol.className = 'cart-row-subtotal';
+      var subText = document.createElement('span');
+      subText.textContent = formatRp(item.subtotal);
+      var delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'cart-del-btn';
+      delBtn.setAttribute('aria-label', 'Hapus ' + item.name);
+      delBtn.setAttribute('title', 'Hapus barang');
+      delBtn.appendChild(createTrashIcon(14));
+      delBtn.addEventListener('click', function () {
+        state.cart.splice(index, 1);
+        renderCart();
+      });
+      subCol.appendChild(subText);
+      subCol.appendChild(delBtn);
 
-      card.appendChild(top);
-      card.appendChild(bottom);
-      return card;
+      row.appendChild(checkCol);
+      row.appendChild(barcodeCol);
+      row.appendChild(nameCol);
+      row.appendChild(qtyCol);
+      row.appendChild(priceCol);
+      row.appendChild(subCol);
+
+      // Compact Mobile Card View
+      var mobileCard = document.createElement('article');
+      mobileCard.className = 'cart-card-view cart-row-mobile';
+      var mTop = document.createElement('div');
+      mTop.className = 'cart-mobile-top';
+      var mName = document.createElement('div');
+      mName.className = 'cart-row-name';
+      mName.textContent = item.name;
+      var mDel = document.createElement('button');
+      mDel.type = 'button';
+      mDel.className = 'cart-del-btn';
+      mDel.setAttribute('aria-label', 'Hapus ' + item.name);
+      mDel.appendChild(createTrashIcon(15));
+      mDel.addEventListener('click', function () {
+        state.cart.splice(index, 1);
+        renderCart();
+      });
+      mTop.appendChild(mName);
+      mTop.appendChild(mDel);
+
+      var mBot = document.createElement('div');
+      mBot.className = 'cart-mobile-bottom';
+      var mPrice = document.createElement('span');
+      mPrice.className = 'cart-row-price';
+      mPrice.textContent = formatRp(item.price) + ' × ' + item.qty;
+      var mSub = document.createElement('span');
+      mSub.className = 'mono';
+      mSub.style.fontWeight = '700';
+      mSub.textContent = formatRp(item.subtotal);
+      mBot.appendChild(mPrice);
+      mBot.appendChild(mSub);
+
+      mobileCard.appendChild(mTop);
+      mobileCard.appendChild(mBot);
+
+      group.appendChild(row);
+      group.appendChild(mobileCard);
+      return group;
     });
 
-    el.cartList.replaceChildren.apply(el.cartList, cards);
+    el.cartList.replaceChildren.apply(el.cartList, rowGroups);
+    renderCatalog();
     renderSummary();
   }
 
@@ -650,7 +1559,7 @@
       var items = await invoke('offline_search_products', {
         scopeKey: state.scopeKey,
         query: String(query || ''),
-        limit: 40,
+        limit: 60,
       });
       state.catalog = Array.isArray(items) ? items : [];
       renderCatalog();
@@ -662,7 +1571,9 @@
   async function loadBootstrap(scopeKeyOverride) {
     var invoke = getInvoke();
     if (!invoke) {
-      showToast('Runtime Tauri tidak tersedia.', 'error');
+      renderHeader();
+      renderCatalog();
+      renderCart();
       return;
     }
     try {
@@ -689,6 +1600,9 @@
         (state.activeScope && state.activeScope.scope_key) ||
         (state.outboxSummary && state.outboxSummary.scope_key) ||
         'default';
+
+      loadHeldCarts();
+      renderHeldCarts();
 
       if (state.paired) {
         var extra = await Promise.all([
@@ -754,7 +1668,7 @@
     var subtotal = getCartSubtotal();
     var discount = Math.min(state.discount, computeMaxAllowedDiscount(subtotal));
     var finalTotal = Math.max(0, Math.round((subtotal - discount) * 100) / 100);
-    var received = Math.max(0, Number(el.inputCashReceived.value) || 0);
+    var received = parseMoneyInput(el.inputCashReceived.value);
     if (received < finalTotal) {
       showToast('Uang tunai diterima kurang dari total tagihan.', 'error');
       el.inputCashReceived.focus();
@@ -850,15 +1764,17 @@
       await printReceiptNative(receipt, true);
 
       state.cart = [];
+      state.selectedCartIds = [];
       state.discount = 0;
       state.selectedCustomer = null;
+      state.loyaltyExpanded = false;
       state.customerResults = [];
       if (el.customerResultsList) {
         el.customerResultsList.classList.add('hidden');
         el.customerResultsList.replaceChildren();
       }
       if (el.customerSearchInput) el.customerSearchInput.value = '';
-      el.inputDiscount.value = '0';
+      el.inputDiscount.value = '';
       el.inputCashReceived.value = '';
 
       await loadBootstrap(state.scopeKey);
@@ -899,6 +1815,7 @@
       if (exact) {
         addCatalogProductToCart(exact);
         el.searchInput.value = '';
+        hideSearchDropdown();
         await refreshCatalog('');
       } else {
         showToast('Barcode "' + code + '" tidak ditemukan di katalog lokal.', 'warning');
@@ -913,6 +1830,16 @@
     if (!raw) {
       await refreshCatalog('');
       return;
+    }
+    if (state.searchResults.length > 0 && state.searchSelectedIdx >= 0) {
+      var picked = state.searchResults[state.searchSelectedIdx];
+      if (picked) {
+        addCatalogProductToCart(picked);
+        el.searchInput.value = '';
+        if (el.btnClearSearch) el.btnClearSearch.classList.add('hidden');
+        hideSearchDropdown();
+        return;
+      }
     }
     var invoke = getInvoke();
     if (!invoke || !state.paired) {
@@ -937,10 +1864,13 @@
         state.lastBarcodeScan = { code: raw, at: now };
         addCatalogProductToCart(exact);
         el.searchInput.value = '';
+        if (el.btnClearSearch) el.btnClearSearch.classList.add('hidden');
+        hideSearchDropdown();
         await refreshCatalog('');
         return;
       }
       await refreshCatalog(raw);
+      await querySearchDropdown(raw, false);
     } catch (err) {
       showToast('Gagal mencari produk: ' + String(err), 'error');
     }
@@ -964,6 +1894,7 @@
       if (state.customerResults.length === 0) {
         var empty = document.createElement('div');
         empty.className = 'hint';
+        empty.style.padding = '0.5rem 0.625rem';
         empty.textContent = 'Member tidak ditemukan di cache lokal.';
         el.customerResultsList.replaceChildren(empty);
         el.customerResultsList.classList.remove('hidden');
@@ -983,6 +1914,7 @@
         b.appendChild(right);
         b.addEventListener('click', function () {
           state.selectedCustomer = cust;
+          state.loyaltyExpanded = false;
           el.customerResultsList.classList.add('hidden');
           el.customerResultsList.replaceChildren();
           renderLoyaltyBox();
@@ -1041,7 +1973,7 @@
       var row = document.createElement('tr');
       var cell = document.createElement('td');
       cell.colSpan = 5;
-      cell.textContent = 'Perangkat belum dipasangkan. Login lewat menu Antrean & Sinkron.';
+      cell.textContent = 'Perangkat belum dipasangkan. Login lewat menu Antrean.';
       row.appendChild(cell);
       el.stockTableBody.replaceChildren(row);
       return;
@@ -1344,6 +2276,7 @@
         if (entry.status === 'conflict' || entry.status === 'dead_letter') {
           var retryBtn = document.createElement('button');
           retryBtn.type = 'button';
+          retryBtn.className = 'btn';
           retryBtn.textContent = 'Antrekan Ulang';
           retryBtn.addEventListener('click', async function () {
             try {
@@ -1359,7 +2292,7 @@
 
         var delBtn = document.createElement('button');
         delBtn.type = 'button';
-        delBtn.className = 'danger';
+        delBtn.className = 'btn btn-danger';
         delBtn.textContent = 'Hapus';
         delBtn.addEventListener('click', async function () {
           try {
@@ -1478,6 +2411,7 @@
       await invoke('offline_sync_logout');
       state.authRequired = false;
       state.cart = [];
+      state.selectedCartIds = [];
       state.catalog = [];
       state.discounts = [];
       el.openShiftForm.classList.add('hidden');
@@ -1547,28 +2481,257 @@
     }
   }
 
+  function openManualDialogWithName(initialName) {
+    el.manualForm.reset();
+    el.manualQty.value = '1';
+    if (initialName) el.manualName.value = initialName;
+    el.manualDialog.showModal();
+    el.manualName.focus();
+  }
+
+  function openLoyaltyPanel() {
+    if (state.selectedCustomer) return;
+    state.loyaltyExpanded = true;
+    renderLoyaltyBox();
+    if (el.customerSearchInput && typeof el.customerSearchInput.focus === 'function') {
+      el.customerSearchInput.focus();
+    }
+  }
+
+  function handleReprintAction() {
+    if (!state.lastReceipt) {
+      showToast('Belum ada struk transaksi offline di sesi ini.', 'info');
+      return;
+    }
+    void printReceiptNative(state.lastReceipt, false);
+  }
+
+  function handleKickDrawerAction() {
+    var invoke = getInvoke();
+    if (!invoke) return;
+    void invoke('open_cash_drawer', { overrideConfig: null })
+      .then(function () {
+        showToast('Perintah buka laci kasir terkirim.', 'success');
+      })
+      .catch(function (err) {
+        showToast('Gagal membuka laci: ' + String(err), 'error');
+      });
+  }
+
+  function handleEscapeAction() {
+    if (state.utilityMenuOpen) {
+      setUtilityMenuOpen(false);
+      return;
+    }
+    if (state.searchResults.length > 0 || state.browseAllOpen) {
+      hideSearchDropdown();
+      return;
+    }
+    if (state.loyaltyExpanded) {
+      state.loyaltyExpanded = false;
+      renderLoyaltyBox();
+      return;
+    }
+    if (
+      typeof document.querySelector === 'function' &&
+      document.querySelector('dialog[open]')
+    ) {
+      return;
+    }
+    if (state.cart.length > 0) {
+      state.cart = [];
+      state.selectedCartIds = [];
+      renderCart();
+      var invoke = getInvoke();
+      var mode = state.desktopConfig && state.desktopConfig.customer_display_mode;
+      if (invoke && mode && mode !== 'off') {
+        void invoke('clear_customer_display').catch(function () {});
+      }
+    }
+  }
+
   function wireEvents() {
+    // Theme initialization
+    var savedTheme = safeStorageGet(THEME_STORAGE_KEY) || 'dark';
+    applyTheme(savedTheme, false);
+
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('storage', function (e) {
+        if (e && e.key === THEME_STORAGE_KEY) {
+          applyTheme(safeStorageGet(THEME_STORAGE_KEY) || 'dark', false);
+        }
+      });
+    }
+    if (typeof window.matchMedia === 'function') {
+      var mq = window.matchMedia('(prefers-color-scheme: dark)');
+      if (mq && typeof mq.addEventListener === 'function') {
+        mq.addEventListener('change', function () {
+          if (state.themePreference === 'system') {
+            applyTheme('system', false);
+          }
+        });
+      }
+    }
+
+    // Utility Menu (Alat)
+    if (el.btnUtilityMenu) {
+      el.btnUtilityMenu.addEventListener('click', function (ev) {
+        if (typeof ev.stopPropagation === 'function') ev.stopPropagation();
+        setUtilityMenuOpen(!state.utilityMenuOpen);
+      });
+    }
+    if (el.btnToggleTheme) {
+      el.btnToggleTheme.addEventListener('click', function () {
+        applyTheme(state.resolvedTheme === 'dark' ? 'light' : 'dark', true);
+        setUtilityMenuOpen(false);
+      });
+    }
+    if (el.btnThemeSystem) {
+      el.btnThemeSystem.addEventListener('click', function () {
+        applyTheme('system', true);
+        setUtilityMenuOpen(false);
+      });
+    }
+
+    // Outside click dismiss for Alat dropdown & search dropdown
+    document.addEventListener('pointerdown', function (ev) {
+      var target = ev && ev.target;
+      if (
+        state.utilityMenuOpen &&
+        el.utilityMenuContainer &&
+        typeof el.utilityMenuContainer.contains === 'function' &&
+        !el.utilityMenuContainer.contains(target)
+      ) {
+        setUtilityMenuOpen(false);
+      }
+      if (
+        (state.searchResults.length > 0 || state.browseAllOpen) &&
+        el.barcodeScanForm &&
+        typeof el.barcodeScanForm.contains === 'function' &&
+        !el.barcodeScanForm.contains(target)
+      ) {
+        hideSearchDropdown();
+      }
+    });
+
+    // Quick-Pick toggle (persisted)
+    state.quickPickOpen = safeStorageGet(QUICK_PICK_STORAGE_KEY) === '1';
+    syncQuickPickVisibility();
+    if (el.btnToggleQuickPick) {
+      el.btnToggleQuickPick.addEventListener('click', function () {
+        state.quickPickOpen = !state.quickPickOpen;
+        safeStorageSet(QUICK_PICK_STORAGE_KEY, state.quickPickOpen ? '1' : '0');
+        syncQuickPickVisibility();
+      });
+    }
+    if (el.btnRefreshCatalog) {
+      el.btnRefreshCatalog.addEventListener('click', function () {
+        void refreshCatalog(el.searchInput.value);
+      });
+    }
+
+    // Main search input + autocomplete dropdown
+    if (el.barcodeScanForm) {
+      el.barcodeScanForm.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        void handleBarcodeOrSearchSubmit();
+      });
+    }
+
     el.searchInput.addEventListener('input', function () {
+      var val = el.searchInput.value;
+      if (el.btnClearSearch) el.btnClearSearch.classList.toggle('hidden', !val);
+      state.browseAllOpen = false;
       if (searchTimer) clearTimeout(searchTimer);
       searchTimer = setTimeout(function () {
-        void refreshCatalog(el.searchInput.value);
+        void refreshCatalog(val);
       }, SEARCH_DEBOUNCE_MS);
+
+      if (dropdownTimer) clearTimeout(dropdownTimer);
+      dropdownTimer = setTimeout(function () {
+        void querySearchDropdown(val, false);
+      }, 140);
     });
 
     el.searchInput.addEventListener('keydown', function (e) {
       if (e.isComposing || e.keyCode === 229) return;
-      if (e.key === 'Enter') {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (state.searchResults.length === 0) {
+          state.browseAllOpen = true;
+          void querySearchDropdown(el.searchInput.value, true);
+        } else {
+          state.searchSelectedIdx = (state.searchSelectedIdx + 1) % state.searchResults.length;
+          renderSearchDropdown();
+        }
+      } else if (e.key === 'ArrowUp' && state.searchResults.length > 0) {
+        e.preventDefault();
+        state.searchSelectedIdx =
+          (state.searchSelectedIdx - 1 + state.searchResults.length) % state.searchResults.length;
+        renderSearchDropdown();
+      } else if (e.key === 'Enter') {
         e.preventDefault();
         void handleBarcodeOrSearchSubmit();
+      } else if (e.key === 'Escape' && (state.searchResults.length > 0 || state.browseAllOpen)) {
+        e.preventDefault();
+        hideSearchDropdown();
       }
     });
+
+    if (el.btnClearSearch) {
+      el.btnClearSearch.addEventListener('click', function () {
+        el.searchInput.value = '';
+        el.btnClearSearch.classList.add('hidden');
+        hideSearchDropdown();
+        void refreshCatalog('');
+        el.searchInput.focus();
+      });
+    }
+
+    if (el.btnToggleBarcodeDropdown) {
+      el.btnToggleBarcodeDropdown.addEventListener('click', function () {
+        if (state.browseAllOpen && state.searchResults.length > 0) {
+          hideSearchDropdown();
+          return;
+        }
+        state.browseAllOpen = true;
+        void querySearchDropdown(el.searchInput.value, true);
+        el.searchInput.focus();
+      });
+    }
 
     el.btnSearchSubmit.addEventListener('click', function () {
       void handleBarcodeOrSearchSubmit();
     });
 
+    // Cart selection, hold, clear
+    if (el.checkboxSelectAllCart) {
+      el.checkboxSelectAllCart.addEventListener('change', function () {
+        state.selectedCartIds = el.checkboxSelectAllCart.checked
+          ? state.cart.map(function (it) {
+              return it.id;
+            })
+          : [];
+        renderCart();
+      });
+    }
+    if (el.btnBulkRemoveCart) {
+      el.btnBulkRemoveCart.addEventListener('click', function () {
+        if (state.selectedCartIds.length === 0) return;
+        state.cart = state.cart.filter(function (it) {
+          return state.selectedCartIds.indexOf(it.id) < 0;
+        });
+        state.selectedCartIds = [];
+        renderCart();
+      });
+    }
+    if (el.btnHoldCart) {
+      el.btnHoldCart.addEventListener('click', handleHoldCurrentCart);
+    }
+
     el.btnClearCart.addEventListener('click', function () {
       state.cart = [];
+      state.selectedCartIds = [];
       renderCart();
       var invoke = getInvoke();
       var mode = state.desktopConfig && state.desktopConfig.customer_display_mode;
@@ -1580,6 +2743,17 @@
     if (el.btnReadScale) {
       el.btnReadScale.addEventListener('click', function () {
         void handleReadScaleWeight();
+      });
+    }
+
+    // Loyalty disclosure & search
+    if (el.loyaltyDisclosureBtn) {
+      el.loyaltyDisclosureBtn.addEventListener('click', openLoyaltyPanel);
+    }
+    if (el.btnCloseLoyalty) {
+      el.btnCloseLoyalty.addEventListener('click', function () {
+        state.loyaltyExpanded = false;
+        renderLoyaltyBox();
       });
     }
     if (el.btnSearchCustomer) {
@@ -1602,6 +2776,7 @@
       });
     }
 
+    // Tabs
     var tabBtns = [
       { btn: el.tabBtnPos, id: 'panel-pos' },
       { btn: el.tabBtnStock, id: 'panel-stock' },
@@ -1632,8 +2807,8 @@
     }
     if (el.stockSearchInput) {
       el.stockSearchInput.addEventListener('input', function () {
-        if (searchTimer) clearTimeout(searchTimer);
-        searchTimer = setTimeout(function () {
+        if (stockSearchTimer) clearTimeout(stockSearchTimer);
+        stockSearchTimer = setTimeout(function () {
           void refreshStockTab();
         }, SEARCH_DEBOUNCE_MS);
       });
@@ -1694,34 +2869,56 @@
       });
     }
 
-    el.inputDiscount.addEventListener('input', renderSummary);
-    el.inputCashReceived.addEventListener('input', renderSummary);
-
-    el.btnExactCash.addEventListener('click', function () {
-      var subtotal = getCartSubtotal();
-      var total = Math.max(0, Math.round((subtotal - state.discount) * 100) / 100);
-      el.inputCashReceived.value = String(total);
+    // Discount & Cash Inputs (formatted ribuan id-ID)
+    if (el.discountDetails) {
+      el.discountDetails.addEventListener('toggle', renderSummary);
+    }
+    el.inputDiscount.addEventListener('input', function () {
+      var parsed = parseMoneyInput(el.inputDiscount.value);
+      el.inputDiscount.value = formatMoneyInput(parsed);
       renderSummary();
     });
-
-    var presets = document.querySelectorAll('.btn-cash-preset');
-    for (var i = 0; i < presets.length; i += 1) {
-      presets[i].addEventListener('click', function (ev) {
-        var amount = Number(ev.currentTarget.getAttribute('data-amount') || 0);
-        el.inputCashReceived.value = String(amount);
+    if (el.btnClearDiscount) {
+      el.btnClearDiscount.addEventListener('click', function () {
+        el.inputDiscount.value = '';
         renderSummary();
       });
     }
+
+    var discountPresets = document.querySelectorAll('.btn-discount-preset');
+    for (var d = 0; d < discountPresets.length; d += 1) {
+      discountPresets[d].addEventListener('click', function (ev) {
+        var subtotal = getCartSubtotal();
+        if (subtotal <= 0) return;
+        var nom = Number(ev.currentTarget.getAttribute('data-discount-nominal') || 0);
+        var pct = Number(ev.currentTarget.getAttribute('data-discount-pct') || 0);
+        var amount = nom > 0 ? nom : Math.round((subtotal * pct) / PERCENT_DIVISOR);
+        var clamped = Math.min(computeMaxAllowedDiscount(subtotal), amount);
+        el.inputDiscount.value = formatMoneyInput(clamped);
+        renderSummary();
+      });
+    }
+
+    el.inputCashReceived.addEventListener('input', function () {
+      var parsed = parseMoneyInput(el.inputCashReceived.value);
+      el.inputCashReceived.value = formatMoneyInput(parsed);
+      renderSummary();
+    });
+
+    el.inputCashReceived.addEventListener('keydown', function (e) {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Enter' && !el.btnPayCash.disabled) {
+        e.preventDefault();
+        void handleCheckoutCash();
+      }
+    });
 
     el.btnPayCash.addEventListener('click', function () {
       void handleCheckoutCash();
     });
 
     el.btnOpenManual.addEventListener('click', function () {
-      el.manualForm.reset();
-      el.manualQty.value = '1';
-      el.manualDialog.showModal();
-      el.manualName.focus();
+      openManualDialogWithName('');
     });
 
     el.btnCloseManual.addEventListener('click', function () {
@@ -1781,25 +2978,17 @@
     });
 
     el.btnReprintLast.addEventListener('click', function () {
-      if (!state.lastReceipt) {
-        showToast('Belum ada struk transaksi offline di sesi ini.', 'info');
-        return;
-      }
-      void printReceiptNative(state.lastReceipt, false);
+      setUtilityMenuOpen(false);
+      handleReprintAction();
     });
 
-    el.btnKickDrawer.addEventListener('click', async function () {
-      var invoke = getInvoke();
-      if (!invoke) return;
-      try {
-        await invoke('open_cash_drawer', { overrideConfig: null });
-        showToast('Perintah buka laci kasir terkirim.', 'success');
-      } catch (err) {
-        showToast('Gagal membuka laci: ' + String(err), 'error');
-      }
+    el.btnKickDrawer.addEventListener('click', function () {
+      setUtilityMenuOpen(false);
+      handleKickDrawerAction();
     });
 
     el.btnKioskToggle.addEventListener('click', function () {
+      setUtilityMenuOpen(false);
       void handleToggleKiosk();
     });
 
@@ -1808,6 +2997,7 @@
     });
 
     el.btnOpenLauncher.addEventListener('click', async function () {
+      setUtilityMenuOpen(false);
       var invoke = getInvoke();
       if (!invoke) return;
       if (
@@ -1829,6 +3019,26 @@
       }
     });
 
+    // Footer shortcut buttons
+    if (el.btnFooterF7) {
+      el.btnFooterF7.addEventListener('click', function () {
+        switchTab('panel-pos');
+        el.searchInput.focus();
+        el.searchInput.select();
+      });
+    }
+    if (el.btnFooterAltn) {
+      el.btnFooterAltn.addEventListener('click', function () {
+        openManualDialogWithName('');
+      });
+    }
+    if (el.btnFooterF10) {
+      el.btnFooterF10.addEventListener('click', handleReprintAction);
+    }
+    if (el.btnFooterEsc) {
+      el.btnFooterEsc.addEventListener('click', handleEscapeAction);
+    }
+
     document.addEventListener('fahinex-kiosk-state-changed', function (e) {
       var nextState = e && e.detail;
       if (nextState && typeof nextState === 'object') {
@@ -1839,27 +3049,59 @@
 
     document.addEventListener('keydown', function (e) {
       if (e.isComposing || e.keyCode === 229) return;
-      if (e.key === 'F7') {
+      var activeTag =
+        document.activeElement && document.activeElement.tagName
+          ? String(document.activeElement.tagName).toUpperCase()
+          : '';
+      var isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+
+      if (e.key === 'F1') {
         e.preventDefault();
+        switchTab('panel-pos');
+      } else if (e.key === 'F2') {
+        e.preventDefault();
+        switchTab('panel-stock');
+      } else if (e.key === 'F3') {
+        e.preventDefault();
+        switchTab('panel-report');
+      } else if (e.key === 'F7') {
+        e.preventDefault();
+        switchTab('panel-pos');
         el.searchInput.focus();
         el.searchInput.select();
       } else if (e.key === 'F9') {
         e.preventDefault();
+        switchTab('panel-pos');
         el.inputCashReceived.focus();
         el.inputCashReceived.select();
+      } else if (e.key === 'F10') {
+        e.preventDefault();
+        handleReprintAction();
+      } else if (e.key === 'Escape') {
+        handleEscapeAction();
       } else if (e.altKey && (e.key === 'a' || e.key === 'A')) {
         e.preventDefault();
-        el.btnExactCash.click();
+        var subtotal = getCartSubtotal();
+        var exactTotal = Math.max(0, Math.round((subtotal - state.discount) * 100) / 100);
+        el.inputCashReceived.value = formatMoneyInput(exactTotal);
+        renderSummary();
       } else if (e.altKey && (e.key === 'n' || e.key === 'N')) {
         e.preventDefault();
-        el.btnOpenManual.click();
+        openManualDialogWithName('');
+      } else if (e.altKey && (e.key === 'm' || e.key === 'M')) {
+        e.preventDefault();
+        openLoyaltyPanel();
       } else if (e.altKey && (e.key === 'p' || e.key === 'P')) {
         e.preventDefault();
         void handleCheckoutCash();
+      } else if (e.key === '*' && !isTyping) {
+        e.preventDefault();
+        handleKickDrawerAction();
       }
     });
   }
 
   wireEvents();
+  startClock();
   void loadBootstrap(null);
 })();
