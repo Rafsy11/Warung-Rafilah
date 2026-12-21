@@ -199,6 +199,9 @@ test('Chunk 4 SaaS self-service signup, email login, multi-outlet isolation, exp
         'x-outlet-id': outlet1Id,
       };
 
+      // Upgrade tenant fixture to 'pro' so multi-outlet assertions reflect Pro plan capacity (max 3 outlets)
+      await client.query(`UPDATE core.tenants SET plan_tier = 'pro' WHERE id = $1`, [tenantId]);
+
       // Create second branch in same tenant
       const createBranch = await outletsPost(
         new NextRequest('http://localhost:3000/api/outlets', {

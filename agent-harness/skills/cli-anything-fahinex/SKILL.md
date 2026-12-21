@@ -9,7 +9,7 @@ Programmatic CLI harness wrapping the live **Fahinex POS** HTTP API (`FAHINEX_AP
 
 ## Prerequisites
 
-- Running Fahinex POS backend with PostgreSQL migrated to `032_loyalty_stamp_and_opex.sql`.
+- Running Fahinex POS backend with PostgreSQL migrated to `033_saas_commercial_p0.sql`.
 - Installed CLI entry point: `cli-anything-fahinex` (`cd agent-harness && uv tool install -e .` or `pip install -e .`).
 
 ## Global Flags
@@ -39,6 +39,7 @@ Programmatic CLI harness wrapping the live **Fahinex POS** HTTP API (`FAHINEX_AP
 | `staff` | List/create/update staff (`owner`, `cashier`, `warehouse`) and branch assignments | `cli-anything-fahinex --json staff list` |
 | `settings` | Inspect/update store profile, payment toggles, bounded login session duration (`--session-hours 1..72`, `--no-remember-me`), printer mode, and paper width (`58`/`80`) | `cli-anything-fahinex --json settings update --session-hours 12 --no-remember-me --dry-run` |
 | `desktop` | Check Tauri v2 build toolchain (`doctor`: `rustc`, `cargo`, `node`, `tauri.conf.json`, WebView2/OS libs) and inspect/atomically update local `desktop-config.json` (`config show`, `config set`) for `com.fahinex.pos` | `cli-anything-fahinex --json desktop doctor` |
+| `platform` | Founder SaaS control plane (`tenants list`, `tenants update`, `tenants reset-link`) authenticated via `Authorization: Bearer <FAHINEX_PLATFORM_ADMIN_SECRET>` | `cli-anything-fahinex --json platform tenants list --status trial` |
 
 ## Agent Guidance
 

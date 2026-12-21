@@ -49,6 +49,10 @@ function getPasswordError(value: string): string {
   return '';
 }
 
+function getTermsError(accepted: boolean): string {
+  return accepted ? '' : 'Centang persetujuan Syarat & Ketentuan serta Kebijakan Privasi.';
+}
+
 /**
  * Self-service SaaS merchant sign-up form rendered inside the shared `AuthSplitShell`.
  * Engineered to fit 100% above the fold on 1280x720 and 1366x768 viewports (even with all
@@ -61,6 +65,7 @@ export default function SignupFormView() {
   const storeNameRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
+  const termsRef = useRef<HTMLInputElement>(null);
   const announceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { refreshSettings } = useStoreSettings();
 
@@ -68,6 +73,7 @@ export default function SignupFormView() {
   const [storeName, setStoreName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [showPwd, setShowPwd] = useState(false);
   const [loading, setLoading] = useState(false);
   const [serverError, setServerError] = useState('');
@@ -78,6 +84,7 @@ export default function SignupFormView() {
     storeName: false,
     email: false,
     password: false,
+    acceptedTerms: false,
   });
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
 
@@ -85,6 +92,7 @@ export default function SignupFormView() {
   const storeNameError = touched.storeName || submitted ? getStoreNameError(storeName) : '';
   const emailError = touched.email || submitted ? getEmailError(email) : '';
   const passwordError = touched.password || submitted ? getPasswordError(password) : '';
+  const termsError = touched.acceptedTerms || submitted ? getTermsError(acceptedTerms) : '';
 
   const announcePolite = useCallback((message: string) => {
     if (announceTimerRef.current) clearTimeout(announceTimerRef.current);
@@ -118,13 +126,20 @@ export default function SignupFormView() {
       if (loading) return;
 
       setSubmitted(true);
-      setTouched({ fullName: true, storeName: true, email: true, password: true });
+      setTouched({
+        fullName: true,
+        storeName: true,
+        email: true,
+        password: true,
+        acceptedTerms: true,
+      });
       setServerError('');
 
       const nextFullNameErr = getFullNameError(fullName);
       const nextStoreNameErr = getStoreNameError(storeName);
       const nextEmailErr = getEmailError(email);
       const nextPasswordErr = getPasswordError(password);
+      const nextTermsErr = getTermsError(acceptedTerms);
 
       if (nextFullNameErr) {
         fullNameRef.current?.focus();
@@ -146,6 +161,11 @@ export default function SignupFormView() {
         triggerShake();
         return;
       }
+      if (nextTermsErr) {
+        termsRef.current?.focus();
+        triggerShake();
+        return;
+      }
 
       setLoading(true);
       try {
@@ -157,6 +177,7 @@ export default function SignupFormView() {
             storeName: storeName.trim(),
             email: email.trim().toLowerCase(),
             password,
+            acceptedTerms: true,
           }),
         });
 
@@ -191,7 +212,7 @@ export default function SignupFormView() {
         setLoading(false);
       }
     },
-    [fullName, storeName, email, password, loading, router, triggerShake, refreshSettings]
+    [fullName, storeName, email, password, acceptedTerms, loading, router, triggerShake, refreshSettings]
   );
 
   return (
@@ -204,15 +225,15 @@ export default function SignupFormView() {
           >
             Mulai usaha Anda
           </h1>
-          <p className="text-sm text-on-surface-variant mt-1.5">
+          <p className="text-sm text-on-surface-variant mt-1">
             Uji coba gratis 14 hari · Tanpa kartu kredit.
           </p>
 
-          <form onSubmit={handleSubmit} noValidate className="signup-form-stack">
+          <form onSubmit={handleSubmit} noValidate className="signup-form-stack !mt-3 !gap-2.5">
             {/* Row 1: Owner Full Name + Store Name (2-column >= 640px, 1-column mobile) */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div className="flex flex-col gap-1.5 min-w-0">
-                <label htmlFor="signup-full-name" className="text-sm font-medium text-on-surface">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="flex flex-col gap-1 min-w-0">
+                <label htmlFor="signup-full-name" className="text-xs sm:text-sm font-medium text-on-surface">
                   Nama lengkap pemilik
                 </label>
                 <input
@@ -240,7 +261,7 @@ export default function SignupFormView() {
                   }}
                   placeholder="Budi Santoso"
                   disabled={loading}
-                  className="login-field-input w-full h-11 rounded-lg bg-transparent dark:bg-[#0D0E12] px-3.5 text-base text-on-surface disabled:opacity-50"
+                  className="login-field-input w-full h-10 rounded-lg bg-transparent dark:bg-[#0D0E12] px-3.5 text-sm sm:text-base text-on-surface disabled:opacity-50"
                 />
                 {fullNameError && (
                   <p id="signup-full-name-error" className="flex items-start gap-1.5 text-xs text-error">
@@ -250,8 +271,8 @@ export default function SignupFormView() {
                 )}
               </div>
 
-              <div className="flex flex-col gap-1.5 min-w-0">
-                <label htmlFor="signup-store-name" className="text-sm font-medium text-on-surface">
+              <div className="flex flex-col gap-1 min-w-0">
+                <label htmlFor="signup-store-name" className="text-xs sm:text-sm font-medium text-on-surface">
                   Nama usaha / toko
                 </label>
                 <input
@@ -279,7 +300,7 @@ export default function SignupFormView() {
                   }}
                   placeholder="Kopi Senja Nusantara"
                   disabled={loading}
-                  className="login-field-input w-full h-11 rounded-lg bg-transparent dark:bg-[#0D0E12] px-3.5 text-base text-on-surface disabled:opacity-50"
+                  className="login-field-input w-full h-10 rounded-lg bg-transparent dark:bg-[#0D0E12] px-3.5 text-sm sm:text-base text-on-surface disabled:opacity-50"
                 />
                 {storeNameError && (
                   <p id="signup-store-name-error" className="flex items-start gap-1.5 text-xs text-error">
@@ -291,9 +312,9 @@ export default function SignupFormView() {
             </div>
 
             {/* Row 2: Email (hint placed above input so autofill popover never obscures it) */}
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-1">
               <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-                <label htmlFor="signup-email" className="text-sm font-medium text-on-surface">
+                <label htmlFor="signup-email" className="text-xs sm:text-sm font-medium text-on-surface">
                   Alamat email
                 </label>
                 <span id="signup-email-hint" className="text-xs text-on-surface-variant">
@@ -325,7 +346,7 @@ export default function SignupFormView() {
                 }}
                 placeholder="nama@usaha.com"
                 disabled={loading}
-                className="login-field-input w-full h-11 rounded-lg bg-transparent dark:bg-[#0D0E12] px-3.5 text-base text-on-surface disabled:opacity-50"
+                className="login-field-input w-full h-10 rounded-lg bg-transparent dark:bg-[#0D0E12] px-3.5 text-sm sm:text-base text-on-surface disabled:opacity-50"
               />
               {emailError && (
                 <p id="signup-email-error" className="flex items-start gap-1.5 text-xs text-error">
@@ -336,9 +357,9 @@ export default function SignupFormView() {
             </div>
 
             {/* Row 3: New Password (single field, paste allowed, rules above input) */}
-            <div className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-1">
               <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-                <label htmlFor="signup-password" className="text-sm font-medium text-on-surface">
+                <label htmlFor="signup-password" className="text-xs sm:text-sm font-medium text-on-surface">
                   Password baru
                 </label>
                 <span id="signup-password-hint" className="text-xs text-on-surface-variant">
@@ -377,7 +398,7 @@ export default function SignupFormView() {
                   }}
                   placeholder="Buat password akun Anda"
                   disabled={loading}
-                  className="login-field-input w-full h-11 rounded-lg bg-transparent dark:bg-[#0D0E12] px-3.5 pr-12 text-base text-on-surface disabled:opacity-50"
+                  className="login-field-input w-full h-10 rounded-lg bg-transparent dark:bg-[#0D0E12] px-3.5 pr-12 text-sm sm:text-base text-on-surface disabled:opacity-50"
                 />
                 <button
                   id="btn-signup-toggle-password"
@@ -387,7 +408,7 @@ export default function SignupFormView() {
                   aria-label={showPwd ? 'Sembunyikan password' : 'Tampilkan password'}
                   className="absolute right-0.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center min-w-[max(2.25rem,var(--target-size))] min-h-[max(2.25rem,var(--target-size))] text-on-surface-variant hover:text-on-surface rounded-md transition-colors cursor-pointer"
                 >
-                  {showPwd ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                  {showPwd ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
                 </button>
               </div>
               {passwordError && (
@@ -398,10 +419,70 @@ export default function SignupFormView() {
               )}
             </div>
 
+            {/* Row 4: Legal Terms & Privacy consent checkbox */}
+            <div className="flex flex-col gap-1">
+              <div className="flex items-start gap-2.5 min-h-[44px] py-1">
+                <input
+                  ref={termsRef}
+                  id="signup-accept-terms"
+                  name="acceptedTerms"
+                  type="checkbox"
+                  required
+                  checked={acceptedTerms}
+                  aria-invalid={termsError ? 'true' : 'false'}
+                  aria-describedby={termsError ? 'signup-accept-terms-error' : undefined}
+                  onChange={e => {
+                    const checked = e.target.checked;
+                    setAcceptedTerms(checked);
+                    setTouched(prev => ({ ...prev, acceptedTerms: true }));
+                    if (serverError) setServerError('');
+                    if (!checked) {
+                      announcePolite(`Persetujuan: ${getTermsError(false)}`);
+                    }
+                  }}
+                  onBlur={() => {
+                    if (!acceptedTerms && !submitted && !touched.acceptedTerms) return;
+                    setTouched(prev => ({ ...prev, acceptedTerms: true }));
+                  }}
+                  disabled={loading}
+                  className="mt-0.5 w-4 h-4 shrink-0 rounded accent-primary cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50"
+                />
+                <label
+                  htmlFor="signup-accept-terms"
+                  className="text-xs text-on-surface-variant leading-snug cursor-pointer select-none"
+                >
+                  Saya menyetujui{' '}
+                  <Link
+                    href="/terms"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-primary dark:text-signal-teal hover:underline underline-offset-2"
+                  >
+                    Syarat &amp; Ketentuan
+                  </Link>{' '}
+                  dan{' '}
+                  <Link
+                    href="/privacy"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-primary dark:text-signal-teal hover:underline underline-offset-2"
+                  >
+                    Kebijakan Privasi
+                  </Link>
+                </label>
+              </div>
+              {termsError && (
+                <p id="signup-accept-terms-error" className="flex items-start gap-1.5 text-xs text-error">
+                  <AlertCircle size={13} className="shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{termsError}</span>
+                </p>
+              )}
+            </div>
+
             {serverError && (
               <div
                 role="alert"
-                className="flex items-start gap-2 rounded-lg px-3.5 py-2.5 text-xs bg-error-container text-on-error-container border border-error/25"
+                className="flex items-start gap-2 rounded-lg px-3 py-2 text-xs bg-error-container text-on-error-container border border-error/25"
               >
                 <AlertCircle size={14} className="shrink-0 mt-0.5" aria-hidden="true" />
                 <span>{serverError}</span>
@@ -413,7 +494,7 @@ export default function SignupFormView() {
               type="submit"
               disabled={loading}
               aria-busy={loading}
-              className="mt-1 w-full h-11 bg-primary hover:bg-primary-hover text-on-primary font-semibold text-sm sm:text-base rounded-lg px-4 flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+              className="mt-0.5 w-full h-10 bg-primary hover:bg-primary-hover text-on-primary font-semibold text-sm sm:text-base rounded-lg px-4 flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {loading ? (
                 <>

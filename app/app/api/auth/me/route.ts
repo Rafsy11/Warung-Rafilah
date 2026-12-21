@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/rbac';
 import { withTenantRead } from '@/lib/transaction';
 import { apiError } from '@/lib/api/response';
+import { DEFAULT_GRACE_DAYS, evaluateTenantSubscription } from '@/lib/saas/plans';
 
 export async function GET(req: Request) {
   const { errorResponse, userId, userRole, tenantContext } = requireAuth(req);
@@ -24,6 +25,8 @@ export async function GET(req: Request) {
            t.plan_tier,
            t.status AS tenant_status,
            t.trial_ends_at,
+           t.subscription_ends_at,
+           t.grace_days,
            o.name AS outlet_name
          FROM core.users u
          JOIN core.tenant_memberships m ON m.user_id = u.id AND m.tenant_id = $2
@@ -52,14 +55,40 @@ export async function GET(req: Request) {
             [profile.membership_outlet_id ?? null]
           );
 
-      return { profile, outlets: outletsRes.rows };
+      const [outletCountRes, staffCountRes] = await Promise.all([
+        client.query<{ cnt: number }>(
+          `SELECT COUNT(*)::int AS cnt FROM core.outlets WHERE is_active = true`
+        ),
+        client.query<{ cnt: number }>(
+          `SELECT COUNT(*)::int AS cnt
+           FROM core.tenant_memberships
+           WHERE tenant_id = $1 AND is_active = true`,
+          [tenantContext.tenantId]
+        ),
+      ]);
+
+      return {
+        profile,
+        outlets: outletsRes.rows,
+        usage: {
+          outlets: Number(outletCountRes.rows[0]?.cnt ?? 0),
+          staff: Number(staffCountRes.rows[0]?.cnt ?? 0),
+        },
+      };
     });
 
     if (!result) {
       return apiError('unauthorized', 'Sesi tidak valid.', 401);
     }
 
-    const { profile, outlets } = result;
+    const { profile, outlets, usage } = result;
+    const subscription = evaluateTenantSubscription({
+      status: profile.tenant_status ? String(profile.tenant_status) : null,
+      plan_tier: profile.plan_tier ? String(profile.plan_tier) : null,
+      trial_ends_at: profile.trial_ends_at as string | Date | null,
+      subscription_ends_at: profile.subscription_ends_at as string | Date | null,
+      grace_days: profile.grace_days != null ? Number(profile.grace_days) : null,
+    });
 
     return NextResponse.json({
       id: profile.id,
@@ -74,6 +103,10 @@ export async function GET(req: Request) {
       plan_tier: profile.plan_tier,
       tenant_status: profile.tenant_status,
       trial_ends_at: profile.trial_ends_at ?? null,
+      subscription_ends_at: profile.subscription_ends_at ?? null,
+      grace_days: profile.grace_days != null ? Number(profile.grace_days) : DEFAULT_GRACE_DAYS,
+      subscription,
+      usage,
       outlet_name: profile.outlet_name,
       outlets,
     });

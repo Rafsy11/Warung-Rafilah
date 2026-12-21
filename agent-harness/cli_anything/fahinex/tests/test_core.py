@@ -20,6 +20,7 @@ from cli_anything.fahinex.core import (
     discounts as discount_ops,
     expenses as expense_ops,
     outlets as outlet_ops,
+    platform as platform_ops,
     products as product_ops,
     reports as report_ops,
     sales as sales_ops,
@@ -315,11 +316,12 @@ def test_click_cli_runner_help_and_dry_run_json():
         "staff",
         "settings",
         "desktop",
+        "platform",
     )
-    assert len(expected_groups) == 17
+    assert len(expected_groups) == 18
     for group in expected_groups:
         assert group in help_res.output
-    assert len(cli.commands) == 17
+    assert len(cli.commands) == 18
     assert "debt" not in help_res.output
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -1123,3 +1125,149 @@ def test_desktop_url_validation_config_and_doctor(tmp_path: Path, monkeypatch: p
     assert "platform_runtime" in doc
     assert doc["config_path"] == str(cfg_path)
     assert doc["config_exists"] is True
+
+
+def test_platform_admin_commands_bearer_auth_and_dry_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    secret = "fahinex-platform-admin-cli-secret-2026-ok"
+    tenant_id = str(uuid.uuid4())
+    captured: list[tuple[str, str, str, str, dict | None]] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content.decode("utf-8")) if req.content else None
+        captured.append(
+            (req.method, req.url.path, str(req.url.query), req.headers.get("authorization", ""), body)
+        )
+        if req.method == "GET" and req.url.path == "/api/platform/tenants":
+            return httpx.Response(
+                200,
+                json={
+                    "tenants": [
+                        {
+                            "id": tenant_id,
+                            "name": "Kopi Maju",
+                            "plan_tier": "pro",
+                            "status": "active",
+                            "outlet_count": 2,
+                            "staff_count": 5,
+                            "subscription": {"state": "active", "expires_at": "2027-01-30T00:00:00.000Z"},
+                        }
+                    ],
+                    "kpis": {
+                        "total_tenants": 1,
+                        "active_tenants": 1,
+                        "trial_and_grace_tenants": 0,
+                        "expired_or_suspended_tenants": 0,
+                        "estimated_mrr_idr": 199000,
+                    },
+                },
+            )
+        if req.method == "PATCH" and req.url.path == f"/api/platform/tenants/{tenant_id}":
+            return httpx.Response(200, json={"ok": True, "tenant": {"id": tenant_id, **body}, "revoked_sessions": 0})
+        if req.method == "POST" and req.url.path == f"/api/platform/tenants/{tenant_id}/reset-link":
+            return httpx.Response(
+                200,
+                json={
+                    "reset_url": "https://app.fahinex.test/reset-password?token=tok123",
+                    "expires_at": "2026-12-21T10:15:00.000Z",
+                    "owner_email": "owner@kopimaju.id",
+                    "owner_username": "owner_kopi",
+                },
+            )
+        return httpx.Response(404)
+
+    _, client = _make_client(str(tmp_path), handler)
+
+    # Validation checks before network
+    monkeypatch.delenv("FAHINEX_PLATFORM_ADMIN_SECRET", raising=False)
+    with pytest.raises(ValueError, match="FAHINEX_PLATFORM_ADMIN_SECRET"):
+        platform_ops.list_tenants(client)
+    with pytest.raises(ValueError, match="minimal 24"):
+        platform_ops.list_tenants(client, admin_secret="too-short")
+    with pytest.raises(ValueError, match="extend_days"):
+        platform_ops.update_tenant(client, tenant_id, admin_secret=secret, extend_days=999)
+    with pytest.raises(ValueError, match="grace_days"):
+        platform_ops.update_tenant(client, tenant_id, admin_secret=secret, grace_days=31)
+    assert captured == []
+
+    # List tenants uses Bearer auth header & query params
+    listed = platform_ops.list_tenants(client, admin_secret=secret, search="kopi", status="active")
+    assert listed["kpis"]["estimated_mrr_idr"] == 199000
+    assert captured[-1][0] == "GET"
+    assert captured[-1][1] == "/api/platform/tenants"
+    assert "search=kopi" in captured[-1][2]
+    assert "status=active" in captured[-1][2]
+    assert captured[-1][3] == f"Bearer {secret}"
+
+    # Update tenant sends PATCH JSON payload
+    updated = platform_ops.update_tenant(
+        client,
+        tenant_id,
+        admin_secret=secret,
+        plan_tier="enterprise",
+        extend_days=30,
+        grace_days=5,
+        billing_note="Transfer BCA",
+    )
+    assert updated["ok"] is True
+    assert captured[-1][0] == "PATCH"
+    assert captured[-1][4] == {
+        "plan_tier": "enterprise",
+        "extend_days": 30,
+        "grace_days": 5,
+        "billing_note": "Transfer BCA",
+    }
+
+    # Reset link sends POST with Bearer header
+    reset = platform_ops.create_owner_reset_link(client, tenant_id, admin_secret=secret)
+    assert reset["owner_email"] == "owner@kopimaju.id"
+    assert captured[-1][0] == "POST"
+    assert captured[-1][1] == f"/api/platform/tenants/{tenant_id}/reset-link"
+    assert captured[-1][3] == f"Bearer {secret}"
+
+    # Dry-run never calls backend
+    count_before = len(captured)
+    dry_upd = platform_ops.update_tenant(
+        client,
+        tenant_id,
+        plan_tier="pro",
+        status="suspended",
+        dry_run=True,
+    )
+    dry_rst = platform_ops.create_owner_reset_link(client, tenant_id, dry_run=True)
+    assert len(captured) == count_before
+    assert dry_upd["dry_run"] is True
+    assert dry_upd["method"] == "PATCH"
+    assert dry_rst["dry_run"] is True
+    assert dry_rst["method"] == "POST"
+
+    # Click CLI runner invocation with --dry-run and --json
+    runner = CliRunner()
+    sess = str(tmp_path / "cli-session.json")
+    res_upd = runner.invoke(
+        cli,
+        [
+            "--json",
+            "--session",
+            sess,
+            "platform",
+            "tenants",
+            "update",
+            tenant_id,
+            "--plan-tier",
+            "pro",
+            "--extend-days",
+            "30",
+            "--dry-run",
+        ],
+    )
+    assert res_upd.exit_code == 0, res_upd.output
+    parsed_upd = json.loads(res_upd.output)
+    assert parsed_upd["dry_run"] is True
+    assert parsed_upd["payload"] == {"plan_tier": "pro", "extend_days": 30}
+
+    res_rst = runner.invoke(
+        cli,
+        ["--json", "--session", sess, "platform", "tenants", "reset-link", tenant_id, "--dry-run"],
+    )
+    assert res_rst.exit_code == 0, res_rst.output
+    assert json.loads(res_rst.output)["dry_run"] is True

@@ -4,6 +4,7 @@ import { withTenantRead, withTenantTransaction } from '@/lib/transaction';
 import { apiError } from '@/lib/api/response';
 import { createOutletSchema, validateRequest } from '@/lib/validation';
 import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
+import { getPlanLimits } from '@/lib/saas/plans';
 
 const OUTLET_SELECT_FIELDS = `
   id,
@@ -99,7 +100,29 @@ export async function POST(req: NextRequest) {
   const data = validation.data;
 
   try {
-    const outlet = await withTenantTransaction(tenantContext, async client => {
+    const result = await withTenantTransaction(tenantContext, async client => {
+      const tenantRes = await client.query<{ plan_tier: string }>(
+        `SELECT plan_tier FROM core.tenants WHERE id = $1 LIMIT 1`,
+        [tenantContext.tenantId]
+      );
+      const planTier = tenantRes.rows[0]?.plan_tier ?? 'starter';
+      const limits = getPlanLimits(planTier);
+
+      const countRes = await client.query<{ cnt: number }>(
+        `SELECT COUNT(*)::int AS cnt FROM core.outlets WHERE tenant_id = $1 AND is_active = true`,
+        [tenantContext.tenantId]
+      );
+      const activeCount = Number(countRes.rows[0]?.cnt ?? 0);
+      if (activeCount >= limits.maxOutlets) {
+        return {
+          quotaExceeded: true as const,
+          planTier,
+          planLabel: limits.label,
+          currentCount: activeCount,
+          maxAllowed: limits.maxOutlets,
+        };
+      }
+
       const inserted = await client.query(
         `INSERT INTO core.outlets (
            tenant_id,
@@ -126,8 +149,39 @@ export async function POST(req: NextRequest) {
           data.transfer_payment_enabled ?? false,
         ]
       );
-      return inserted.rows[0];
+      return { quotaExceeded: false as const, outlet: inserted.rows[0] };
     });
+
+    if (result.quotaExceeded) {
+      void logAudit({
+        tenant_id: tenantContext.tenantId,
+        user_id: userId,
+        action: 'plan_quota_blocked',
+        resource_type: 'outlet',
+        ip_address: getClientIp(req),
+        user_agent: getUserAgent(req),
+        status: 'failed',
+        error_message: 'plan_limit_reached',
+        metadata: {
+          plan_tier: result.planTier,
+          current: result.currentCount,
+          max: result.maxAllowed,
+        },
+      });
+      return apiError(
+        'plan_limit_reached',
+        `Batas cabang paket ${result.planLabel} (${result.maxAllowed} cabang) telah tercapai. Upgrade paket untuk menambah cabang.`,
+        403,
+        {
+          resource: 'outlets',
+          plan_tier: result.planTier,
+          current: result.currentCount,
+          max: result.maxAllowed,
+        }
+      );
+    }
+
+    const { outlet } = result;
 
     void logAudit({
       tenant_id: tenantContext.tenantId,

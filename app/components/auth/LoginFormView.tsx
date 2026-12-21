@@ -1,13 +1,12 @@
 "use client";
 
-import React, { useState, useCallback, useRef, useEffect } from 'react';
+import React, { Suspense, useState, useCallback, useRef, useEffect } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { Eye, EyeOff, AlertCircle } from 'lucide-react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Eye, EyeOff, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { sanitizeLoginRedirect } from '@/lib/auth-redirect';
 import type { PublicStoreBranding } from '@/lib/store-settings-types';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
-import LoginHelpDialog from '@/components/auth/LoginHelpDialog';
 
 const MIN_USERNAME_LENGTH = 3;
 const MAX_USERNAME_LENGTH = 254;
@@ -43,6 +42,26 @@ function getPasswordValidationError(value: string): string {
   return '';
 }
 
+function ResetSuccessNotice() {
+  const searchParams = useSearchParams();
+  if (searchParams.get('reset') !== '1') return null;
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="mt-4 flex items-start gap-2 rounded-lg px-3.5 py-2.5 text-xs bg-primary/10 text-on-surface border border-primary/30"
+    >
+      <CheckCircle2
+        size={15}
+        className="shrink-0 mt-0.5 text-primary dark:text-signal-teal"
+        aria-hidden="true"
+      />
+      <span>Password berhasil diperbarui. Silakan masuk dengan password baru Anda.</span>
+    </div>
+  );
+}
+
 /**
  * Clean 50/50 split sign-in screen: minimalist cardless form on the left,
  * full-bleed editorial avatar illustration on the right, zero superfluous
@@ -72,7 +91,6 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
   const [shake, setShake] = useState(false);
   const [lockoutSeconds, setLockoutSeconds] = useState(0);
   const [lockoutTotal, setLockoutTotal] = useState(0);
-  const [helpOpen, setHelpOpen] = useState(false);
 
   const [touched, setTouched] = useState({ username: false, password: false });
   const [submitted, setSubmitted] = useState(false);
@@ -247,6 +265,10 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
               {initialBranding.store_name} · Masuk ke akun Anda
             </p>
 
+            <Suspense fallback={null}>
+              <ResetSuccessNotice />
+            </Suspense>
+
             <form onSubmit={handleSubmit} noValidate className="login-form-stack">
               {/* Username */}
               <div className="flex flex-col gap-2">
@@ -378,14 +400,13 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
                   </span>
                 )}
 
-                <button
-                  id="btn-login-help"
-                  type="button"
-                  onClick={() => setHelpOpen(true)}
-                  className="text-sm font-medium text-primary dark:text-signal-teal hover:underline underline-offset-4 cursor-pointer min-h-[44px] inline-flex items-center"
+                <Link
+                  id="link-forgot-password"
+                  href="/forgot-password"
+                  className="text-sm font-medium text-primary dark:text-signal-teal hover:underline underline-offset-4 min-h-[44px] inline-flex items-center"
                 >
-                  Lupa PIN?
-                </button>
+                  Lupa password?
+                </Link>
               </div>
 
               {/* Lockout Rate-Limit Banner (only when active) */}
@@ -462,13 +483,6 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
       <div className="visually-hidden" aria-live="polite" aria-atomic="true">
         {liveAnnouncement}
       </div>
-
-      {/* Native Top-Layer Help Dialog */}
-      <LoginHelpDialog
-        open={helpOpen}
-        onClose={() => setHelpOpen(false)}
-        storeName={initialBranding.store_name}
-      />
     </>
   );
 }

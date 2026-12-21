@@ -24,9 +24,11 @@ import {
   Banknote,
   Maximize2,
   ArrowUpCircle,
+  BadgeCheck,
 } from 'lucide-react';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
+import type { TenantSubscriptionSummary, SubscriptionState } from '@/lib/saas/plans';
 import type { OutletSummary } from '@/types/api';
 import ModalDialog from '@/components/ui/ModalDialog';
 import { clearProductCache } from '@/lib/cache/product-cache';
@@ -132,6 +134,57 @@ const SERIAL_BAUD_RATES: readonly number[] = [9600, 19200, 38400, 57600, 115200]
 const DEFAULT_TCP_PORT = 9100;
 const DEFAULT_SERIAL_BAUD_RATE = 9600;
 const MB_PER_GB = 1024;
+const MAX_PERCENT = 100;
+
+const SUBSCRIPTION_STATE_META: Record<
+  SubscriptionState,
+  { label: string; badgeClass: string }
+> = {
+  active: {
+    label: 'Aktif',
+    badgeClass: 'bg-success-container text-on-success-container border-success/25',
+  },
+  trial: {
+    label: 'Uji Coba',
+    badgeClass: 'bg-primary-container text-on-primary-container border-signal-teal/30',
+  },
+  grace: {
+    label: 'Masa Tenggang',
+    badgeClass: 'bg-warning-container text-on-warning-container border-warning/30',
+  },
+  expired: {
+    label: 'Berakhir',
+    badgeClass: 'bg-error-container text-on-error-container border-error/25',
+  },
+  suspended: {
+    label: 'Ditangguhkan',
+    badgeClass: 'bg-error-container text-on-error-container border-error/25',
+  },
+  archived: {
+    label: 'Diarsipkan',
+    badgeClass: 'bg-surface-container-high text-on-surface-variant border-outline-variant',
+  },
+};
+
+function formatSubscriptionDate(iso: string | null): string {
+  if (!iso) return 'Tanpa batas waktu';
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return '—';
+  try {
+    return parsed.toLocaleDateString('id-ID', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+  } catch {
+    return parsed.toISOString().slice(0, 10);
+  }
+}
+
+function getQuotaPercent(used: number, limit: number): number {
+  if (limit <= 0) return 0;
+  return Math.min(MAX_PERCENT, Math.max(0, Math.round((used / limit) * MAX_PERCENT)));
+}
 
 const MAX_QRIS_DIMENSION_PX = 480;
 
@@ -234,6 +287,11 @@ export default function StoreSettingsTab({
   // Multi-outlet management state
   const [outlets, setOutlets] = useState<OutletSummary[]>([]);
   const [loadingOutlets, setLoadingOutlets] = useState(false);
+
+  // Subscription & quota summary loaded once from /api/auth/me
+  const [subscriptionInfo, setSubscriptionInfo] = useState<TenantSubscriptionSummary | null>(null);
+  const [usageInfo, setUsageInfo] = useState<{ outlets: number; staff: number } | null>(null);
+  const [loadingSubscription, setLoadingSubscription] = useState(true);
   const [addOutletOpen, setAddOutletOpen] = useState(false);
   const [newOutletName, setNewOutletName] = useState('');
   const [newOutletAddress, setNewOutletAddress] = useState('');
@@ -271,6 +329,35 @@ export default function StoreSettingsTab({
   useDeferredEffect(() => {
     void fetchOutlets();
   }, [fetchOutlets, outletId]);
+
+  useDeferredEffect(() => {
+    const controller = new AbortController();
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch('/api/auth/me', {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as {
+          subscription?: TenantSubscriptionSummary | null;
+          usage?: { outlets: number; staff: number } | null;
+        };
+        if (cancelled) return;
+        if (data.subscription) setSubscriptionInfo(data.subscription);
+        if (data.usage) setUsageInfo(data.usage);
+      } catch {
+        // Keep subscription card graceful on transient fetch failures
+      } finally {
+        if (!cancelled) setLoadingSubscription(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, []);
 
   const handleCreateOutlet = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -806,6 +893,127 @@ export default function StoreSettingsTab({
             <span>Perubahan tersimpan dan langsung aktif di seluruh halaman kasir.</span>
           </div>
         )}
+
+        {/* Subscription Plan & Quota Card (read-only, decoupled from settings form save) */}
+        <section
+          id="subscription-plan-card"
+          aria-labelledby="subscription-plan-heading"
+          className="bg-surface-container-lowest border border-outline-variant rounded-xl p-4 sm:p-5 flex flex-col gap-3.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3
+              id="subscription-plan-heading"
+              className="text-xs font-semibold text-on-surface flex items-center gap-1.5"
+            >
+              <BadgeCheck size={14} className="text-signal-teal" aria-hidden="true" />
+              <span>Paket &amp; Masa Aktif Langganan</span>
+            </h3>
+            {subscriptionInfo && (
+              <span
+                className={`px-2 py-0.5 rounded-md border text-[0.6875rem] font-semibold ${SUBSCRIPTION_STATE_META[subscriptionInfo.state].badgeClass}`}
+              >
+                {SUBSCRIPTION_STATE_META[subscriptionInfo.state].label}
+              </span>
+            )}
+          </div>
+
+          {loadingSubscription ? (
+            <div className="flex items-center gap-2 text-xs text-on-surface-variant py-1">
+              <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+              <span>Memuat informasi paket langganan...</span>
+            </div>
+          ) : !subscriptionInfo ? (
+            <p className="text-xs text-on-surface-variant">
+              Informasi paket langganan belum tersedia saat ini.
+            </p>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="p-3 rounded-lg bg-surface-dim border border-outline-variant flex flex-col gap-0.5">
+                  <span className="text-[0.6875rem] text-on-surface-variant">Paket aktif</span>
+                  <span className="font-heading text-sm font-semibold text-on-surface">
+                    {subscriptionInfo.plan_label}
+                  </span>
+                </div>
+                <div className="p-3 rounded-lg bg-surface-dim border border-outline-variant flex flex-col gap-0.5">
+                  <span className="text-[0.6875rem] text-on-surface-variant">Masa aktif</span>
+                  <span className="font-semibold text-on-surface tabular-nums">
+                    {formatSubscriptionDate(subscriptionInfo.expires_at)}
+                  </span>
+                  {subscriptionInfo.days_remaining !== null && (
+                    <span className="text-[0.6875rem] text-on-surface-variant tabular-nums">
+                      {subscriptionInfo.state === 'grace'
+                        ? `Masa tenggang s.d. ${formatSubscriptionDate(subscriptionInfo.grace_ends_at)}`
+                        : `${subscriptionInfo.days_remaining} hari tersisa`}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {usageInfo && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  {(() => {
+                    const outletMax = subscriptionInfo.limits.max_outlets;
+                    const outletPct = getQuotaPercent(usageInfo.outlets, outletMax);
+                    const staffMax = subscriptionInfo.limits.max_staff;
+                    const staffPct = getQuotaPercent(usageInfo.staff, staffMax);
+                    return (
+                      <>
+                        <div className="flex flex-col gap-1.5">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-on-surface-variant">Cabang</span>
+                            <span className="font-mono font-semibold text-on-surface tabular-nums">
+                              {usageInfo.outlets} / {outletMax}
+                            </span>
+                          </div>
+                          <div
+                            role="progressbar"
+                            aria-label="Kuota cabang"
+                            aria-valuenow={usageInfo.outlets}
+                            aria-valuemin={0}
+                            aria-valuemax={outletMax}
+                            className="h-2 w-full rounded-full bg-surface-container-high overflow-hidden"
+                          >
+                            <div
+                              className={`h-full rounded-full transition-all ${
+                                usageInfo.outlets >= outletMax ? 'bg-warning' : 'bg-signal-teal'
+                              }`}
+                              style={{ width: `${outletPct}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col gap-1.5">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-on-surface-variant">Karyawan</span>
+                            <span className="font-mono font-semibold text-on-surface tabular-nums">
+                              {usageInfo.staff} / {staffMax}
+                            </span>
+                          </div>
+                          <div
+                            role="progressbar"
+                            aria-label="Kuota karyawan"
+                            aria-valuenow={usageInfo.staff}
+                            aria-valuemin={0}
+                            aria-valuemax={staffMax}
+                            className="h-2 w-full rounded-full bg-surface-container-high overflow-hidden"
+                          >
+                            <div
+                              className={`h-full rounded-full transition-all ${
+                                usageInfo.staff >= staffMax ? 'bg-warning' : 'bg-signal-teal'
+                              }`}
+                              style={{ width: `${staffPct}%` }}
+                            />
+                          </div>
+                        </div>
+                      </>
+                    );
+                  })()}
+                </div>
+              )}
+            </>
+          )}
+        </section>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-6" noValidate>
           {/* Identity Fieldset */}

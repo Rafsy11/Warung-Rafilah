@@ -4,7 +4,7 @@ Agent-native CLI harness and interactive REPL for **Fahinex POS**.
 
 ## Prerequisites
 
-1. **Fahinex POS backend** running (default `http://localhost:3000`, or set `FAHINEX_API_URL`) backed by PostgreSQL migrated through `032_loyalty_stamp_and_opex.sql`.
+1. **Fahinex POS backend** running (default `http://localhost:3000`, or set `FAHINEX_API_URL`) backed by PostgreSQL migrated through `033_saas_commercial_p0.sql`.
 2. **Python 3.10+** (`py` / `python3`) or `uv`.
 
 ## Installation
@@ -61,6 +61,11 @@ cli-anything-fahinex --json tenant export ./backup-toko.json
 cli-anything-fahinex --json desktop doctor
 cli-anything-fahinex --json desktop config show
 cli-anything-fahinex --json desktop config set --server-url https://app.fahinex.com --low-spec-mode auto --printer-transport spooler
+
+# Founder platform admin SaaS control plane (requires FAHINEX_PLATFORM_ADMIN_SECRET >= 24 chars)
+cli-anything-fahinex --json platform tenants list --status trial
+cli-anything-fahinex --json platform tenants update <TENANT_UUID> --plan-tier pro --extend-days 30 --dry-run
+cli-anything-fahinex --json platform tenants reset-link <TENANT_UUID> --dry-run
 ```
 
 ## Running Tests

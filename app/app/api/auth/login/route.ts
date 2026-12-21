@@ -10,6 +10,7 @@ import {
   setSessionCookie,
   signSessionJwt,
 } from '@/lib/auth/session-token';
+import { evaluateTenantSubscription } from '@/lib/saas/plans';
 
 export async function POST(req: Request) {
   const ip = getClientIp(req);
@@ -138,6 +139,11 @@ export async function POST(req: Request) {
          m.role AS membership_role,
          t.name AS tenant_name,
          t.slug AS tenant_slug,
+         t.plan_tier,
+         t.status AS tenant_status,
+         t.trial_ends_at,
+         t.subscription_ends_at,
+         t.grace_days,
          COALESCE(mo.name, o.name) AS outlet_name,
          COALESCE(mo.session_duration_hours, o.session_duration_hours, 24) AS session_duration_hours,
          COALESCE(mo.remember_me_enabled, o.remember_me_enabled, true) AS remember_me_enabled
@@ -182,6 +188,11 @@ export async function POST(req: Request) {
              m.role AS membership_role,
              t.name AS tenant_name,
              t.slug AS tenant_slug,
+             t.plan_tier,
+             t.status AS tenant_status,
+             t.trial_ends_at,
+             t.subscription_ends_at,
+             t.grace_days,
              o.name AS outlet_name,
              COALESCE(o.session_duration_hours, 24) AS session_duration_hours,
              COALESCE(o.remember_me_enabled, true) AS remember_me_enabled
@@ -209,6 +220,37 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { error: { code: 'tenant_inactive', message: 'Akun belum terhubung ke toko aktif.' } },
         { status: 403 }
+      );
+    }
+
+    const subscription = evaluateTenantSubscription({
+      status: membership.tenant_status ? String(membership.tenant_status) : null,
+      plan_tier: membership.plan_tier ? String(membership.plan_tier) : null,
+      trial_ends_at: membership.trial_ends_at as string | Date | null,
+      subscription_ends_at: membership.subscription_ends_at as string | Date | null,
+      grace_days: membership.grace_days != null ? Number(membership.grace_days) : null,
+    });
+
+    if (!subscription.access_allowed) {
+      await logAudit({
+        tenant_id: String(membership.tenant_id),
+        user_id: user.id,
+        action: 'login_failed',
+        ip_address: ip,
+        user_agent: userAgent,
+        status: 'failed',
+        error_message: 'subscription_expired',
+        metadata: { username: user.username, state: subscription.state },
+      });
+      return NextResponse.json(
+        {
+          error: {
+            code: 'subscription_expired',
+            message:
+              'Masa uji coba atau langganan toko Anda telah berakhir. Hubungi admin Fahinex untuk perpanjangan.',
+          },
+        },
+        { status: 402 }
       );
     }
 

@@ -30,7 +30,12 @@ export type AuditAction =
   | "loyalty_customer_deactivate"
   | "loyalty_program_update"
   | "opex_create"
-  | "opex_delete";
+  | "opex_delete"
+  | "password_reset_request"
+  | "password_reset_complete"
+  | "platform_tenant_update"
+  | "platform_reset_link_created"
+  | "plan_quota_blocked";
 
 export interface AuditLogEntry {
   tenant_id?: string | null;

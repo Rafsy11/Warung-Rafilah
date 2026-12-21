@@ -4,7 +4,7 @@ import { db } from '@/lib/db';
 export async function GET() {
   try {
     const result = await db.query(
-      "SELECT 1 FROM warung.schema_migrations WHERE filename='032_loyalty_stamp_and_opex.sql'"
+      "SELECT 1 FROM warung.schema_migrations WHERE filename='033_saas_commercial_p0.sql'"
     );
     if (!result.rows.length) throw new Error('Schema not ready');
     return NextResponse.json({ status: 'ok', uptime_seconds: process.uptime() });

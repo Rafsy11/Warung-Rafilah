@@ -19,6 +19,7 @@ from cli_anything.fahinex.core import (
     discounts as discount_ops,
     expenses as expense_ops,
     outlets as outlet_ops,
+    platform as platform_ops,
     products as product_ops,
     reports as report_ops,
     sales as sales_ops,
@@ -120,6 +121,9 @@ REPL_COMMANDS = {
     "desktop doctor": "Check Tauri v2 desktop build toolchain and runtime",
     "desktop config show": "Show local desktop-config.json for com.fahinex.pos",
     "desktop config set": "Update local desktop-config.json safely",
+    "platform tenants list": "List SaaS tenants & KPIs (Bearer PLATFORM_ADMIN_SECRET)",
+    "platform tenants update": "Update tenant plan/status/extend/grace/note",
+    "platform tenants reset-link": "Issue one-time owner password reset link",
     "help": "Show command reference",
     "quit / exit": "Leave interactive REPL",
 }
@@ -1842,6 +1846,127 @@ def desktop_config_set(
             {"config_path": str(cfg_path), "config": cfg},
             title="Perbarui Konfigurasi Desktop POS",
         )
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+# ── PLATFORM ADMIN GROUP ──────────────────────────────────────────────────────
+
+@cli.group()
+def platform() -> None:
+    """Founder SaaS control plane (requires FAHINEX_PLATFORM_ADMIN_SECRET)."""
+
+
+@platform.group("tenants")
+def platform_tenants() -> None:
+    """List, update, and recover tenant subscriptions across the platform."""
+
+
+@platform_tenants.command("list")
+@click.option("--admin-secret", default=None, envvar="FAHINEX_PLATFORM_ADMIN_SECRET", help="Platform admin bearer secret.")
+@click.option("--search", default=None, help="Filter by store name, slug, or owner email.")
+@click.option(
+    "--status",
+    type=click.Choice(list(platform_ops.VALID_FILTER_STATUSES)),
+    default=None,
+    help="Filter by evaluated subscription state.",
+)
+@click.pass_obj
+def platform_tenants_list(
+    ctx: CliContext,
+    admin_secret: str | None,
+    search: str | None,
+    status: str | None,
+) -> None:
+    """List SaaS tenants with subscription summary, quotas, and MRR KPIs."""
+    try:
+        data = platform_ops.list_tenants(
+            ctx.client,
+            admin_secret=admin_secret,
+            search=search,
+            status=status,
+        )
+        rows = [
+            [
+                str(t.get("id", ""))[:8],
+                str(t.get("name", "")),
+                str(t.get("plan_tier", "")),
+                str((t.get("subscription") or {}).get("state", t.get("status", ""))),
+                f"{t.get('outlet_count', 0)}/{t.get('staff_count', 0)}",
+                str((t.get("subscription") or {}).get("expires_at") or "—")[:10],
+            ]
+            for t in (data.get("tenants") or [])
+        ]
+        _emit_table(
+            ctx,
+            data,
+            ["ID", "Toko", "Paket", "Status", "Out/Staf", "Batas"],
+            rows,
+            title="Daftar Tenant Fahinex SaaS",
+        )
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@platform_tenants.command("update")
+@click.argument("tenant_id")
+@click.option("--admin-secret", default=None, envvar="FAHINEX_PLATFORM_ADMIN_SECRET", help="Platform admin bearer secret.")
+@click.option("--plan-tier", type=click.Choice(list(platform_ops.VALID_PLAN_TIERS)), default=None, help="Target plan tier.")
+@click.option("--status", type=click.Choice(list(platform_ops.VALID_TENANT_STATUSES)), default=None, help="Target tenant status.")
+@click.option("--extend-days", type=int, default=None, help="Extend subscription by N days (1-730).")
+@click.option("--grace-days", type=int, default=None, help="Grace period in days (0-30).")
+@click.option("--billing-note", default=None, help="Internal billing note (max 500 chars).")
+@click.option("--dry-run", is_flag=True, default=False, help="Preview PATCH payload without calling server.")
+@click.pass_obj
+def platform_tenants_update(
+    ctx: CliContext,
+    tenant_id: str,
+    admin_secret: str | None,
+    plan_tier: str | None,
+    status: str | None,
+    extend_days: int | None,
+    grace_days: int | None,
+    billing_note: str | None,
+    dry_run: bool,
+) -> None:
+    """Update tenant plan, lifecycle status, subscription duration, or billing note."""
+    try:
+        data = platform_ops.update_tenant(
+            ctx.client,
+            tenant_id,
+            admin_secret=admin_secret,
+            plan_tier=plan_tier,
+            status=status,
+            extend_days=extend_days,
+            grace_days=grace_days,
+            billing_note=billing_note,
+            dry_run=dry_run,
+        )
+        _emit(ctx, data, title="Pembaruan Tenant Platform")
+    except Exception as err:  # noqa: BLE001
+        _handle_error(ctx, err)
+
+
+@platform_tenants.command("reset-link")
+@click.argument("tenant_id")
+@click.option("--admin-secret", default=None, envvar="FAHINEX_PLATFORM_ADMIN_SECRET", help="Platform admin bearer secret.")
+@click.option("--dry-run", is_flag=True, default=False, help="Preview POST request without calling server.")
+@click.pass_obj
+def platform_tenants_reset_link(
+    ctx: CliContext,
+    tenant_id: str,
+    admin_secret: str | None,
+    dry_run: bool,
+) -> None:
+    """Issue a one-time password reset URL for a tenant's active owner."""
+    try:
+        data = platform_ops.create_owner_reset_link(
+            ctx.client,
+            tenant_id,
+            admin_secret=admin_secret,
+            dry_run=dry_run,
+        )
+        _emit(ctx, data, title="Link Reset Owner")
     except Exception as err:  # noqa: BLE001
         _handle_error(ctx, err)
 

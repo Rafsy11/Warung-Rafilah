@@ -34,6 +34,11 @@ export const signupSchema = z.object({
     .min(8, 'Password minimal 8 karakter')
     .max(64, 'Password maksimal 64 karakter')
     .regex(PASSWORD_COMPLEXITY_REGEX, 'Password harus mengandung minimal 1 huruf dan 1 angka'),
+  acceptedTerms: z.boolean()
+    .optional()
+    .refine(val => val !== false, {
+      message: 'Anda wajib menyetujui Syarat & Ketentuan serta Kebijakan Privasi.',
+    }),
 });
 
 export const createOutletSchema = z.object({

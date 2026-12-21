@@ -4,6 +4,8 @@ import { enforceRateLimit } from '@/lib/rate-limiter';
 import { validateStaffCreateInput } from '@/lib/staff-validation';
 import { getClientIp, getUserAgent, logAudit } from '@/lib/audit-logger';
 import { withTenantRead, withTenantTransaction } from '@/lib/transaction';
+import { apiError } from '@/lib/api/response';
+import { getPlanLimits } from '@/lib/saas/plans';
 
 /**
  * GET /api/staff
@@ -115,6 +117,30 @@ export async function POST(req: NextRequest) {
         return { conflict: true as const };
       }
 
+      const tenantRes = await client.query<{ plan_tier: string }>(
+        `SELECT plan_tier FROM core.tenants WHERE id = $1 LIMIT 1`,
+        [tenantContext.tenantId]
+      );
+      const planTier = tenantRes.rows[0]?.plan_tier ?? 'starter';
+      const limits = getPlanLimits(planTier);
+
+      const staffCountRes = await client.query<{ cnt: number }>(
+        `SELECT COUNT(*)::int AS cnt
+         FROM core.tenant_memberships
+         WHERE tenant_id = $1 AND is_active = true`,
+        [tenantContext.tenantId]
+      );
+      const activeStaffCount = Number(staffCountRes.rows[0]?.cnt ?? 0);
+      if (activeStaffCount >= limits.maxStaff) {
+        return {
+          quotaExceeded: true as const,
+          planTier,
+          planLabel: limits.label,
+          currentCount: activeStaffCount,
+          maxAllowed: limits.maxStaff,
+        };
+      }
+
       const { rows } = await client.query(
         `INSERT INTO core.users (username, pin_hash, full_name, role, is_active)
          VALUES ($1, crypt($2, gen_salt('bf', 10)), $3, $4, true)
@@ -149,6 +175,35 @@ export async function POST(req: NextRequest) {
 
     if ('conflict' in result && result.conflict) {
       return NextResponse.json({ error: `Username "${username}" sudah digunakan.` }, { status: 409 });
+    }
+
+    if ('quotaExceeded' in result && result.quotaExceeded) {
+      await logAudit({
+        tenant_id: tenantContext.tenantId,
+        user_id: userId,
+        action: 'plan_quota_blocked',
+        resource_type: 'staff',
+        ip_address: getClientIp(req),
+        user_agent: getUserAgent(req),
+        status: 'failed',
+        error_message: 'plan_limit_reached',
+        metadata: {
+          plan_tier: result.planTier,
+          current: result.currentCount,
+          max: result.maxAllowed,
+        },
+      });
+      return apiError(
+        'plan_limit_reached',
+        `Batas karyawan paket ${result.planLabel} (${result.maxAllowed} karyawan) telah tercapai. Upgrade paket untuk menambah karyawan.`,
+        403,
+        {
+          resource: 'staff',
+          plan_tier: result.planTier,
+          current: result.currentCount,
+          max: result.maxAllowed,
+        }
+      );
     }
 
     await logAudit({

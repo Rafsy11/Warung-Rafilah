@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { rateLimiter, getRateLimitActor } from '@/lib/rate-limiter';
 import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
 import { signupSchema, validateRequest } from '@/lib/validation';
+import { CURRENT_TERMS_VERSION } from '@/lib/saas/plans';
 import {
   SESSION_DURATION_DEFAULT_SEC,
   SIGNUP_TRIAL_DAYS,
@@ -50,6 +51,22 @@ export async function POST(req: Request) {
     } catch {
       return NextResponse.json(
         { error: { code: 'invalid_json', message: 'Format permintaan tidak valid.' } },
+        { status: 400 }
+      );
+    }
+
+    if (
+      typeof rawBody === 'object' &&
+      rawBody !== null &&
+      (rawBody as { acceptedTerms?: unknown }).acceptedTerms === false
+    ) {
+      return NextResponse.json(
+        {
+          error: {
+            code: 'terms_not_accepted',
+            message: 'Anda wajib menyetujui Syarat & Ketentuan serta Kebijakan Privasi.',
+          },
+        },
         { status: 400 }
       );
     }
@@ -119,9 +136,11 @@ export async function POST(req: Request) {
       const trialEndsAt = new Date(Date.now() + SIGNUP_TRIAL_DAYS * 24 * 60 * 60 * 1000);
 
       await client.query(
-        `INSERT INTO core.tenants (id, slug, name, plan_tier, status, trial_ends_at)
-         VALUES ($1, $2, $3, 'starter', 'trial', $4)`,
-        [tenantId, tenantSlug, storeName, trialEndsAt.toISOString()]
+        `INSERT INTO core.tenants (
+           id, slug, name, plan_tier, status, trial_ends_at, terms_accepted_at, terms_version
+         )
+         VALUES ($1, $2, $3, 'starter', 'trial', $4, now(), $5)`,
+        [tenantId, tenantSlug, storeName, trialEndsAt.toISOString(), CURRENT_TERMS_VERSION]
       );
 
       await client.query(

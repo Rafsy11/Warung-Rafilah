@@ -3,9 +3,32 @@ import { db } from '@/lib/db';
 import { NextRequest, NextResponse } from 'next/server';
 import { getJwtSecret } from '@/lib/runtime-env';
 import { getSecurityHeaders } from '@/lib/security-headers';
+import { evaluateTenantSubscription } from '@/lib/saas/plans';
 
 const SESSION_COOKIE = process.env.SESSION_COOKIE_NAME || 'pos_session';
-const PUBLIC_PATHS = ['/login', '/signup', '/api/auth/login', '/api/auth/signup', '/api/health', '/api/store-settings/public', '/manifest.json', '/sw.js', '/offline.html'];
+const PUBLIC_PATHS = [
+  '/login',
+  '/signup',
+  '/terms',
+  '/privacy',
+  '/forgot-password',
+  '/reset-password',
+  '/platform-admin',
+  '/api/auth/login',
+  '/api/auth/signup',
+  '/api/auth/forgot-password',
+  '/api/auth/reset-password',
+  '/api/health',
+  '/api/store-settings/public',
+  '/manifest.json',
+  '/sw.js',
+  '/offline.html',
+];
+const EXPIRED_ALLOWED_API_PATHS = new Set([
+  '/api/auth/me',
+  '/api/auth/logout',
+  '/api/tenant/export',
+]);
 const STATE_MODIFYING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const JWT_SECRET = getJwtSecret();
 const IS_DEV = process.env.NODE_ENV !== 'production';
@@ -16,6 +39,7 @@ interface VerifiedSessionContext {
   role: string;
   tenantId: string;
   outletId: string;
+  accessAllowed: boolean;
 }
 
 async function verifyToken(token: string): Promise<Record<string, unknown> | null> {
@@ -117,6 +141,7 @@ export async function proxy(req: NextRequest) {
 
   if (
     PUBLIC_PATHS.some(p => pathname === p) ||
+    pathname.startsWith('/api/platform/') ||
     pathname.startsWith('/_next') ||
     pathname.startsWith('/favicon')
   ) {
@@ -135,7 +160,12 @@ export async function proxy(req: NextRequest) {
              s.user_id,
              s.tenant_id,
              s.outlet_id,
-             m.role AS membership_role
+             m.role AS membership_role,
+             t.plan_tier,
+             t.status AS tenant_status,
+             t.trial_ends_at,
+             t.subscription_ends_at,
+             t.grace_days
            FROM core.sessions s
            JOIN core.users u ON u.id = s.user_id
            JOIN core.tenant_memberships m ON m.user_id = s.user_id AND m.tenant_id = s.tenant_id
@@ -163,11 +193,19 @@ export async function proxy(req: NextRequest) {
           const outletMatches = !tokenOutletId || row.outlet_id === tokenOutletId;
 
           if (roleMatches && tenantMatches && outletMatches) {
+            const sub = evaluateTenantSubscription({
+              status: row.tenant_status ? String(row.tenant_status) : null,
+              plan_tier: row.plan_tier ? String(row.plan_tier) : null,
+              trial_ends_at: row.trial_ends_at as string | Date | null,
+              subscription_ends_at: row.subscription_ends_at as string | Date | null,
+              grace_days: row.grace_days != null ? Number(row.grace_days) : null,
+            });
             verifiedSession = {
               userId: String(row.user_id),
               role: String(row.membership_role),
               tenantId: String(row.tenant_id),
               outletId: String(row.outlet_id),
+              accessAllowed: sub.access_allowed,
             };
           }
         }
@@ -204,6 +242,25 @@ export async function proxy(req: NextRequest) {
     loginUrl.search = '';
     loginUrl.searchParams.set('next', pathname + req.nextUrl.search);
     return applySecurityHeaders(NextResponse.redirect(loginUrl));
+  }
+
+  if (
+    !verifiedSession.accessAllowed &&
+    pathname.startsWith('/api/') &&
+    !EXPIRED_ALLOWED_API_PATHS.has(pathname)
+  ) {
+    return applySecurityHeaders(
+      NextResponse.json(
+        {
+          error: {
+            code: 'subscription_expired',
+            message:
+              'Masa uji coba atau langganan toko Anda telah berakhir. Hubungi admin Fahinex untuk perpanjangan.',
+          },
+        },
+        { status: 402 }
+      )
+    );
   }
 
   requestHeaders.set('x-user-id', verifiedSession.userId);

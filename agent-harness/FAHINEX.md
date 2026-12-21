@@ -30,6 +30,7 @@ Fahinex POS is a full-stack retail Point-of-Sale and UMKM inventory/accounting s
 | `staff` | `list`, `create` (`--role`, `--outlet-id`), `update` (`--outlet-id`) | `/api/staff`, `/api/staff/[id]` |
 | `settings` | `get`, `public`, `update` (`--split-payment`, `--transfer-payment`, `--paper-width`, `--session-hours`, `--remember-me`) | `/api/store-settings`, `/api/store-settings/public` |
 | `desktop` | `doctor`, `config show`, `config set` (`--server-url`, `--low-spec-mode`, `--printer-transport`, `--printer-name`, `--printer-tcp-host`, `--printer-tcp-port`, `--printer-serial-port`, `--printer-baud-rate`) | Local OS `desktop-config.json` (`com.fahinex.pos`) & toolchain check (`rustc`, `cargo`, `node`, WebView2/`tauri.conf.json`) |
+| `platform` | `tenants list`, `tenants update` (`--plan-tier`, `--status`, `--extend-days`, `--grace-days`, `--billing-note`), `tenants reset-link` | `/api/platform/tenants`, `/api/platform/tenants/[id]`, `/api/platform/tenants/[id]/reset-link` (`Authorization: Bearer FAHINEX_PLATFORM_ADMIN_SECRET`) |
 
 ## 3. Agent-Native Design Guarantees
 

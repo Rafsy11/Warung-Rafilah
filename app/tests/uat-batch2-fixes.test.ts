@@ -229,7 +229,8 @@ test('PGlite integration: migration 031 idempotency, consignment guard, multi-ou
       [DEFAULT_OUTLET_ID]
     );
 
-    // Seed owner + second branch ("Makhau For All")
+    // Seed owner + second branch ("Makhau For All") under Pro plan capacity (2 outlets, 4 active staff)
+    await client.query(`UPDATE core.tenants SET plan_tier = 'pro' WHERE id = $1`, [DEFAULT_TENANT_ID]);
     const seededOwner = await client.query(
       `INSERT INTO core.users (username, full_name, role, pin_hash, is_active)
        VALUES ('owner_batch2', 'Owner Batch 2', 'owner', crypt('owner123', gen_salt('bf', 10)), true)

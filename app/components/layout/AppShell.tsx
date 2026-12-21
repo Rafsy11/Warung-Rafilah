@@ -22,6 +22,8 @@ import {
 import { useRouter } from 'next/navigation';
 import BottomNav from '@/components/layout/BottomNav';
 import FahinexLogo from '@/components/brand/FahinexLogo';
+import SubscriptionBanner from '@/components/pos/SubscriptionBanner';
+import type { TenantSubscriptionSummary } from '@/lib/saas/plans';
 import Link from 'next/link';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
@@ -51,6 +53,7 @@ type AppShellProps = {
   activeOutletId?: string;
   switchingOutlet?: boolean;
   onSwitchOutlet?: (outletId: string) => void;
+  subscription?: TenantSubscriptionSummary | null;
 };
 
 function getEnabledMenuItems(menuEl: HTMLElement | null): HTMLElement[] {
@@ -85,12 +88,44 @@ export default function AppShell({
   activeOutletId,
   switchingOutlet = false,
   onSwitchOutlet,
+  subscription: subscriptionProp,
 }: AppShellProps) {
   const [time, setTime] = useState<string>('');
   const [theme, setTheme] = useState<'light' | 'dark'>('dark');
   const [themePreference, setThemePreference] = useState<ThemePreference>('dark');
   const [showUtilityMenu, setShowUtilityMenu] = useState(false);
   const [showUserDropdown, setShowUserDropdown] = useState(false);
+  const [fetchedSubscription, setFetchedSubscription] = useState<TenantSubscriptionSummary | null>(null);
+
+  const resolvedSubscription =
+    subscriptionProp !== undefined ? subscriptionProp : fetchedSubscription;
+
+  useEffect(() => {
+    if (subscriptionProp !== undefined) return;
+    const controller = new AbortController();
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const res = await fetch('/api/auth/me', {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as { subscription?: TenantSubscriptionSummary | null };
+        if (!cancelled && data.subscription) {
+          setFetchedSubscription(data.subscription);
+        }
+      } catch {
+        // Ignore abort and transient network errors for optional banner
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [subscriptionProp]);
 
   const router = useRouter();
   const { showToast } = useToast();
@@ -843,6 +878,8 @@ export default function AppShell({
           </div>
         </div>
       </header>
+
+      <SubscriptionBanner subscription={resolvedSubscription} />
 
       {/* Main Content Workspace */}
       <main id="pos-main-content" role="main" className="flex-1 min-h-0 flex overflow-hidden p-2 md:p-3.5 gap-2 md:gap-3.5">
