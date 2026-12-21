@@ -45,5 +45,11 @@
         "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0", "libcups2"]
       }
     }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "endpoints": []
+    }
   }
 }

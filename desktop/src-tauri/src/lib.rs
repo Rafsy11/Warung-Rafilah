@@ -1758,4 +1758,19 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&log_dir);
     }
+
+    #[test]
+    fn tauri_conf_updater_plugin_config_deserializes_cleanly() {
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let conf_raw = std::fs::read_to_string(manifest_dir.join("tauri.conf.json")).unwrap();
+        let conf_val: serde_json::Value = serde_json::from_str(&conf_raw).unwrap();
+        let updater_val = conf_val
+            .get("plugins")
+            .and_then(|p| p.get("updater"))
+            .expect("tauri.conf.json must define plugins.updater object to prevent startup panic");
+        let parsed: tauri_plugin_updater::Config = serde_json::from_value(updater_val.clone())
+            .expect("plugins.updater must deserialize cleanly into tauri_plugin_updater::Config");
+        assert!(parsed.endpoints.is_empty());
+        assert!(parsed.pubkey.is_empty());
+    }
 }
