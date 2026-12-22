@@ -69,20 +69,19 @@ jobs:
         working-directory: desktop
         run: npm ci
 
-      - name: Run Rust unit tests (pos-core, pos-hardware, src-tauri, native-gui)
+      - name: Run Rust unit tests (pos-core, pos-hardware, src-tauri)
         run: |
           cargo test --manifest-path desktop/crates/pos-core/Cargo.toml
           cargo test --manifest-path desktop/crates/pos-hardware/Cargo.toml
           cargo test --manifest-path desktop/src-tauri/Cargo.toml
-          cargo test --manifest-path desktop/native-gui/Cargo.toml
 
       - name: Detect optional signing and updater secrets
         id: signing
         shell: bash
         env:
-          HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
-          HAS_WINDOWS_CERT: ${{ secrets.WINDOWS_CERTIFICATE != '' && secrets.WINDOWS_CERTIFICATE_PASSWORD != '' }}
-          HAS_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' }}
+          HAS_UPDATER_KEY: ${{ secrets['TAURI_SIGNING_PRIVATE_KEY'] != '' }}
+          HAS_WINDOWS_CERT: ${{ secrets['WINDOWS_CERTIFICATE'] != '' && secrets['WINDOWS_CERTIFICATE_PASSWORD'] != '' }}
+          HAS_APPLE_CERT: ${{ secrets['APPLE_CERTIFICATE'] != '' && secrets['APPLE_CERTIFICATE_PASSWORD'] != '' }}
         run: |
           echo "updater=${HAS_UPDATER_KEY}" >> "$GITHUB_OUTPUT"
           echo "windows=${HAS_WINDOWS_CERT}" >> "$GITHUB_OUTPUT"
@@ -92,9 +91,9 @@ jobs:
         if: matrix.os == 'windows-latest' && steps.signing.outputs.windows == 'true'
         shell: pwsh
         env:
-          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
-          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-          WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_URL || vars.WINDOWS_TIMESTAMP_URL }}
+          WINDOWS_CERTIFICATE: ${{ secrets['WINDOWS_CERTIFICATE'] }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets['WINDOWS_CERTIFICATE_PASSWORD'] }}
+          WINDOWS_TIMESTAMP_URL: ${{ secrets['WINDOWS_TIMESTAMP_URL'] || vars['WINDOWS_TIMESTAMP_URL'] }}
         run: |
           $pfxPath = Join-Path $env:RUNNER_TEMP 'fahinex-authenticode.pfx'
           try {
@@ -128,16 +127,16 @@ jobs:
         if: matrix.os == 'macos-latest' && steps.signing.outputs.apple == 'true'
         shell: bash
         env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
-          APPLE_API_KEY_PATH: ${{ secrets.APPLE_API_KEY_PATH }}
+          APPLE_CERTIFICATE: ${{ secrets['APPLE_CERTIFICATE'] }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets['APPLE_CERTIFICATE_PASSWORD'] }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets['APPLE_SIGNING_IDENTITY'] }}
+          APPLE_ID: ${{ secrets['APPLE_ID'] }}
+          APPLE_PASSWORD: ${{ secrets['APPLE_PASSWORD'] }}
+          APPLE_TEAM_ID: ${{ secrets['APPLE_TEAM_ID'] }}
+          APPLE_API_ISSUER: ${{ secrets['APPLE_API_ISSUER'] }}
+          APPLE_API_KEY: ${{ secrets['APPLE_API_KEY'] }}
+          APPLE_API_KEY_P8: ${{ secrets['APPLE_API_KEY_P8'] }}
+          APPLE_API_KEY_PATH: ${{ secrets['APPLE_API_KEY_PATH'] }}
         run: |
           {
             echo "APPLE_CERTIFICATE=$APPLE_CERTIFICATE"
@@ -167,7 +166,7 @@ jobs:
         if: steps.signing.outputs.updater == 'true'
         shell: bash
         env:
-          FAHINEX_UPDATER_ENDPOINTS: ${{ secrets.FAHINEX_UPDATER_ENDPOINTS || vars.FAHINEX_UPDATER_ENDPOINTS }}
+          FAHINEX_UPDATER_ENDPOINTS: ${{ secrets['FAHINEX_UPDATER_ENDPOINTS'] || vars['FAHINEX_UPDATER_ENDPOINTS'] }}
         run: |
           if [ -n "$FAHINEX_UPDATER_ENDPOINTS" ]; then
             echo "FAHINEX_UPDATER_ENDPOINTS=$FAHINEX_UPDATER_ENDPOINTS" >> "$GITHUB_ENV"
@@ -177,9 +176,9 @@ jobs:
         if: steps.signing.outputs.updater == 'true'
         uses: tauri-apps/tauri-action@v1
         env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          TAURI_SIGNING_PUBLIC_KEY: ${{ secrets.TAURI_SIGNING_PUBLIC_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets['TAURI_SIGNING_PRIVATE_KEY'] }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets['TAURI_SIGNING_PRIVATE_KEY_PASSWORD'] }}
+          TAURI_SIGNING_PUBLIC_KEY: ${{ secrets['TAURI_SIGNING_PUBLIC_KEY'] }}
         with:
           projectPath: desktop
           updaterJsonPreferNsis: true
@@ -218,15 +217,6 @@ jobs:
           }
           $offlineFiles | Copy-Item -Destination $stageNsisDir -Force
 
-      - name: Build Level 3 pure-native GUI binary (fahinex-native)
-        shell: bash
-        run: |
-          if [ "${{ matrix.target }}" = "universal-apple-darwin" ]; then
-            cargo build --release --manifest-path desktop/native-gui/Cargo.toml
-          else
-            cargo build --release --manifest-path desktop/native-gui/Cargo.toml --target ${{ matrix.target }}
-          fi
-
       - name: Upload desktop installers
         uses: actions/upload-artifact@v4
         with:
@@ -245,13 +235,3 @@ jobs:
             desktop/ci-artifacts/appimage/*.sig
             desktop/ci-artifacts/**/*.tar.gz
             desktop/ci-artifacts/**/latest.json
-
-      - name: Upload pure-native GUI binary
-        uses: actions/upload-artifact@v4
-        with:
-          name: fahinex-native-${{ matrix.platform }}
-          if-no-files-found: error
-          path: |
-            desktop/native-gui/target/${{ matrix.target }}/release/fahinex-native.exe
-            desktop/native-gui/target/${{ matrix.target }}/release/fahinex-native
-            desktop/native-gui/target/release/fahinex-native

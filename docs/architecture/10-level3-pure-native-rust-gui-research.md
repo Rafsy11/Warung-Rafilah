@@ -1,5 +1,8 @@
 # 10 — Level 3 Pure Native Rust GUI Research & Framework Selection
 
+> [!NOTE]
+> **Diarsipkan (2026-12-22):** `desktop/native-gui` (`fahinex-native`) tidak lagi dibangun maupun didistribusikan pada CI/CD rilis. Klien desktop resmi Fahinex POS adalah **`fahinex-desktop`** (`desktop/src-tauri/` + `desktop/ui/`) karena sudah 1:1 dengan Mode Online dan memiliki Low-Spec Mode.
+
 ## 1. Executive Context & Problem Statement
 
 Fahinex POS currently evolves through three desktop architecture tiers:

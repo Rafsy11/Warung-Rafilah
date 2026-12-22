@@ -1,5 +1,8 @@
 # 11 — Level 3 Pure Native Rust GUI Architecture Blueprint
 
+> [!NOTE]
+> **Diarsipkan (2026-12-22):** `desktop/native-gui` (`fahinex-native`) tidak lagi dibangun maupun didistribusikan pada CI/CD rilis. Klien desktop resmi Fahinex POS adalah **`fahinex-desktop`** (`desktop/src-tauri/` + `desktop/ui/`). Dokumen ini disimpan sebagai referensi arsitektur historis.
+
 ## 1. Architectural Vision & Scope Guardrails
 
 Level 3 transitions Fahinex POS from a Tauri v2 WebView shell (`desktop/`) into a **100% pure native Rust desktop application** powered by `iced` (`wgpu` + `tiny-skia` software fallback). By removing Chromium/WebView2 and WebKitGTK, Fahinex POS executes inside a single native OS process across **Windows**, **macOS** (`x86_64` + `aarch64`), and **Linux** (`X11` + `Wayland`) while preserving identical domain parity with the Next.js + PostgreSQL backend (`app/`, `db/`).
