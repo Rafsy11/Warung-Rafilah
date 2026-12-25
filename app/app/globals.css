@@ -252,15 +252,21 @@
     font-family: var(--font-family-sans);
     background: var(--background);
     color: var(--on-background);
-    height: 100dvh;
+    min-height: 100dvh;
     width: 100%;
-    overflow: hidden;
+    overflow-x: clip;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
     font-size: 0.875rem;
     line-height: 1.5;
     overflow-wrap: break-word;
     -webkit-font-smoothing: antialiased;
+  }
+  /* Lock root viewport scrolling only inside fixed POS & split Auth shells */
+  body:has(#pos-main-layout, .login-split-shell) {
+    height: 100dvh;
+    overflow: hidden;
   }
   h1, h2, h3, h4, h5, h6 {
     font-family: var(--font-family-heading);

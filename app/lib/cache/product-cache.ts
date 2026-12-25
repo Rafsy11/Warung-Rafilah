@@ -21,6 +21,7 @@ export interface CachedProduct {
   sell_price: string;
   cost_price?: string;
   stock_qty: string;
+  reorder_threshold?: number | string;
   auto_convert_stock?: number;
   effective_stock?: number;
   unit?: string;
@@ -461,6 +462,7 @@ export async function refreshProductCache(force = false): Promise<CachedProduct[
               name: r.name,
               sell_price: r.sell_price,
               stock_qty: r.stock_qty,
+              reorder_threshold: undefined,
               auto_convert_stock: r.auto_convert_stock,
               effective_stock: r.effective_stock,
               unit: r.unit,

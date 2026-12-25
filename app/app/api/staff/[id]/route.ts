@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth, requireRole } from '@/lib/rbac';
 import { enforceRateLimit } from '@/lib/rate-limiter';
-import { validateStaffUpdateInput } from '@/lib/staff-validation';
+import { validateStaffPassword, validateStaffUpdateInput, type ManageableStaffRole } from '@/lib/staff-validation';
 import { getClientIp, getUserAgent, logAudit } from '@/lib/audit-logger';
 import { withTenantTransaction } from '@/lib/transaction';
 
@@ -84,6 +84,13 @@ export async function PATCH(
           kind: 'validation_error' as const,
           error: 'Kasir dan Staf Gudang wajib ditempatkan pada cabang tertentu.',
         };
+      }
+
+      if (patch.pin !== undefined) {
+        const pinError = validateStaffPassword(patch.pin, effectiveRole as ManageableStaffRole);
+        if (pinError) {
+          return { kind: 'validation_error' as const, error: pinError };
+        }
       }
 
       if (patch.outlet_id !== undefined && patch.outlet_id !== null) {

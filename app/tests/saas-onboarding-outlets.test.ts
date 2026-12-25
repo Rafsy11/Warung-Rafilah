@@ -331,7 +331,7 @@ test('Chunk 4 SaaS self-service signup, email login, multi-outlet isolation, exp
         new NextRequest('http://localhost:3000/api/staff', {
           method: 'POST',
           headers: headersOutlet1,
-          body: JSON.stringify({ username: 'kasir_senja1', full_name: 'Kasir Pusat', role: 'cashier', pin: '112233' }),
+          body: JSON.stringify({ username: 'kasir_senja1', full_name: 'Kasir Pusat', role: 'cashier', pin: 's3nja1' }),
         })
       );
       assert.equal(cashierCreate.status, 201);

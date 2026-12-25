@@ -18,11 +18,16 @@ import {
   ReceiptText,
   Building2,
   Check,
+  Bell,
+  AlertTriangle,
+  CheckCheck,
+  X,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import BottomNav from '@/components/layout/BottomNav';
 import FahinexLogo from '@/components/brand/FahinexLogo';
 import SubscriptionBanner from '@/components/pos/SubscriptionBanner';
+import ModalDialog from '@/components/ui/ModalDialog';
 import type { TenantSubscriptionSummary } from '@/lib/saas/plans';
 import Link from 'next/link';
 import { useToast } from '@/components/ui/ToastProvider';
@@ -96,6 +101,22 @@ export default function AppShell({
   const [themePreference, setThemePreference] = useState<ThemePreference>('dark');
   const [showUtilityMenu, setShowUtilityMenu] = useState(false);
   const [showUserDropdown, setShowUserDropdown] = useState(false);
+  const [showShiftLogoutGuard, setShowShiftLogoutGuard] = useState(false);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [notifications, setNotifications] = useState<Array<{
+    id: string;
+    actor_name: string;
+    category: string;
+    title: string;
+    message: string;
+    approval_status: 'info' | 'pending' | 'approved' | 'rejected';
+    is_read: boolean;
+    created_at: string;
+  }>>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [pendingApprovals, setPendingApprovals] = useState(0);
+  const [loadingNotifications, setLoadingNotifications] = useState(false);
+  const [busyNotifId, setBusyNotifId] = useState<string | null>(null);
   const [fetchedSubscription, setFetchedSubscription] = useState<TenantSubscriptionSummary | null>(null);
   const [userProfile, setUserProfile] = useState<{
     full_name?: string | null;
@@ -184,8 +205,84 @@ export default function AppShell({
     };
   }, [showToast]);
 
+  const fetchOwnerNotifications = useCallback(async () => {
+    if (userRole !== 'owner') return;
+    setLoadingNotifications(true);
+    try {
+      const res = await fetch('/api/notifications', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      setNotifications(Array.isArray(data.items) ? data.items : []);
+      setUnreadCount(Number(data.unread_count || 0));
+      setPendingApprovals(Number(data.pending_approvals || 0));
+    } catch {
+      // Non-fatal optional poll
+    } finally {
+      setLoadingNotifications(false);
+    }
+  }, [userRole]);
+
+  useEffect(() => {
+    if (userRole !== 'owner') return;
+    const kick = setTimeout(() => {
+      void fetchOwnerNotifications();
+    }, 0);
+    return () => clearTimeout(kick);
+  }, [userRole, fetchOwnerNotifications]);
+
+  const handleNotificationAction = useCallback(
+    async (id: string, action: 'mark_read' | 'approve' | 'reject') => {
+      setBusyNotifId(id);
+      try {
+        const res = await fetch(`/api/notifications/${id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showToast(data?.error?.message || 'Gagal memproses notifikasi.', 'error');
+          return;
+        }
+        if (action === 'approve') {
+          showToast('Pengajuan diskon disetujui & langsung aktif di kasir.', 'success');
+          onRefreshData?.();
+        } else if (action === 'reject') {
+          showToast('Pengajuan diskon ditolak.', 'info');
+        }
+        await fetchOwnerNotifications();
+      } catch {
+        showToast('Koneksi bermasalah saat memproses notifikasi.', 'error');
+      } finally {
+        setBusyNotifId(null);
+      }
+    },
+    [fetchOwnerNotifications, onRefreshData, showToast]
+  );
+
+  const handleMarkAllRead = useCallback(async () => {
+    try {
+      const res = await fetch('/api/notifications', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'mark_all_read' }),
+      });
+      if (res.ok) {
+        await fetchOwnerNotifications();
+      }
+    } catch {
+      // ignore transient error
+    }
+  }, [fetchOwnerNotifications]);
+
   const handleLogout = useCallback(async () => {
     setShowUserDropdown(false);
+
+    // Optimasi #1: Cashier must close active shift before logging out
+    if (userRole === 'cashier' && activeSession) {
+      setShowShiftLogoutGuard(true);
+      return;
+    }
 
     if (typeof window !== 'undefined' && isTauriDesktop()) {
       try {
@@ -225,6 +322,13 @@ export default function AppShell({
     let webLogoutOk = false;
     try {
       const res = await fetch('/api/auth/logout', { method: 'POST' });
+      if (res.status === 409) {
+        const errBody = await res.json().catch(() => ({}));
+        if (errBody?.error?.code === 'open_shift_must_close') {
+          setShowShiftLogoutGuard(true);
+          return;
+        }
+      }
       webLogoutOk = res.ok;
     } catch (err) {
       console.error('Gagal logout:', err);
@@ -242,7 +346,7 @@ export default function AppShell({
       router.push('/login');
       router.refresh();
     }
-  }, [router, showToast]);
+  }, [router, showToast, userRole, activeSession]);
 
   const closeMenus = useCallback(
     (restoreFocusTo?: 'utility' | 'user' | null) => {
@@ -536,7 +640,7 @@ export default function AppShell({
           {/* Monochrome Mode Switcher Tabs (Desktop/Tablet Split Shell) */}
           {userRole === 'warehouse' ? (
             <span className="pos-desktop-only inline-flex items-center px-2.5 py-1 rounded-lg bg-surface-container-low border border-outline-variant text-xs font-semibold text-on-surface shrink-0">
-              Gudang · Pantau Stok
+              Gudang · Stok &amp; Masuk
             </span>
           ) : (
             <nav id="pos-mode-navigation" aria-label="Mode Aplikasi Kasir" className="pos-desktop-only flex bg-surface-container-low border border-outline-variant rounded-lg p-0.5 gap-0.5 shrink-0">
@@ -591,6 +695,34 @@ export default function AppShell({
           <time id="pos-header-clock" className="hidden xl:block font-mono text-on-surface-variant text-xs font-medium tabular-nums pr-2">
             {time}
           </time>
+
+          {/* Direct Control: Owner Notification Bell (Warehouse restocks, new unpriced SKUs, discount proposals) */}
+          {userRole === 'owner' && (
+            <button
+              id="btn-owner-notifications"
+              type="button"
+              onClick={() => {
+                setShowUtilityMenu(false);
+                setShowUserDropdown(false);
+                setShowNotifications(true);
+                void fetchOwnerNotifications();
+              }}
+              aria-label={`Notifikasi pemilik (${unreadCount} belum dibaca)`}
+              title="Notifikasi & persetujuan perubahan gudang"
+              className="relative flex items-center justify-center p-2 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high border border-transparent hover:border-outline-variant transition-colors cursor-pointer"
+            >
+              <Bell size={15} aria-hidden="true" />
+              {(unreadCount > 0 || pendingApprovals > 0) && (
+                <span className={`absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full text-[0.625rem] font-bold flex items-center justify-center tabular-nums ${
+                  pendingApprovals > 0
+                    ? 'bg-warning text-on-primary'
+                    : 'bg-primary text-on-primary'
+                }`}>
+                  {Math.min(99, unreadCount || pendingApprovals)}
+                </span>
+              )}
+            </button>
+          )}
 
           {/* Direct Control 1: Velo Assistant (Owner-only) */}
           {userRole === 'owner' && onToggleAi && (
@@ -824,19 +956,6 @@ export default function AppShell({
                     </kbd>
                   </button>
                 )}
-
-                <hr aria-hidden="true" className="my-1 border-outline-variant" />
-
-                <button
-                  id="btn-refresh-app"
-                  type="button"
-                  role="menuitem"
-                  onClick={() => window.location.reload()}
-                  className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors cursor-pointer"
-                >
-                  <RefreshCw size={15} aria-hidden="true" />
-                  <span>Muat Ulang Halaman Penuh</span>
-                </button>
               </div>
             )}
           </div>
@@ -1064,6 +1183,170 @@ export default function AppShell({
           Fahinex POS · v2.4.0
         </div>
       </footer>
+
+      {/* Optimasi #1: Cashier Open-Shift Logout Guard Modal */}
+      <ModalDialog
+        id="cashier-logout-shift-guard"
+        open={showShiftLogoutGuard}
+        onClose={() => setShowShiftLogoutGuard(false)}
+        title="Shift Kasir Masih Terbuka"
+        subtitle="Tutup shift terlebih dahulu sebelum keluar dari akun kasir."
+        icon={<AlertTriangle size={18} className="text-warning" aria-hidden="true" />}
+        maxWidth="26rem"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setShowShiftLogoutGuard(false)}
+              className="px-4 py-2 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface text-xs font-semibold cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              id="btn-logout-close-shift-now"
+              type="button"
+              onClick={() => {
+                setShowShiftLogoutGuard(false);
+                onCloseSession?.();
+              }}
+              className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold cursor-pointer"
+            >
+              Tutup Shift Sekarang
+            </button>
+          </>
+        }
+      >
+        <p className="text-xs text-on-surface-variant leading-relaxed">
+          Untuk menjaga akurasi kas laci dan laporan serah terima shift, akun kasir wajib menyelesaikan prosedur <strong>Tutup Shift</strong> terlebih dahulu sebelum keluar.
+        </p>
+      </ModalDialog>
+
+      {/* Optimasi #5: Owner Notification & Approval Center */}
+      {userRole === 'owner' && (
+        <ModalDialog
+          id="owner-notifications-dialog"
+          open={showNotifications}
+          onClose={() => setShowNotifications(false)}
+          title="Notifikasi & Persetujuan Gudang"
+          subtitle={
+            pendingApprovals > 0
+              ? `${pendingApprovals} pengajuan diskon menunggu persetujuan`
+              : `${unreadCount} notifikasi belum dibaca`
+          }
+          icon={<Bell size={18} className="text-signal-teal" aria-hidden="true" />}
+          maxWidth="36rem"
+          footer={
+            <div className="w-full flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                disabled={unreadCount <= 0}
+                onClick={() => void handleMarkAllRead()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high disabled:opacity-40 cursor-pointer"
+              >
+                <CheckCheck size={14} aria-hidden="true" />
+                <span>Tandai semua dibaca</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowNotifications(false)}
+                className="px-4 py-2 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface text-xs font-semibold cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          }
+        >
+          {loadingNotifications && notifications.length === 0 ? (
+            <div className="py-8 text-center text-xs text-on-surface-variant">Memuat notifikasi...</div>
+          ) : notifications.length === 0 ? (
+            <div className="py-8 text-center text-xs text-on-surface-variant">
+              Belum ada aktivitas gudang atau pengajuan diskon baru.
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2.5 max-h-[55dvh] overflow-y-auto pr-0.5">
+              {notifications.map(n => {
+                const isPending = n.approval_status === 'pending';
+                const isBusy = busyNotifId === n.id;
+                return (
+                  <article
+                    key={n.id}
+                    className={`rounded-xl border p-3.5 flex flex-col gap-2 ${
+                      isPending
+                        ? 'border-warning/40 bg-warning-container/25'
+                        : !n.is_read
+                          ? 'border-primary/35 bg-primary-container/15'
+                          : 'border-outline-variant bg-surface-container-low'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs font-semibold text-on-surface break-words">{n.title}</span>
+                          {isPending && (
+                            <span className="px-1.5 py-0.5 rounded bg-warning-container text-on-warning-container border border-warning/30 text-[0.625rem] font-semibold">
+                              Menunggu
+                            </span>
+                          )}
+                          {n.approval_status === 'approved' && (
+                            <span className="px-1.5 py-0.5 rounded bg-success-container text-on-success-container border border-success/30 text-[0.625rem] font-semibold">
+                              Disetujui
+                            </span>
+                          )}
+                          {n.approval_status === 'rejected' && (
+                            <span className="px-1.5 py-0.5 rounded bg-error-container text-on-error-container border border-error/30 text-[0.625rem] font-semibold">
+                              Ditolak
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-on-surface-variant mt-1 leading-relaxed break-words">
+                          {n.message}
+                        </p>
+                        <div className="text-[0.6875rem] text-on-surface-variant font-mono mt-1">
+                          {n.actor_name || 'Staf'} · {new Date(n.created_at).toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      {isPending ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleNotificationAction(n.id, 'reject')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-error/30 bg-error-container/50 hover:bg-error-container text-on-error-container text-xs font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            <X size={12} aria-hidden="true" />
+                            <span>Tolak</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleNotificationAction(n.id, 'approve')}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            <Check size={12} aria-hidden="true" />
+                            <span>Setujui &amp; Aktifkan</span>
+                          </button>
+                        </>
+                      ) : !n.is_read ? (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleNotificationAction(n.id, 'mark_read')}
+                          className="px-2.5 py-1 rounded-lg border border-outline-variant bg-surface-container-lowest hover:bg-surface-container-high text-on-surface text-[0.6875rem] font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          Tandai dibaca
+                        </button>
+                      ) : null}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </ModalDialog>
+      )}
     </div>
   );
 }

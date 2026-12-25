@@ -18,6 +18,11 @@ import {
 } from 'lucide-react';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import type { ManageableStaffRole, StaffMember } from '@/lib/staff-validation';
+import {
+  getMinPasswordLengthForRole,
+  validateStaffPassword,
+  validateStaffUsername,
+} from '@/lib/staff-validation';
 import type { OutletSummary } from '@/types/api';
 import ModalDialog from '@/components/ui/ModalDialog';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
@@ -53,6 +58,8 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
   const [pin, setPin] = useState('');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+  const [submitted, setSubmitted] = useState(false);
+  const [touched, setTouched] = useState({ username: false, fullName: false, pin: false });
 
   const [toggleTarget, setToggleTarget] = useState<StaffMember | null>(null);
   const [toggling, setToggling] = useState(false);
@@ -110,6 +117,8 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
     setSelectedOutletId(defaultBranchId);
     setPin('');
     setFormError('');
+    setSubmitted(false);
+    setTouched({ username: false, fullName: false, pin: false });
     setFormOpen(true);
   };
 
@@ -127,6 +136,8 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
     setSelectedOutletId(member.outlet_id || (normalizedRole === 'owner' ? '' : defaultBranchId));
     setPin('');
     setFormError('');
+    setSubmitted(false);
+    setTouched({ username: false, fullName: false, pin: false });
     setFormOpen(true);
   };
 
@@ -137,9 +148,36 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
     }
   };
 
+  const minPinLen = getMinPasswordLengthForRole(role);
+  const usernameFieldError =
+    !editing && (touched.username || submitted)
+      ? validateStaffUsername(username.trim().toLowerCase(), role)
+      : null;
+  const pinFieldError =
+    (touched.pin || submitted) && (!editing || pin.length > 0)
+      ? validateStaffPassword(pin, role)
+      : null;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
+    setSubmitted(true);
+    setTouched({ username: true, fullName: true, pin: true });
+
+    if (!editing) {
+      const uErr = validateStaffUsername(username.trim().toLowerCase(), role);
+      if (uErr) {
+        setFormError(uErr);
+        return;
+      }
+    }
+    if (!editing || pin.length > 0) {
+      const pErr = validateStaffPassword(pin, role);
+      if (pErr) {
+        setFormError(pErr);
+        return;
+      }
+    }
 
     if (role !== 'owner' && !selectedOutletId) {
       setFormError('Pilih cabang penempatan untuk akun Kasir atau Staf Gudang.');
@@ -432,12 +470,15 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
           </>
         }
       >
-        <form id="staff-account-form" onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <form id="staff-account-form" noValidate onSubmit={handleSubmit} className="flex flex-col gap-4">
           {!editing && (
             <div className="flex flex-col gap-1.5">
               <label htmlFor="staff-username" className="text-xs font-semibold text-on-surface">
                 Username Login <span className="text-error">*</span>
               </label>
+              <span id="staff-username-hint" className="text-[0.6875rem] text-on-surface-variant">
+                Min. 3 karakter huruf kecil, wajib kombinasi huruf &amp; angka (contoh: kasir01).
+              </span>
               <input
                 id="staff-username"
                 name="username"
@@ -449,12 +490,21 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
                 required
                 minLength={3}
                 maxLength={32}
+                aria-invalid={usernameFieldError ? 'true' : 'false'}
+                aria-describedby={usernameFieldError ? 'staff-username-hint staff-username-error' : 'staff-username-hint'}
                 value={username}
                 onChange={e => setUsername(e.target.value)}
-                placeholder="Contoh: kasir_siti"
+                onBlur={() => setTouched(prev => ({ ...prev, username: true }))}
+                placeholder="Contoh: kasir01"
                 className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm font-mono text-on-surface focus:border-primary outline-none"
                 disabled={saving}
               />
+              {usernameFieldError && (
+                <p id="staff-username-error" className="flex items-start gap-1.5 text-xs text-error">
+                  <AlertCircle size={13} className="shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{usernameFieldError}</span>
+                </p>
+              )}
             </div>
           )}
 
@@ -484,7 +534,7 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
               {(
                 [
                   { value: 'cashier', label: 'Kasir', desc: 'Transaksi counter' },
-                  { value: 'warehouse', label: 'Staf Gudang', desc: 'Lihat stok saja' },
+                  { value: 'warehouse', label: 'Staf Gudang', desc: 'Stok, masuk & usul promo' },
                   { value: 'owner', label: 'Pemilik', desc: 'Akses penuh' },
                 ] as const
               ).map(opt => {
@@ -558,20 +608,32 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
               {editing ? 'Reset Password / PIN Baru (Opsional)' : 'Password / PIN Awal'}{' '}
               {!editing && <span className="text-error">*</span>}
             </label>
+            <span id="staff-pin-hint" className="text-[0.6875rem] text-on-surface-variant">
+              Min. {minPinLen} karakter, wajib kombinasi huruf dan angka (contoh: {role === 'owner' ? 'Owner123' : 'Kasir1'}).
+            </span>
             <input
               id="staff-pin"
               name="pin"
               type="password"
               autoComplete="new-password"
-              minLength={6}
+              minLength={minPinLen}
               maxLength={64}
               required={!editing}
+              aria-invalid={pinFieldError ? 'true' : 'false'}
+              aria-describedby={pinFieldError ? 'staff-pin-hint staff-pin-error' : 'staff-pin-hint'}
               value={pin}
               onChange={e => setPin(e.target.value)}
-              placeholder="Minimal 6 karakter"
+              onBlur={() => setTouched(prev => ({ ...prev, pin: true }))}
+              placeholder={`Minimal ${minPinLen} karakter (huruf & angka)`}
               className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm text-on-surface focus:border-primary outline-none"
               disabled={saving}
             />
+            {pinFieldError && (
+              <p id="staff-pin-error" className="flex items-start gap-1.5 text-xs text-error">
+                <AlertCircle size={13} className="shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{pinFieldError}</span>
+              </p>
+            )}
           </div>
 
           {formError && (

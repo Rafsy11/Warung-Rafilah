@@ -35,9 +35,69 @@ export interface StaffUpdatePatch {
 }
 
 const USERNAME_REGEX = /^[a-z0-9._-]{3,32}$/;
+const USERNAME_ALPHANUM_REGEX = /^(?=.*[a-z])(?=.*\d)[a-z0-9._-]{3,32}$/;
+const PASSWORD_ALPHANUM_REGEX = /^(?=.*[A-Za-z])(?=.*\d).+$/;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MIN_PIN_LENGTH = 6;
+const MIN_EMPLOYEE_PIN_LENGTH = 6;
+const MIN_OWNER_PASSWORD_LENGTH = 8;
 const MAX_PIN_LENGTH = 64;
+
+/**
+ * Returns the minimum password/PIN length required for a staff role.
+ *
+ * @param role - Target staff role.
+ * @returns Minimum length (`8` for owner, `6` for cashier/warehouse).
+ * @example
+ * getMinPasswordLengthForRole('owner'); // 8
+ */
+export function getMinPasswordLengthForRole(role: ManageableStaffRole): number {
+  return role === 'owner' ? MIN_OWNER_PASSWORD_LENGTH : MIN_EMPLOYEE_PIN_LENGTH;
+}
+
+/**
+ * Validates a staff login username (letters, digits, dot, underscore, dash).
+ * Employee accounts (`cashier`/`warehouse`) and new staff accounts must include both a letter and a digit.
+ *
+ * @param username - Normalized lowercase username candidate.
+ * @param role - Target role (defaults to `'cashier'`).
+ * @returns Indonesian error message when invalid, or `null` when valid.
+ * @example
+ * validateStaffUsername('kasir01', 'cashier'); // null
+ */
+export function validateStaffUsername(username: string, role: ManageableStaffRole = 'cashier'): string | null {
+  if (!USERNAME_REGEX.test(username)) {
+    return 'Username harus 3–32 karakter (huruf kecil, angka, titik, underscore, atau strip).';
+  }
+  if (!USERNAME_ALPHANUM_REGEX.test(username)) {
+    return role === 'owner'
+      ? 'Username pemilik baru wajib mengandung kombinasi minimal 1 huruf dan 1 angka (contoh: owner01).'
+      : 'Username pegawai wajib mengandung huruf dan angka (contoh: kasir01 atau gudang1).';
+  }
+  return null;
+}
+
+/**
+ * Validates a staff password or PIN for creation or reset.
+ * Requires at least one letter and one digit, with role-specific minimum length.
+ *
+ * @param pin - Plaintext password/PIN candidate.
+ * @param role - Target role.
+ * @returns Indonesian error message when invalid, or `null` when valid.
+ * @example
+ * validateStaffPassword('K4sir1', 'cashier'); // null
+ */
+export function validateStaffPassword(pin: string, role: ManageableStaffRole): string | null {
+  const minLen = getMinPasswordLengthForRole(role);
+  if (pin.length < minLen || pin.length > MAX_PIN_LENGTH) {
+    return role === 'owner'
+      ? `Password Pemilik minimal ${minLen} karakter (kombinasi huruf dan angka).`
+      : `Password / PIN pegawai minimal ${minLen} karakter (kombinasi huruf dan angka).`;
+  }
+  if (!PASSWORD_ALPHANUM_REGEX.test(pin)) {
+    return 'Password / PIN wajib mengandung kombinasi minimal 1 huruf dan 1 angka.';
+  }
+  return null;
+}
 
 function isManageableRole(value: unknown): value is ManageableStaffRole {
   return (
@@ -65,12 +125,13 @@ function parseOutletIdField(raw: unknown): {
 }
 
 /**
- * Validates and sanitizes a new staff account payload, including optional branch assignment.
+ * Validates and sanitizes a new staff account payload, including optional branch assignment
+ * and strict alphanumeric username/password policy.
  *
  * @param raw - Unknown JSON body from client.
  * @returns Validated staff create payload or Indonesian error message.
  * @example
- * validateStaffCreateInput({ username: 'kasir1', full_name: 'Siti', role: 'cashier', pin: '123456', outlet_id: '00000000-0000-4000-8000-000000000002' });
+ * validateStaffCreateInput({ username: 'kasir1', full_name: 'Siti', role: 'cashier', pin: 'abc123', outlet_id: '00000000-0000-4000-8000-000000000002' });
  */
 export function validateStaffCreateInput(raw: unknown): {
   valid: boolean;
@@ -86,17 +147,19 @@ export function validateStaffCreateInput(raw: unknown): {
   const role = isManageableRole(input.role) ? input.role : null;
   const pin = typeof input.pin === 'string' ? input.pin : '';
 
-  if (!USERNAME_REGEX.test(username)) {
-    return { valid: false, error: 'Username harus 3–32 karakter (huruf kecil, angka, titik, underscore, atau strip).' };
-  }
   if (fullName.length < 2) {
     return { valid: false, error: 'Nama lengkap minimal 2 karakter.' };
   }
   if (!role) {
     return { valid: false, error: 'Role harus owner, cashier, atau warehouse.' };
   }
-  if (pin.length < MIN_PIN_LENGTH || pin.length > MAX_PIN_LENGTH) {
-    return { valid: false, error: `Password / PIN minimal ${MIN_PIN_LENGTH} karakter.` };
+  const usernameError = validateStaffUsername(username, role);
+  if (usernameError) {
+    return { valid: false, error: usernameError };
+  }
+  const pinError = validateStaffPassword(pin, role);
+  if (pinError) {
+    return { valid: false, error: pinError };
   }
 
   let outletId: string | null | undefined = undefined;
@@ -158,8 +221,13 @@ export function validateStaffUpdateInput(raw: unknown): {
   }
 
   if ('pin' in input && input.pin !== undefined && input.pin !== '') {
-    if (typeof input.pin !== 'string' || input.pin.length < MIN_PIN_LENGTH || input.pin.length > MAX_PIN_LENGTH) {
-      return { valid: false, error: `Password / PIN baru minimal ${MIN_PIN_LENGTH} karakter.` };
+    if (typeof input.pin !== 'string') {
+      return { valid: false, error: 'Format password / PIN tidak valid.' };
+    }
+    const targetRole: ManageableStaffRole = patch.role ?? 'cashier';
+    const pinError = validateStaffPassword(input.pin, targetRole);
+    if (pinError) {
+      return { valid: false, error: pinError };
     }
     patch.pin = input.pin;
   }

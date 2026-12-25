@@ -281,6 +281,28 @@ export async function POST(req: Request) {
       sessionDurationSec
     );
 
+    // Single Active Session policy for employee accounts (`cashier` & `warehouse`)
+    if (effectiveRole === 'cashier' || effectiveRole === 'warehouse') {
+      const revokedRes = await pool.query(
+        'DELETE FROM core.sessions WHERE user_id = $1 AND expires_at > now() RETURNING token_hash',
+        [user.id]
+      );
+      const revokedCount = revokedRes.rowCount ?? 0;
+      if (revokedCount > 0) {
+        await logAudit({
+          tenant_id: tenantId,
+          user_id: user.id,
+          action: 'session_revoked_single_device',
+          resource_type: 'user',
+          resource_id: String(user.id),
+          ip_address: ip,
+          user_agent: userAgent,
+          status: 'success',
+          metadata: { role: effectiveRole, revoked_count: revokedCount, outlet_id: outletId },
+        });
+      }
+    }
+
     await pool.query(
       'INSERT INTO core.sessions (token_hash, user_id, tenant_id, outlet_id, session_family_id, expires_at) VALUES ($1, $2, $3, $4, $5, to_timestamp($6))',
       [signed.tokenHash, user.id, tenantId, outletId, sessionFamilyId, signed.exp]

@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { LayoutGrid, RefreshCw } from 'lucide-react';
 import type { CartItem } from '@/types/pos';
 import { resolveProductStock } from '@/lib/pos/cart-stock';
+import { classifyStockLevel } from '@/lib/pos/stock-alerts';
 import {
   refreshProductCache,
   subscribeProductCache,
@@ -141,7 +142,9 @@ export default function QuickPickPanel({
             const remaining = Math.max(0, stockInfo.maxStock - inCartQty);
             const outOfStock = stockInfo.maxStock <= 0;
             const atMax = !outOfStock && remaining <= 0;
-            const unavailable = outOfStock || atMax;
+            const priceUnset = Number(product.sell_price) <= 0;
+            const unavailable = outOfStock || atMax || priceUnset;
+            const stockAlert = classifyStockLevel(remaining, product.reorder_threshold);
             const canRightClickDecrement = Boolean(onDecrementProduct && inCartQty > 0);
             return (
               <button
@@ -149,7 +152,9 @@ export default function QuickPickPanel({
                 type="button"
                 aria-disabled={unavailable}
                 title={
-                  outOfStock
+                  priceUnset
+                    ? `Harga jual ${product.name} belum diatur oleh Pemilik`
+                    : outOfStock
                     ? `Stok ${product.name} habis`
                     : atMax
                     ? `Stok maksimal ${product.name} sudah di keranjang (${stockInfo.maxStock})${canRightClickDecrement ? ' · Klik kanan untuk kurangi 1' : ''}`
@@ -178,14 +183,14 @@ export default function QuickPickPanel({
                   )}
                 </div>
                 <div className="w-full min-w-0 flex items-baseline justify-between gap-x-2 gap-y-0.5 flex-wrap">
-                  <span className={`font-mono text-xs font-semibold tabular-nums shrink-0 ${unavailable ? 'text-on-surface-variant' : 'text-on-surface'}`}>
-                    Rp {Number(product.sell_price).toLocaleString('id-ID')}
+                  <span className={`font-mono text-xs font-semibold tabular-nums shrink-0 ${priceUnset ? 'text-warning' : unavailable ? 'text-on-surface-variant' : 'text-on-surface'}`}>
+                    {priceUnset ? 'Belum ada harga' : `Rp ${Number(product.sell_price).toLocaleString('id-ID')}`}
                   </span>
                   <span
                     className={`font-mono text-[0.6875rem] tabular-nums shrink-0 ${
                       outOfStock
                         ? 'text-error font-semibold'
-                        : atMax
+                        : atMax || stockAlert === 'critical' || stockAlert === 'approaching'
                         ? 'text-warning font-semibold'
                         : 'text-on-surface-variant'
                     }`}
@@ -194,6 +199,10 @@ export default function QuickPickPanel({
                       ? 'Habis'
                       : atMax
                       ? `Maks (${stockInfo.maxStock})`
+                      : stockAlert === 'critical'
+                      ? `Kritis (${remaining})`
+                      : stockAlert === 'approaching'
+                      ? `Hampir min (${remaining})`
                       : `Sisa ${remaining}`}
                   </span>
                 </div>

@@ -143,7 +143,7 @@ type AdminTab =
 interface AdminWorkspaceProps {
   onToast: (msg: string, type: 'success' | 'error' | 'info') => void;
   scannedBarcode?: { code: string; timestamp: number } | null;
-  initialTab?: 'products' | 'settings' | 'staff';
+  initialTab?: 'products' | 'settings' | 'staff' | 'procurement';
   tenantId?: string;
   outletId?: string;
   onSwitchOutlet?: (outletId: string) => void;

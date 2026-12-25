@@ -1,16 +1,16 @@
 'use client';
 
 import React, { useState, useCallback } from 'react';
-import { Clock, AlertTriangle, ShieldAlert, Download, Loader2, Mail } from 'lucide-react';
+import { Clock, AlertTriangle, ShieldAlert, Download, Loader2, Mail, Headphones } from 'lucide-react';
 import type { TenantSubscriptionSummary } from '@/lib/saas/plans';
+import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
+import SupportContactModal from '@/components/pos/SupportContactModal';
 
 export interface SubscriptionBannerProps {
   subscription: TenantSubscriptionSummary | null | undefined;
 }
 
 const ACTIVE_REMINDER_THRESHOLD_DAYS = 7;
-const SUPPORT_MAILTO =
-  'mailto:support@fahinex.com?subject=Perpanjangan%20Langganan%20Fahinex%20POS';
 
 function formatDateId(iso: string | null): string {
   if (!iso) return 'tanggal tidak diketahui';
@@ -38,8 +38,10 @@ function formatDateId(iso: string | null): string {
  * <SubscriptionBanner subscription={subscription} />
  */
 export default function SubscriptionBanner({ subscription }: SubscriptionBannerProps) {
+  const { settings: storeSettings } = useStoreSettings();
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState('');
+  const [supportOpen, setSupportOpen] = useState(false);
 
   const handleExport = useCallback(async () => {
     if (exporting) return;
@@ -100,12 +102,21 @@ export default function SubscriptionBanner({ subscription }: SubscriptionBannerP
             </span>
           )}
         </div>
-        <a
-          href={SUPPORT_MAILTO}
-          className="font-medium text-primary dark:text-signal-teal hover:underline underline-offset-4 shrink-0"
+        <button
+          id="btn-banner-contact-admin"
+          type="button"
+          onClick={() => setSupportOpen(true)}
+          className="inline-flex items-center gap-1 font-medium text-primary dark:text-signal-teal hover:underline underline-offset-4 shrink-0 cursor-pointer"
         >
-          Hubungi admin
-        </a>
+          <Headphones size={12} aria-hidden="true" />
+          <span>Hubungi admin</span>
+        </button>
+        <SupportContactModal
+          open={supportOpen}
+          onClose={() => setSupportOpen(false)}
+          storeName={storeSettings.store_name || 'Toko Fahinex'}
+          subscription={subscription}
+        />
       </div>
     );
   }
@@ -125,12 +136,19 @@ export default function SubscriptionBanner({ subscription }: SubscriptionBannerP
             {expiresAt ? ` (${formatDateId(expiresAt)})` : ''}.
           </span>
         </div>
-        <a
-          href={SUPPORT_MAILTO}
-          className="font-medium text-primary dark:text-signal-teal hover:underline underline-offset-4 shrink-0"
+        <button
+          type="button"
+          onClick={() => setSupportOpen(true)}
+          className="font-medium text-primary dark:text-signal-teal hover:underline underline-offset-4 shrink-0 cursor-pointer"
         >
           Perpanjang
-        </a>
+        </button>
+        <SupportContactModal
+          open={supportOpen}
+          onClose={() => setSupportOpen(false)}
+          storeName={storeSettings.store_name || 'Toko Fahinex'}
+          subscription={subscription}
+        />
       </div>
     );
   }
@@ -149,13 +167,20 @@ export default function SubscriptionBanner({ subscription }: SubscriptionBannerP
             Masa tenggang berakhir pada <strong className="tabular-nums">{endLabel}</strong>. Segera perpanjang agar akses kasir tidak terhenti.
           </span>
         </div>
-        <a
-          href={SUPPORT_MAILTO}
-          className="inline-flex items-center gap-1.5 font-semibold underline underline-offset-4 shrink-0"
+        <button
+          type="button"
+          onClick={() => setSupportOpen(true)}
+          className="inline-flex items-center gap-1.5 font-semibold underline underline-offset-4 shrink-0 cursor-pointer"
         >
           <Mail size={13} aria-hidden="true" />
           <span>Perpanjang</span>
-        </a>
+        </button>
+        <SupportContactModal
+          open={supportOpen}
+          onClose={() => setSupportOpen(false)}
+          storeName={storeSettings.store_name || 'Toko Fahinex'}
+          subscription={subscription}
+        />
       </div>
     );
   }
@@ -193,14 +218,21 @@ export default function SubscriptionBanner({ subscription }: SubscriptionBannerP
           )}
           <span>Ekspor JSON</span>
         </button>
-        <a
-          href={SUPPORT_MAILTO}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-error text-on-error font-semibold hover:opacity-90 transition-opacity"
+        <button
+          type="button"
+          onClick={() => setSupportOpen(true)}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-error text-on-error font-semibold hover:opacity-90 transition-opacity cursor-pointer"
         >
           <Mail size={12} aria-hidden="true" />
           <span>Hubungi Dukungan</span>
-        </a>
+        </button>
       </div>
+      <SupportContactModal
+        open={supportOpen}
+        onClose={() => setSupportOpen(false)}
+        storeName={storeSettings.store_name || 'Toko Fahinex'}
+        subscription={subscription}
+      />
     </div>
   );
 }

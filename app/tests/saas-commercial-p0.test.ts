@@ -403,7 +403,7 @@ test('Migration 033, password_reset_tokens least-privilege, subscription gating,
         new NextRequest('http://localhost:3000/api/staff', {
           method: 'POST',
           headers: ownerHeaders,
-          body: JSON.stringify({ username: 'kasir_p0_1', full_name: 'Kasir 1', role: 'cashier', pin: '111222' }),
+          body: JSON.stringify({ username: 'kasir_p0_1', full_name: 'Kasir 1', role: 'cashier', pin: 'k1p0aa' }),
         })
       );
       assert.equal(staff2.status, 201);
@@ -412,7 +412,7 @@ test('Migration 033, password_reset_tokens least-privilege, subscription gating,
         new NextRequest('http://localhost:3000/api/staff', {
           method: 'POST',
           headers: ownerHeaders,
-          body: JSON.stringify({ username: 'kasir_p0_2', full_name: 'Kasir 2', role: 'cashier', pin: '111333' }),
+          body: JSON.stringify({ username: 'kasir_p0_2', full_name: 'Kasir 2', role: 'cashier', pin: 'k2p0bb' }),
         })
       );
       assert.equal(staff3.status, 201);
@@ -422,7 +422,7 @@ test('Migration 033, password_reset_tokens least-privilege, subscription gating,
         new NextRequest('http://localhost:3000/api/staff', {
           method: 'POST',
           headers: ownerHeaders,
-          body: JSON.stringify({ username: 'kasir_p0_3', full_name: 'Kasir 3', role: 'cashier', pin: '111444' }),
+          body: JSON.stringify({ username: 'kasir_p0_3', full_name: 'Kasir 3', role: 'cashier', pin: 'k3p0cc' }),
         })
       );
       assert.equal(blockedStaff.status, 403);
@@ -456,7 +456,7 @@ test('Migration 033, password_reset_tokens least-privilege, subscription gating,
         new NextRequest('http://localhost:3000/api/staff', {
           method: 'POST',
           headers: ownerHeaders,
-          body: JSON.stringify({ username: 'kasir_p0_3', full_name: 'Kasir 3', role: 'cashier', pin: '111444' }),
+          body: JSON.stringify({ username: 'kasir_p0_3', full_name: 'Kasir 3', role: 'cashier', pin: 'k3p0cc' }),
         })
       );
       assert.equal(unlockedStaff.status, 201);

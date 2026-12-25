@@ -447,29 +447,30 @@ export default function SignupFormView() {
                   disabled={loading}
                   className="mt-0.5 w-4 h-4 shrink-0 rounded accent-primary cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50"
                 />
-                <label
-                  htmlFor="signup-accept-terms"
-                  className="text-xs text-on-surface-variant leading-snug cursor-pointer select-none"
-                >
-                  Saya menyetujui{' '}
+                <div className="text-xs text-on-surface-variant leading-relaxed">
+                  <label htmlFor="signup-accept-terms" className="cursor-pointer select-none">
+                    Saya menyetujui
+                  </label>{' '}
                   <Link
                     href="/terms"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="font-medium text-primary dark:text-signal-teal hover:underline underline-offset-2"
+                    className="inline-block py-0.5 whitespace-nowrap font-medium text-primary dark:text-signal-teal hover:underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-sm"
                   >
                     Syarat &amp; Ketentuan
                   </Link>{' '}
-                  dan{' '}
+                  <label htmlFor="signup-accept-terms" className="cursor-pointer select-none">
+                    dan
+                  </label>{' '}
                   <Link
                     href="/privacy"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="font-medium text-primary dark:text-signal-teal hover:underline underline-offset-2"
+                    className="inline-block py-0.5 whitespace-nowrap font-medium text-primary dark:text-signal-teal hover:underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-sm"
                   >
                     Kebijakan Privasi
                   </Link>
-                </label>
+                </div>
               </div>
               {termsError && (
                 <p id="signup-accept-terms-error" className="flex items-start gap-1.5 text-xs text-error">

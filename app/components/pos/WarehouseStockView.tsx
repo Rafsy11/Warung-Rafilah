@@ -7,13 +7,22 @@ import {
   Clock,
   Loader2,
   PackageCheck,
+  PackagePlus,
   PackageX,
+  Percent,
+  Plus,
   RefreshCw,
   Search,
+  TrendingDown,
   X,
 } from 'lucide-react';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
+import { classifyStockLevel, getStockAlertBadgeMeta } from '@/lib/pos/stock-alerts';
+import { sanitizeNumericFieldInput } from '@/lib/pos/product-input-validation';
 import ExpiryAlertModal, { type ExpiringProductItem } from '@/components/pos/ExpiryAlertModal';
+import LowStockAlertModal from '@/components/pos/LowStockAlertModal';
+import ModalDialog from '@/components/ui/ModalDialog';
+import { useToast } from '@/components/ui/ToastProvider';
 
 interface WarehouseProduct {
   id: string;
@@ -21,44 +30,46 @@ interface WarehouseProduct {
   name: string;
   category: string;
   unit: string;
+  sell_price?: number | string;
   stock_qty: number | string;
   reorder_threshold: number | string;
   effective_stock?: number;
   nearest_expiry_date?: string | null;
 }
 
-type StockStatusFilter = 'all' | 'low' | 'out' | 'expiring';
+interface ActiveProductDiscount {
+  id: string;
+  name: string;
+  discount_type: 'global' | 'product';
+  value_type: 'fixed' | 'percentage';
+  discount_value: number;
+  product_id: string | null;
+  product_name?: string | null;
+  product_barcode?: string | null;
+  is_active: boolean;
+}
+
+interface DiscountProposal {
+  id: string;
+  actor_name: string;
+  title: string;
+  message: string;
+  approval_status: 'info' | 'pending' | 'approved' | 'rejected';
+  resolution_note?: string | null;
+  created_at: string;
+  metadata?: {
+    name?: string;
+    product_name?: string;
+    value_type?: 'fixed' | 'percentage';
+    discount_value?: number;
+  };
+}
+
+type StockStatusFilter = 'all' | 'approaching' | 'low' | 'out' | 'expiring';
+type WarehouseTab = 'stock' | 'discounts';
 
 const EXPIRING_SOON_DAYS = 7;
 const MS_PER_DAY = 86_400_000;
-
-function getStockStatusMeta(item: WarehouseProduct): {
-  kind: 'out' | 'low' | 'ok';
-  label: string;
-  className: string;
-} {
-  const stock = Number(item.stock_qty ?? 0);
-  const reorder = Number(item.reorder_threshold ?? 5);
-  if (stock <= 0) {
-    return {
-      kind: 'out',
-      label: 'Habis',
-      className: 'bg-error-container text-on-error-container border-error/30',
-    };
-  }
-  if (stock <= reorder) {
-    return {
-      kind: 'low',
-      label: 'Stok Kritis',
-      className: 'bg-warning-container text-on-warning-container border-warning/30',
-    };
-  }
-  return {
-    kind: 'ok',
-    label: 'Tersedia',
-    className: 'bg-success-container text-on-success-container border-success/25',
-  };
-}
 
 function getDaysUntilExpiry(expiryDate?: string | null): number | null {
   if (!expiryDate) return null;
@@ -74,29 +85,69 @@ interface WarehouseStockViewProps {
 }
 
 /**
- * Dedicated strictly read-only stock monitoring view for the `warehouse` (Staf Gudang) role.
- * Displays SKU stock levels, reorder alerts, and expiry status without prices, HPP, or write actions.
- *
- * @param props.outletName Optional active branch name shown in header context.
- * @example <WarehouseStockView outletName="Cabang Makhau For All" />
+ * Warehouse operations workspace (`warehouse` role):
+ * - Monitor stock levels (including Approaching Minimum alerts) & expiry
+ * - Receive incoming stock (`+ Terima Stok`) and newly arrived SKUs (`+ Barang Baru`, Opsi 3A)
+ * - View active product discounts & submit product-only discount proposals for Owner approval (Opsi 5A)
+ * Financial metrics, HPP, destructive stock shrinkage, and global promos remain restricted to Owners.
  */
 export default function WarehouseStockView({ outletName }: WarehouseStockViewProps) {
+  const { showToast } = useToast();
+  const [activeTab, setActiveTab] = useState<WarehouseTab>('stock');
   const [products, setProducts] = useState<WarehouseProduct[]>([]);
   const [expiringItems, setExpiringItems] = useState<ExpiringProductItem[]>([]);
+  const [discounts, setDiscounts] = useState<ActiveProductDiscount[]>([]);
+  const [proposals, setProposals] = useState<DiscountProposal[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('Semua');
   const [statusFilter, setStatusFilter] = useState<StockStatusFilter>('all');
   const [expiryModalOpen, setExpiryModalOpen] = useState(false);
+  const [lowStockModalOpen, setLowStockModalOpen] = useState(false);
+
+  // Restock modal (+ Terima Stok)
+  const [restockTarget, setRestockTarget] = useState<WarehouseProduct | null>(null);
+  const [restockQty, setRestockQty] = useState('');
+  const [restockExpiry, setRestockExpiry] = useState('');
+  const [restockNote, setRestockNote] = useState('');
+  const [restockError, setRestockError] = useState('');
+  const [restockBusy, setRestockBusy] = useState(false);
+
+  // New Product Arrival modal (+ Barang Baru, Opsi 3A)
+  const [newProdOpen, setNewProdOpen] = useState(false);
+  const [npBarcode, setNpBarcode] = useState('');
+  const [npName, setNpName] = useState('');
+  const [npCategory, setNpCategory] = useState('Umum');
+  const [npUnit, setNpUnit] = useState('pcs');
+  const [npStockQty, setNpStockQty] = useState('');
+  const [npReorder, setNpReorder] = useState('5');
+  const [npExpiry, setNpExpiry] = useState('');
+  const [npSellPrice, setNpSellPrice] = useState('');
+  const [npCostPrice, setNpCostPrice] = useState('');
+  const [npNote, setNpNote] = useState('');
+  const [npError, setNpError] = useState('');
+  const [npBusy, setNpBusy] = useState(false);
+
+  // Discount proposal modal (Opsi 5A)
+  const [proposalOpen, setProposalOpen] = useState(false);
+  const [propProductId, setPropProductId] = useState('');
+  const [propName, setPropName] = useState('');
+  const [propValueType, setPropValueType] = useState<'percentage' | 'fixed'>('percentage');
+  const [propValue, setPropValue] = useState('');
+  const [propReason, setPropReason] = useState('');
+  const [propError, setPropError] = useState('');
+  const [propBusy, setPropBusy] = useState(false);
 
   const loadInventory = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const [prodRes, expRes] = await Promise.all([
+      const [prodRes, expRes, discRes, propRes] = await Promise.all([
         fetch('/api/products?limit=1000', { cache: 'no-store' }),
         fetch(`/api/products/expiring-soon?days=${EXPIRING_SOON_DAYS}`, { cache: 'no-store' }),
+        fetch('/api/discounts', { cache: 'no-store' }),
+        fetch('/api/discounts/proposals', { cache: 'no-store' }),
       ]);
       if (!prodRes.ok) {
         setError('Gagal memuat status stok gudang. Coba muat ulang.');
@@ -108,6 +159,17 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
       if (expRes.ok) {
         const expData = await expRes.json();
         setExpiringItems(Array.isArray(expData.items) ? expData.items : []);
+      }
+      if (discRes.ok) {
+        const discData = await discRes.json();
+        const onlyProduct = (Array.isArray(discData.items) ? discData.items : []).filter(
+          (d: ActiveProductDiscount) => d.discount_type === 'product'
+        );
+        setDiscounts(onlyProduct);
+      }
+      if (propRes.ok) {
+        const propData = await propRes.json();
+        setProposals(Array.isArray(propData.items) ? propData.items : []);
       }
     } catch {
       setError('Koneksi ke server terputus. Periksa jaringan.');
@@ -131,18 +193,24 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
 
   const stats = useMemo(() => {
     let low = 0;
+    let approaching = 0;
     let out = 0;
     let expiring = 0;
     for (const p of products) {
-      const stock = Number(p.stock_qty ?? 0);
-      const reorder = Number(p.reorder_threshold ?? 5);
-      if (stock <= 0) out++;
-      else if (stock <= reorder) low++;
+      const level = classifyStockLevel(p.stock_qty, p.reorder_threshold);
+      if (level === 'out') out++;
+      else if (level === 'critical') low++;
+      else if (level === 'approaching') approaching++;
       const days = getDaysUntilExpiry(p.nearest_expiry_date);
       if (days !== null && days <= EXPIRING_SOON_DAYS) expiring++;
     }
-    return { total: products.length, low, out, expiring };
+    return { total: products.length, approaching, low, out, expiring };
   }, [products]);
+
+  const lowStockItems = useMemo(
+    () => products.filter(p => classifyStockLevel(p.stock_qty, p.reorder_threshold) !== 'ok'),
+    [products]
+  );
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -150,10 +218,10 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
       if (categoryFilter !== 'Semua' && (p.category || '').trim() !== categoryFilter) {
         return false;
       }
-      const stock = Number(p.stock_qty ?? 0);
-      const reorder = Number(p.reorder_threshold ?? 5);
-      if (statusFilter === 'out' && stock > 0) return false;
-      if (statusFilter === 'low' && (stock <= 0 || stock > reorder)) return false;
+      const level = classifyStockLevel(p.stock_qty, p.reorder_threshold);
+      if (statusFilter === 'out' && level !== 'out') return false;
+      if (statusFilter === 'low' && level !== 'critical') return false;
+      if (statusFilter === 'approaching' && level !== 'approaching') return false;
       if (statusFilter === 'expiring') {
         const days = getDaysUntilExpiry(p.nearest_expiry_date);
         if (days === null || days > EXPIRING_SOON_DAYS) return false;
@@ -167,20 +235,182 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
     });
   }, [products, searchQuery, categoryFilter, statusFilter]);
 
+  const handleOpenRestock = (prod: WarehouseProduct) => {
+    setRestockTarget(prod);
+    setRestockQty('');
+    setRestockExpiry(prod.nearest_expiry_date ? prod.nearest_expiry_date.slice(0, 10) : '');
+    setRestockNote('');
+    setRestockError('');
+  };
+
+  const handleSubmitRestock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!restockTarget) return;
+    const qtyNum = Number(restockQty);
+    if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
+      setRestockError('Jumlah barang masuk harus lebih dari 0.');
+      return;
+    }
+    setRestockBusy(true);
+    setRestockError('');
+    try {
+      const res = await fetch('/api/products/adjust-stock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          productId: restockTarget.id,
+          movementType: 'restock',
+          qtyChange: qtyNum,
+          note: restockNote.trim(),
+          nearestExpiryDate: restockExpiry.trim() || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setRestockError(data?.error?.message || 'Gagal mencatat stok masuk.');
+        return;
+      }
+      showToast(
+        `Stok "${restockTarget.name}" bertambah +${qtyNum} ${restockTarget.unit}. Owner telah diberi notifikasi.`,
+        'success'
+      );
+      setRestockTarget(null);
+      await loadInventory();
+    } catch {
+      setRestockError('Koneksi ke server bermasalah.');
+    } finally {
+      setRestockBusy(false);
+    }
+  };
+
+  const handleSubmitNewProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const stockNum = Number(npStockQty);
+    if (!npBarcode.trim() || !npName.trim()) {
+      setNpError('Barcode dan nama barang wajib diisi.');
+      return;
+    }
+    if (!Number.isFinite(stockNum) || stockNum <= 0) {
+      setNpError('Jumlah barang masuk harus lebih dari 0.');
+      return;
+    }
+    setNpBusy(true);
+    setNpError('');
+    try {
+      const res = await fetch('/api/products/warehouse-receive', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          barcode: npBarcode.trim(),
+          name: npName.trim(),
+          category: npCategory.trim() || 'Umum',
+          unit: npUnit.trim() || 'pcs',
+          stock_qty: Math.floor(stockNum),
+          reorder_threshold: Number(npReorder) >= 0 ? Math.floor(Number(npReorder)) : 5,
+          nearest_expiry_date: npExpiry.trim() || null,
+          sell_price: npSellPrice ? Number(npSellPrice) : 0,
+          cost_price: npCostPrice ? Number(npCostPrice) : 0,
+          note: npNote.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setNpError(data?.error?.message || 'Gagal menyimpan barang baru.');
+        return;
+      }
+      showToast(
+        data.needs_pricing
+          ? `"${npName.trim()}" masuk gudang. Menunggu Pemilik melengkapi harga jual.`
+          : `"${npName.trim()}" berhasil ditambahkan ke katalog & stok.`,
+        'success'
+      );
+      setNewProdOpen(false);
+      setNpBarcode('');
+      setNpName('');
+      setNpCategory('Umum');
+      setNpUnit('pcs');
+      setNpStockQty('');
+      setNpReorder('5');
+      setNpExpiry('');
+      setNpSellPrice('');
+      setNpCostPrice('');
+      setNpNote('');
+      await loadInventory();
+    } catch {
+      setNpError('Koneksi ke server bermasalah.');
+    } finally {
+      setNpBusy(false);
+    }
+  };
+
+  const handleSubmitProposal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const valNum = Number(propValue);
+    if (!propProductId) {
+      setPropError('Pilih produk yang akan diberi promo.');
+      return;
+    }
+    if (propName.trim().length < 2) {
+      setPropError('Nama promo minimal 2 karakter.');
+      return;
+    }
+    if (!Number.isFinite(valNum) || valNum <= 0) {
+      setPropError('Nilai diskon harus lebih dari 0.');
+      return;
+    }
+    if (propValueType === 'percentage' && valNum > 100) {
+      setPropError('Diskon persentase maksimal 100%.');
+      return;
+    }
+    setPropBusy(true);
+    setPropError('');
+    try {
+      const res = await fetch('/api/discounts/proposals', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          operation: 'create',
+          product_id: propProductId,
+          name: propName.trim(),
+          value_type: propValueType,
+          discount_value: valNum,
+          is_active: true,
+          reason: propReason.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setPropError(data?.error?.message || 'Gagal mengirim pengajuan diskon.');
+        return;
+      }
+      showToast('Pengajuan diskon dikirim ke Pemilik untuk persetujuan.', 'success');
+      setProposalOpen(false);
+      setPropProductId('');
+      setPropName('');
+      setPropValue('');
+      setPropReason('');
+      await loadInventory();
+    } catch {
+      setPropError('Koneksi ke server bermasalah.');
+    } finally {
+      setPropBusy(false);
+    }
+  };
+
   return (
     <section
       id="warehouse-stock-view"
       aria-labelledby="warehouse-heading"
       className="flex-1 flex flex-col bg-surface-container rounded-xl border border-outline-variant p-4 sm:p-5 overflow-hidden h-full w-full min-w-0"
     >
-      <header className="flex flex-wrap items-center justify-between gap-3 pb-3.5 mb-3.5 border-b border-outline-variant shrink-0">
+      <header className="flex flex-wrap items-center justify-between gap-3 pb-3 mb-3 border-b border-outline-variant shrink-0">
         <div className="min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <h2 id="warehouse-heading" className="font-heading text-base sm:text-lg font-semibold text-on-surface">
-              Pantauan Stok Gudang
+              Operasional Gudang
             </h2>
-            <span className="px-2 py-0.5 rounded-md bg-surface-container-high border border-outline-variant text-[0.6875rem] font-medium text-on-surface-variant">
-              Hanya Lihat
+            <span className="px-2 py-0.5 rounded-md bg-primary-container text-on-primary-container border border-signal-teal/30 text-[0.6875rem] font-semibold">
+              Stok &amp; Barang Masuk
             </span>
           </div>
           <p className="text-xs text-on-surface-variant mt-0.5 leading-snug" title={outletName ? `Cabang: ${outletName}` : undefined}>
@@ -192,272 +422,751 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
                 ·{' '}
               </>
             ) : null}
-            Pantau jumlah stok, barang menipis, habis, dan mendekati kedaluwarsa secara real-time.
+            Pantau stok, catat barang baru datang, dan ajukan diskon per produk ke Pemilik.
           </p>
         </div>
 
-        <button
-          id="btn-warehouse-refresh"
-          type="button"
-          onClick={() => void loadInventory()}
-          disabled={loading}
-          className="px-3 py-2 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-        >
-          <RefreshCw size={14} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
-          <span>Muat Ulang Stok</span>
-        </button>
-      </header>
-
-      {/* Read-Only KPI Summary Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 mb-3.5 shrink-0">
-        <button
-          type="button"
-          onClick={() => setStatusFilter('all')}
-          className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
-            statusFilter === 'all'
-              ? 'bg-surface-container-high border-outline'
-              : 'bg-surface-container-low border-outline-variant hover:bg-surface-container-high/60'
-          }`}
-        >
-          <div className="flex items-center justify-between text-xs text-on-surface-variant">
-            <span>Total SKU</span>
-            <Boxes size={14} aria-hidden="true" />
-          </div>
-          <p className="font-mono font-bold text-xl text-on-surface mt-1 tabular-nums">
-            {loading ? '—' : stats.total}
-          </p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setStatusFilter(prev => (prev === 'low' ? 'all' : 'low'))}
-          className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
-            statusFilter === 'low'
-              ? 'bg-warning-container/60 border-warning/40'
-              : 'bg-surface-container-low border-outline-variant hover:bg-surface-container-high/60'
-          }`}
-        >
-          <div className="flex items-center justify-between text-xs text-on-surface-variant">
-            <span>Stok Kritis</span>
-            <AlertTriangle size={14} className={stats.low > 0 ? 'text-warning' : ''} aria-hidden="true" />
-          </div>
-          <p className={`font-mono font-bold text-xl mt-1 tabular-nums ${stats.low > 0 ? 'text-warning' : 'text-on-surface'}`}>
-            {loading ? '—' : stats.low}
-          </p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setStatusFilter(prev => (prev === 'out' ? 'all' : 'out'))}
-          className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
-            statusFilter === 'out'
-              ? 'bg-error-container/60 border-error/40'
-              : 'bg-surface-container-low border-outline-variant hover:bg-surface-container-high/60'
-          }`}
-        >
-          <div className="flex items-center justify-between text-xs text-on-surface-variant">
-            <span>Stok Habis</span>
-            <PackageX size={14} className={stats.out > 0 ? 'text-error' : ''} aria-hidden="true" />
-          </div>
-          <p className={`font-mono font-bold text-xl mt-1 tabular-nums ${stats.out > 0 ? 'text-error' : 'text-on-surface'}`}>
-            {loading ? '—' : stats.out}
-          </p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            if (expiringItems.length > 0) {
-              setExpiryModalOpen(true);
-            } else {
-              setStatusFilter(prev => (prev === 'expiring' ? 'all' : 'expiring'));
-            }
-          }}
-          className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
-            statusFilter === 'expiring'
-              ? 'bg-error-container/60 border-error/40'
-              : 'bg-surface-container-low border-outline-variant hover:bg-surface-container-high/60'
-          }`}
-        >
-          <div className="flex items-center justify-between text-xs text-on-surface-variant">
-            <span>Hampir Exp. (≤7h)</span>
-            <Clock size={14} className={stats.expiring > 0 ? 'text-error' : ''} aria-hidden="true" />
-          </div>
-          <p className={`font-mono font-bold text-xl mt-1 tabular-nums ${stats.expiring > 0 ? 'text-error' : 'text-on-surface'}`}>
-            {loading ? '—' : stats.expiring}
-          </p>
-        </button>
-      </div>
-
-      {/* Filter & Search Bar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 mb-3.5 shrink-0">
-        <div className="relative flex-1 min-w-0">
-          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none" aria-hidden="true" />
-          <input
-            id="warehouse-search-input"
-            type="search"
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            placeholder="Cari nama barang, kategori, atau barcode..."
-            aria-label="Cari barang di gudang"
-            className="w-full min-h-[40px] bg-surface-dim border border-outline-variant rounded-lg pl-9 pr-9 py-2 text-sm text-on-surface focus:border-primary outline-none placeholder:text-on-surface-variant/70"
-          />
-          {searchQuery && (
+        <div className="flex flex-wrap items-center gap-2">
+          {activeTab === 'stock' ? (
             <button
+              id="btn-warehouse-new-product"
               type="button"
-              onClick={() => setSearchQuery('')}
-              aria-label="Bersihkan pencarian"
-              className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-on-surface-variant hover:text-on-surface cursor-pointer"
+              onClick={() => {
+                setNpError('');
+                setNewProdOpen(true);
+              }}
+              className="px-3 py-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <X size={14} aria-hidden="true" />
+              <PackagePlus size={14} aria-hidden="true" />
+              <span>Barang Baru</span>
+            </button>
+          ) : (
+            <button
+              id="btn-warehouse-propose-discount"
+              type="button"
+              onClick={() => {
+                setPropError('');
+                setProposalOpen(true);
+              }}
+              className="px-3 py-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Plus size={14} aria-hidden="true" />
+              <span>Ajukan Diskon Produk</span>
             </button>
           )}
+          <button
+            id="btn-warehouse-refresh"
+            type="button"
+            onClick={() => void loadInventory()}
+            disabled={loading}
+            className="px-3 py-2 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
+            <span>Muat Ulang</span>
+          </button>
         </div>
+      </header>
 
-        <select
-          aria-label="Filter kategori produk"
-          value={categoryFilter}
-          onChange={e => setCategoryFilter(e.target.value)}
-          className="min-h-[40px] bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-xs font-medium text-on-surface focus:border-primary outline-none"
+      {/* Warehouse Mode Tabs */}
+      <div role="tablist" aria-label="Menu gudang" className="flex items-center gap-1.5 mb-3 shrink-0 border-b border-outline-variant/60 pb-2">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'stock'}
+          onClick={() => setActiveTab('stock')}
+          className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+            activeTab === 'stock'
+              ? 'bg-surface-container-highest text-on-surface border border-outline'
+              : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high'
+          }`}
         >
-          {categories.map(cat => (
-            <option key={cat} value={cat}>
-              Kategori: {cat}
-            </option>
-          ))}
-        </select>
-
-        <select
-          aria-label="Filter status stok"
-          value={statusFilter}
-          onChange={e => setStatusFilter(e.target.value as StockStatusFilter)}
-          className="min-h-[40px] bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-xs font-medium text-on-surface focus:border-primary outline-none"
+          <Boxes size={14} aria-hidden="true" />
+          <span>Stok &amp; Barang Masuk</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'discounts'}
+          onClick={() => setActiveTab('discounts')}
+          className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+            activeTab === 'discounts'
+              ? 'bg-surface-container-highest text-on-surface border border-outline'
+              : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high'
+          }`}
         >
-          <option value="all">Semua Status</option>
-          <option value="low">Stok Kritis</option>
-          <option value="out">Stok Habis</option>
-          <option value="expiring">Hampir Kedaluwarsa</option>
-        </select>
+          <Percent size={14} aria-hidden="true" />
+          <span>Pengajuan Diskon Produk</span>
+          {proposals.filter(p => p.approval_status === 'pending').length > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full bg-warning-container text-on-warning-container text-[0.625rem] font-bold tabular-nums">
+              {proposals.filter(p => p.approval_status === 'pending').length}
+            </span>
+          )}
+        </button>
       </div>
 
-      {error && (
-        <div role="alert" className="mb-3 p-3 rounded-xl bg-error-container text-on-error-container border border-error/25 text-xs font-medium shrink-0">
-          {error}
+      {activeTab === 'stock' ? (
+        <>
+          {/* KPI Summary Strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 mb-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => setStatusFilter('all')}
+              className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
+                statusFilter === 'all'
+                  ? 'bg-surface-container-high border-outline'
+                  : 'bg-surface-container-low border-outline-variant hover:bg-surface-container-high/60'
+              }`}
+            >
+              <div className="flex items-center justify-between text-xs text-on-surface-variant">
+                <span>Total SKU</span>
+                <Boxes size={14} aria-hidden="true" />
+              </div>
+              <p className="font-mono font-bold text-xl text-on-surface mt-1 tabular-nums">
+                {loading ? '—' : stats.total}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setStatusFilter(prev => (prev === 'approaching' ? 'all' : 'approaching'))}
+              className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
+                statusFilter === 'approaching'
+                  ? 'bg-surface-container-highest border-warning/50'
+                  : 'bg-surface-container-low border-outline-variant hover:bg-surface-container-high/60'
+              }`}
+            >
+              <div className="flex items-center justify-between text-xs text-on-surface-variant">
+                <span>Mendekati Min.</span>
+                <TrendingDown size={14} className={stats.approaching > 0 ? 'text-warning' : ''} aria-hidden="true" />
+              </div>
+              <p className={`font-mono font-bold text-xl mt-1 tabular-nums ${stats.approaching > 0 ? 'text-warning' : 'text-on-surface'}`}>
+                {loading ? '—' : stats.approaching}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setStatusFilter(prev => (prev === 'low' ? 'all' : 'low'))}
+              className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
+                statusFilter === 'low'
+                  ? 'bg-warning-container/60 border-warning/40'
+                  : 'bg-surface-container-low border-outline-variant hover:bg-surface-container-high/60'
+              }`}
+            >
+              <div className="flex items-center justify-between text-xs text-on-surface-variant">
+                <span>Stok Kritis</span>
+                <AlertTriangle size={14} className={stats.low > 0 ? 'text-warning' : ''} aria-hidden="true" />
+              </div>
+              <p className={`font-mono font-bold text-xl mt-1 tabular-nums ${stats.low > 0 ? 'text-warning' : 'text-on-surface'}`}>
+                {loading ? '—' : stats.low}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setStatusFilter(prev => (prev === 'out' ? 'all' : 'out'))}
+              className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
+                statusFilter === 'out'
+                  ? 'bg-error-container/60 border-error/40'
+                  : 'bg-surface-container-low border-outline-variant hover:bg-surface-container-high/60'
+              }`}
+            >
+              <div className="flex items-center justify-between text-xs text-on-surface-variant">
+                <span>Stok Habis</span>
+                <PackageX size={14} className={stats.out > 0 ? 'text-error' : ''} aria-hidden="true" />
+              </div>
+              <p className={`font-mono font-bold text-xl mt-1 tabular-nums ${stats.out > 0 ? 'text-error' : 'text-on-surface'}`}>
+                {loading ? '—' : stats.out}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (expiringItems.length > 0) setExpiryModalOpen(true);
+                else setStatusFilter(prev => (prev === 'expiring' ? 'all' : 'expiring'));
+              }}
+              className={`p-3 rounded-xl border text-left transition-colors cursor-pointer col-span-2 lg:col-span-1 ${
+                statusFilter === 'expiring'
+                  ? 'bg-error-container/60 border-error/40'
+                  : 'bg-surface-container-low border-outline-variant hover:bg-surface-container-high/60'
+              }`}
+            >
+              <div className="flex items-center justify-between text-xs text-on-surface-variant">
+                <span>Hampir Exp. (≤7h)</span>
+                <Clock size={14} className={stats.expiring > 0 ? 'text-error' : ''} aria-hidden="true" />
+              </div>
+              <p className={`font-mono font-bold text-xl mt-1 tabular-nums ${stats.expiring > 0 ? 'text-error' : 'text-on-surface'}`}>
+                {loading ? '—' : stats.expiring}
+              </p>
+            </button>
+          </div>
+
+          {lowStockItems.length > 0 && (
+            <div className="mb-3 px-3.5 py-2 rounded-lg bg-warning-container/40 border border-warning/30 flex flex-wrap items-center justify-between gap-2 text-xs text-on-warning-container shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <TrendingDown size={14} className="shrink-0" aria-hidden="true" />
+                <span>
+                  Ada <strong className="tabular-nums">{lowStockItems.length}</strong> produk habis, kritis, atau mendekati batas minimal stok.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLowStockModalOpen(true)}
+                className="font-semibold underline underline-offset-4 cursor-pointer shrink-0"
+              >
+                Lihat Daftar
+              </button>
+            </div>
+          )}
+
+          {/* Filter & Search Bar */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 mb-3 shrink-0">
+            <div className="relative flex-1 min-w-0">
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none" aria-hidden="true" />
+              <input
+                id="warehouse-search-input"
+                type="search"
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                placeholder="Cari nama barang, kategori, atau barcode..."
+                aria-label="Cari barang di gudang"
+                className="w-full min-h-[40px] bg-surface-dim border border-outline-variant rounded-lg pl-9 pr-9 py-2 text-sm text-on-surface focus:border-primary outline-none placeholder:text-on-surface-variant/70"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Bersihkan pencarian"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-on-surface-variant hover:text-on-surface cursor-pointer"
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            <select
+              aria-label="Filter kategori produk"
+              value={categoryFilter}
+              onChange={e => setCategoryFilter(e.target.value)}
+              className="min-h-[40px] bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-xs font-medium text-on-surface focus:border-primary outline-none"
+            >
+              {categories.map(cat => (
+                <option key={cat} value={cat}>
+                  Kategori: {cat}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Filter status stok"
+              value={statusFilter}
+              onChange={e => setStatusFilter(e.target.value as StockStatusFilter)}
+              className="min-h-[40px] bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-xs font-medium text-on-surface focus:border-primary outline-none"
+            >
+              <option value="all">Semua Status</option>
+              <option value="approaching">Mendekati Min.</option>
+              <option value="low">Stok Kritis</option>
+              <option value="out">Stok Habis</option>
+              <option value="expiring">Hampir Kedaluwarsa</option>
+            </select>
+          </div>
+
+          {error && (
+            <div role="alert" className="mb-3 p-3 rounded-xl bg-error-container text-on-error-container border border-error/25 text-xs font-medium shrink-0">
+              {error}
+            </div>
+          )}
+
+          {/* Inventory Table & Mobile Cards */}
+          <div className="flex-1 overflow-y-auto border border-outline-variant rounded-xl bg-surface-dim">
+            {loading && products.length === 0 ? (
+              <div className="flex items-center justify-center h-48 text-on-surface-variant gap-2 text-xs">
+                <Loader2 size={18} className="animate-spin" aria-hidden="true" />
+                <span>Memuat status stok gudang...</span>
+              </div>
+            ) : filteredProducts.length === 0 ? (
+              <div className="flex flex-col items-center justify-center h-48 text-on-surface-variant gap-2 p-6 text-center">
+                <PackageCheck size={22} aria-hidden="true" />
+                <p className="text-sm font-medium text-on-surface">Tidak ada produk yang cocok dengan filter.</p>
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-col divide-y divide-outline-variant/40 md:hidden">
+                  {filteredProducts.map(prod => {
+                    const level = classifyStockLevel(prod.stock_qty, prod.reorder_threshold);
+                    const status = getStockAlertBadgeMeta(level);
+                    const needsPricing = Number(prod.sell_price ?? 0) <= 0;
+                    const daysExp = getDaysUntilExpiry(prod.nearest_expiry_date);
+                    return (
+                      <div key={prod.id} className="p-3.5 flex flex-col gap-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-semibold text-on-surface break-words line-clamp-2" title={prod.name}>{prod.name}</p>
+                            <p className="text-[0.6875rem] font-mono text-on-surface-variant truncate" title={`${prod.barcode} · ${prod.category || 'Umum'}`}>
+                              {prod.barcode} · {prod.category || 'Umum'}
+                            </p>
+                          </div>
+                          <span className={`px-2 py-0.5 rounded-full text-[0.6875rem] font-semibold border shrink-0 whitespace-nowrap ${status.className}`}>
+                            {status.label}
+                          </span>
+                        </div>
+                        {needsPricing && (
+                          <span className="self-start px-2 py-0.5 rounded bg-warning-container text-on-warning-container border border-warning/30 text-[0.625rem] font-semibold">
+                            Perlu lengkapi harga Owner
+                          </span>
+                        )}
+                        <div className="flex items-center justify-between gap-2 text-xs text-on-surface-variant">
+                          <div>
+                            <span className="font-mono font-semibold text-on-surface tabular-nums">
+                              Stok: {Number(prod.stock_qty)} {prod.unit}
+                            </span>
+                            <span className="ml-2 font-mono tabular-nums">
+                              (Min: {Number(prod.reorder_threshold ?? 5)})
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenRestock(prod)}
+                            className="px-2.5 py-1.5 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                          >
+                            <Plus size={12} aria-hidden="true" />
+                            <span>Terima Stok</span>
+                          </button>
+                        </div>
+                        {prod.nearest_expiry_date && (
+                          <p className={`text-[0.6875rem] font-medium ${daysExp !== null && daysExp <= EXPIRING_SOON_DAYS ? 'text-error' : 'text-on-surface-variant'}`}>
+                            Kedaluwarsa: {new Date(prod.nearest_expiry_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div tabIndex={0} role="region" aria-label="Tabel status stok gudang" className="hidden md:block responsive-table-region h-full">
+                  <table className="w-full text-left border-collapse text-xs sm:text-sm min-w-[740px]">
+                    <thead>
+                      <tr className="bg-surface-container border-b border-outline-variant text-xs font-medium text-on-surface-variant sticky top-0 z-10">
+                        <th className="p-3 pl-4">Barcode</th>
+                        <th className="p-3">Nama barang</th>
+                        <th className="p-3">Kategori</th>
+                        <th className="p-3 text-right">Jumlah stok</th>
+                        <th className="p-3 text-right">Batas min.</th>
+                        <th className="p-3 text-center">Status</th>
+                        <th className="p-3">Kedaluwarsa</th>
+                        <th className="p-3 pr-4 text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-outline-variant/40 text-on-surface">
+                      {filteredProducts.map(prod => {
+                        const level = classifyStockLevel(prod.stock_qty, prod.reorder_threshold);
+                        const status = getStockAlertBadgeMeta(level);
+                        const needsPricing = Number(prod.sell_price ?? 0) <= 0;
+                        const daysExp = getDaysUntilExpiry(prod.nearest_expiry_date);
+                        return (
+                          <tr key={prod.id} className="fahinex-deferred-row hover:bg-surface-container-high/50 transition-colors">
+                            <td className="p-3 pl-4 font-mono text-xs text-on-surface-variant">
+                              <div className="max-w-[9rem] truncate" title={prod.barcode}>{prod.barcode}</div>
+                            </td>
+                            <td className="p-3 font-semibold">
+                              <div className="max-w-[16rem] truncate" title={prod.name}>{prod.name}</div>
+                              {needsPricing && (
+                                <span className="mt-0.5 inline-block px-1.5 py-0.5 rounded bg-warning-container text-on-warning-container border border-warning/30 text-[0.625rem] font-semibold">
+                                  Perlu harga Owner
+                                </span>
+                              )}
+                            </td>
+                            <td className="p-3 text-xs text-on-surface-variant">
+                              <div className="max-w-[9rem] truncate" title={prod.category || 'Umum'}>{prod.category || 'Umum'}</div>
+                            </td>
+                            <td className="p-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap">
+                              {Number(prod.stock_qty)} {prod.unit}
+                            </td>
+                            <td className="p-3 text-right font-mono text-xs text-on-surface-variant tabular-nums whitespace-nowrap">
+                              {Number(prod.reorder_threshold ?? 5)} {prod.unit}
+                            </td>
+                            <td className="p-3 text-center whitespace-nowrap">
+                              <span className={`inline-flex px-2.5 py-0.5 rounded-full text-[0.6875rem] font-semibold border ${status.className}`}>
+                                {status.label}
+                              </span>
+                            </td>
+                            <td className="p-3 text-xs whitespace-nowrap">
+                              {prod.nearest_expiry_date ? (
+                                <span className={daysExp !== null && daysExp <= EXPIRING_SOON_DAYS ? 'text-error font-semibold' : 'text-on-surface-variant'}>
+                                  {new Date(prod.nearest_expiry_date).toLocaleDateString('id-ID', {
+                                    day: 'numeric',
+                                    month: 'short',
+                                    year: 'numeric',
+                                  })}
+                                </span>
+                              ) : (
+                                <span className="text-on-surface-variant/60">—</span>
+                              )}
+                            </td>
+                            <td className="p-3 pr-4 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenRestock(prod)}
+                                className="px-2.5 py-1.5 rounded-lg bg-surface-container-high hover:bg-primary hover:text-on-primary border border-outline-variant text-on-surface text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                              >
+                                <Plus size={12} aria-hidden="true" />
+                                <span>Terima Stok</span>
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
+        </>
+      ) : (
+        /* TAB: Pengajuan Diskon Produk (Opsi 5A) */
+        <div className="flex-1 overflow-y-auto flex flex-col gap-4">
+          <div className="rounded-xl border border-outline-variant bg-surface-container-low p-4">
+            <h3 className="text-sm font-semibold text-on-surface mb-2">
+              Status Pengajuan Diskon Produk
+            </h3>
+            <p className="text-xs text-on-surface-variant mb-3">
+              Setiap usulan promo per produk akan dikirim sebagai notifikasi ke Pemilik dan baru aktif di kasir setelah disetujui.
+            </p>
+            {proposals.length === 0 ? (
+              <p className="text-xs text-on-surface-variant py-4 text-center border border-dashed border-outline-variant rounded-lg">
+                Belum ada pengajuan diskon dari gudang.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {proposals.map(p => (
+                  <div key={p.id} className="rounded-lg border border-outline-variant bg-surface-container-lowest p-3 flex flex-wrap items-start justify-between gap-2 text-xs">
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold text-on-surface break-words">{p.title}</div>
+                      <p className="text-on-surface-variant mt-0.5 break-words">{p.message}</p>
+                      {p.resolution_note && (
+                        <p className="text-on-surface mt-1">Catatan Pemilik: {p.resolution_note}</p>
+                      )}
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[0.6875rem] font-semibold border shrink-0 whitespace-nowrap ${
+                        p.approval_status === 'approved'
+                          ? 'bg-success-container text-on-success-container border-success/30'
+                          : p.approval_status === 'rejected'
+                            ? 'bg-error-container text-on-error-container border-error/30'
+                            : 'bg-warning-container text-on-warning-container border-warning/30'
+                      }`}
+                    >
+                      {p.approval_status === 'approved'
+                        ? 'Disetujui'
+                        : p.approval_status === 'rejected'
+                          ? 'Ditolak'
+                          : 'Menunggu Persetujuan'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-outline-variant bg-surface-container-low p-4">
+            <h3 className="text-sm font-semibold text-on-surface mb-2">
+              Diskon Produk Aktif Saat Ini (Hanya Lihat)
+            </h3>
+            {discounts.length === 0 ? (
+              <p className="text-xs text-on-surface-variant py-4 text-center border border-dashed border-outline-variant rounded-lg">
+                Belum ada diskon per produk yang aktif.
+              </p>
+            ) : (
+              <div className="divide-y divide-outline-variant/50 rounded-lg border border-outline-variant bg-surface-container-lowest overflow-hidden">
+                {discounts.map(d => (
+                  <div key={d.id} className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-on-surface truncate" title={d.name}>{d.name}</div>
+                      <div className="text-on-surface-variant truncate" title={d.product_name || ''}>
+                        {d.product_name || '—'} {d.product_barcode ? `· ${d.product_barcode}` : ''}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
+                      <span className="font-mono font-semibold text-on-surface tabular-nums">
+                        {d.value_type === 'percentage'
+                          ? `${d.discount_value}%`
+                          : `Rp ${d.discount_value.toLocaleString('id-ID')}`}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full text-[0.625rem] font-semibold border ${
+                        d.is_active
+                          ? 'bg-success-container text-on-success-container border-success/25'
+                          : 'bg-surface-container-high text-on-surface-variant border-outline-variant'
+                      }`}>
+                        {d.is_active ? 'Aktif' : 'Nonaktif'}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
-      {/* Inventory Table & Responsive Mobile Cards */}
-      <div className="flex-1 overflow-y-auto border border-outline-variant rounded-xl bg-surface-dim">
-        {loading && products.length === 0 ? (
-          <div className="flex items-center justify-center h-48 text-on-surface-variant gap-2 text-xs">
-            <Loader2 size={18} className="animate-spin" aria-hidden="true" />
-            <span>Memuat status stok gudang...</span>
-          </div>
-        ) : filteredProducts.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-48 text-on-surface-variant gap-2 p-6 text-center">
-            <PackageCheck size={22} aria-hidden="true" />
-            <p className="text-sm font-medium text-on-surface">Tidak ada produk yang cocok dengan filter.</p>
-          </div>
-        ) : (
+      {/* Modal: + Terima Stok (Restock Existing SKU) */}
+      <ModalDialog
+        id="warehouse-restock-dialog"
+        open={Boolean(restockTarget)}
+        onClose={() => { if (!restockBusy) setRestockTarget(null); }}
+        title="Terima Barang Masuk"
+        subtitle={restockTarget ? `${restockTarget.name} · Stok saat ini: ${Number(restockTarget.stock_qty)} ${restockTarget.unit}` : undefined}
+        icon={<PackagePlus size={18} aria-hidden="true" />}
+        maxWidth="26rem"
+        footer={
           <>
-            {/* Mobile Cards */}
-            <div className="flex flex-col divide-y divide-outline-variant/40 md:hidden">
-              {filteredProducts.map(prod => {
-                const status = getStockStatusMeta(prod);
-                const daysExp = getDaysUntilExpiry(prod.nearest_expiry_date);
-                return (
-                  <div key={prod.id} className="p-3.5 flex flex-col gap-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-on-surface break-words line-clamp-2" title={prod.name}>{prod.name}</p>
-                        <p className="text-[0.6875rem] font-mono text-on-surface-variant truncate" title={`${prod.barcode} · ${prod.category || 'Umum'}`}>
-                          {prod.barcode} · {prod.category || 'Umum'}
-                        </p>
-                      </div>
-                      <span className={`px-2 py-0.5 rounded-full text-[0.6875rem] font-semibold border shrink-0 ${status.className}`}>
-                        {status.label}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-xs text-on-surface-variant">
-                      <span className="font-mono font-semibold text-on-surface tabular-nums">
-                        Stok: {Number(prod.stock_qty)} {prod.unit}
-                      </span>
-                      <span className="font-mono tabular-nums">
-                        Batas min: {Number(prod.reorder_threshold ?? 5)}
-                      </span>
-                    </div>
-                    {prod.nearest_expiry_date && (
-                      <p className={`text-[0.6875rem] font-medium ${daysExp !== null && daysExp <= EXPIRING_SOON_DAYS ? 'text-error' : 'text-on-surface-variant'}`}>
-                        Kedaluwarsa: {new Date(prod.nearest_expiry_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
-                      </p>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Desktop Table */}
-            <div tabIndex={0} role="region" aria-label="Tabel status stok gudang" className="hidden md:block responsive-table-region h-full">
-              <table className="w-full text-left border-collapse text-xs sm:text-sm min-w-[640px]">
-                <thead>
-                  <tr className="bg-surface-container border-b border-outline-variant text-xs font-medium text-on-surface-variant sticky top-0 z-10">
-                    <th className="p-3 pl-4">Barcode</th>
-                    <th className="p-3">Nama barang</th>
-                    <th className="p-3">Kategori</th>
-                    <th className="p-3 text-right">Jumlah stok</th>
-                    <th className="p-3 text-right">Batas min.</th>
-                    <th className="p-3 text-center">Status</th>
-                    <th className="p-3 pr-4">Kedaluwarsa</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-outline-variant/40 text-on-surface">
-                  {filteredProducts.map(prod => {
-                    const status = getStockStatusMeta(prod);
-                    const daysExp = getDaysUntilExpiry(prod.nearest_expiry_date);
-                    return (
-                      <tr key={prod.id} className="fahinex-deferred-row hover:bg-surface-container-high/50 transition-colors">
-                        <td className="p-3 pl-4 font-mono text-xs text-on-surface-variant">
-                          <div className="max-w-[9rem] truncate" title={prod.barcode}>{prod.barcode}</div>
-                        </td>
-                        <td className="p-3 font-semibold">
-                          <div className="max-w-[16rem] truncate" title={prod.name}>{prod.name}</div>
-                        </td>
-                        <td className="p-3 text-xs text-on-surface-variant">
-                          <div className="max-w-[9rem] truncate" title={prod.category || 'Umum'}>{prod.category || 'Umum'}</div>
-                        </td>
-                        <td className="p-3 text-right font-mono font-semibold tabular-nums">
-                          {Number(prod.stock_qty)} {prod.unit}
-                        </td>
-                        <td className="p-3 text-right font-mono text-xs text-on-surface-variant tabular-nums">
-                          {Number(prod.reorder_threshold ?? 5)} {prod.unit}
-                        </td>
-                        <td className="p-3 text-center">
-                          <span className={`inline-flex px-2.5 py-0.5 rounded-full text-[0.6875rem] font-semibold border ${status.className}`}>
-                            {status.label}
-                          </span>
-                        </td>
-                        <td className="p-3 pr-4 text-xs">
-                          {prod.nearest_expiry_date ? (
-                            <span className={daysExp !== null && daysExp <= EXPIRING_SOON_DAYS ? 'text-error font-semibold' : 'text-on-surface-variant'}>
-                              {new Date(prod.nearest_expiry_date).toLocaleDateString('id-ID', {
-                                day: 'numeric',
-                                month: 'short',
-                                year: 'numeric',
-                              })}
-                            </span>
-                          ) : (
-                            <span className="text-on-surface-variant/60">—</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <button
+              type="button"
+              disabled={restockBusy}
+              onClick={() => setRestockTarget(null)}
+              className="px-4 py-2 rounded-lg bg-surface-container-high border border-outline-variant text-xs font-semibold text-on-surface cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              form="warehouse-restock-form"
+              disabled={restockBusy}
+              className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              {restockBusy && <Loader2 size={13} className="animate-spin" />}
+              <span>Simpan Stok Masuk</span>
+            </button>
           </>
-        )}
-      </div>
+        }
+      >
+        <form id="warehouse-restock-form" onSubmit={handleSubmitRestock} className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <label htmlFor="wh-restock-qty" className="text-xs font-semibold text-on-surface">
+              Jumlah masuk ({restockTarget?.unit || 'pcs'}) <span className="text-error">*</span>
+            </label>
+            <input
+              id="wh-restock-qty"
+              type="text"
+              inputMode="numeric"
+              required
+              autoFocus
+              value={restockQty}
+              onChange={e => setRestockQty(sanitizeNumericFieldInput(e.target.value, { kind: 'quantity' }).digits)}
+              placeholder="Contoh: 24"
+              className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm font-mono text-on-surface focus:border-primary outline-none"
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="wh-restock-expiry" className="text-xs font-semibold text-on-surface">
+              Tanggal kedaluwarsa batch (opsional)
+            </label>
+            <input
+              id="wh-restock-expiry"
+              type="date"
+              value={restockExpiry}
+              onChange={e => setRestockExpiry(e.target.value)}
+              className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm font-mono text-on-surface focus:border-primary outline-none"
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="wh-restock-note" className="text-xs font-semibold text-on-surface">
+              Catatan / No. Surat Jalan (opsional)
+            </label>
+            <input
+              id="wh-restock-note"
+              type="text"
+              maxLength={200}
+              value={restockNote}
+              onChange={e => setRestockNote(e.target.value)}
+              placeholder="Misal: SJ-0421 dari Supplier A"
+              className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm text-on-surface focus:border-primary outline-none"
+            />
+          </div>
+          {restockError && (
+            <div role="alert" className="text-xs text-error font-medium">{restockError}</div>
+          )}
+        </form>
+      </ModalDialog>
+
+      {/* Modal: + Barang Baru (Opsi 3A) */}
+      <ModalDialog
+        id="warehouse-new-product-dialog"
+        open={newProdOpen}
+        onClose={() => { if (!npBusy) setNewProdOpen(false); }}
+        title="Input Barang Baru Datang"
+        subtitle="Kosongkan harga bila akan dilengkapi oleh Pemilik."
+        icon={<PackagePlus size={18} aria-hidden="true" />}
+        maxWidth="30rem"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={npBusy}
+              onClick={() => setNewProdOpen(false)}
+              className="px-4 py-2 rounded-lg bg-surface-container-high border border-outline-variant text-xs font-semibold text-on-surface cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              form="warehouse-new-product-form"
+              disabled={npBusy}
+              className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              {npBusy && <Loader2 size={13} className="animate-spin" />}
+              <span>Simpan Barang</span>
+            </button>
+          </>
+        }
+      >
+        <form id="warehouse-new-product-form" onSubmit={handleSubmitNewProduct} className="flex flex-col gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="flex flex-col gap-1">
+              <label htmlFor="wh-np-barcode" className="text-xs font-semibold text-on-surface">
+                Barcode <span className="text-error">*</span>
+              </label>
+              <input id="wh-np-barcode" type="text" required value={npBarcode} onChange={e => setNpBarcode(e.target.value)} placeholder="Scan / ketik barcode" className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm font-mono text-on-surface focus:border-primary outline-none" />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="wh-np-name" className="text-xs font-semibold text-on-surface">
+                Nama barang <span className="text-error">*</span>
+              </label>
+              <input id="wh-np-name" type="text" required value={npName} onChange={e => setNpName(e.target.value)} placeholder="Nama produk" className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm text-on-surface focus:border-primary outline-none" />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="wh-np-category" className="text-xs font-semibold text-on-surface">Kategori</label>
+              <input id="wh-np-category" type="text" value={npCategory} onChange={e => setNpCategory(e.target.value)} placeholder="Umum" className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm text-on-surface focus:border-primary outline-none" />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="wh-np-unit" className="text-xs font-semibold text-on-surface">Satuan</label>
+              <input id="wh-np-unit" type="text" value={npUnit} onChange={e => setNpUnit(e.target.value)} placeholder="pcs / dus / kg" className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm text-on-surface focus:border-primary outline-none" />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="wh-np-qty" className="text-xs font-semibold text-on-surface">
+                Jumlah masuk <span className="text-error">*</span>
+              </label>
+              <input id="wh-np-qty" type="text" inputMode="numeric" required value={npStockQty} onChange={e => setNpStockQty(sanitizeNumericFieldInput(e.target.value, { kind: 'quantity' }).digits)} placeholder="Contoh: 12" className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm font-mono text-on-surface focus:border-primary outline-none" />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="wh-np-reorder" className="text-xs font-semibold text-on-surface">Batas minimal stok</label>
+              <input id="wh-np-reorder" type="text" inputMode="numeric" value={npReorder} onChange={e => setNpReorder(sanitizeNumericFieldInput(e.target.value, { kind: 'quantity' }).digits)} className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm font-mono text-on-surface focus:border-primary outline-none" />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="wh-np-sell" className="text-xs font-semibold text-on-surface">Harga jual (opsional)</label>
+              <input id="wh-np-sell" type="text" inputMode="numeric" value={npSellPrice} onChange={e => setNpSellPrice(sanitizeNumericFieldInput(e.target.value, { kind: 'currency' }).digits)} placeholder="Isi bila diketahui" className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm font-mono text-on-surface focus:border-primary outline-none" />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="wh-np-cost" className="text-xs font-semibold text-on-surface">Harga modal (opsional)</label>
+              <input id="wh-np-cost" type="text" inputMode="numeric" value={npCostPrice} onChange={e => setNpCostPrice(sanitizeNumericFieldInput(e.target.value, { kind: 'currency' }).digits)} placeholder="Isi bila diketahui" className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm font-mono text-on-surface focus:border-primary outline-none" />
+            </div>
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="wh-np-expiry" className="text-xs font-semibold text-on-surface">Tanggal kedaluwarsa (opsional)</label>
+            <input id="wh-np-expiry" type="date" value={npExpiry} onChange={e => setNpExpiry(e.target.value)} className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm font-mono text-on-surface focus:border-primary outline-none" />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="wh-np-note" className="text-xs font-semibold text-on-surface">Catatan supplier / faktur (opsional)</label>
+            <input id="wh-np-note" type="text" value={npNote} onChange={e => setNpNote(e.target.value)} placeholder="Contoh: Barang datang pagi" className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm text-on-surface focus:border-primary outline-none" />
+          </div>
+          {npError && <div role="alert" className="text-xs text-error font-medium">{npError}</div>}
+        </form>
+      </ModalDialog>
+
+      {/* Modal: + Ajukan Diskon Produk (Opsi 5A) */}
+      <ModalDialog
+        id="warehouse-discount-proposal-dialog"
+        open={proposalOpen}
+        onClose={() => { if (!propBusy) setProposalOpen(false); }}
+        title="Ajukan Diskon Produk"
+        subtitle="Diskon akan aktif di kasir setelah disetujui oleh Pemilik."
+        icon={<Percent size={18} aria-hidden="true" />}
+        maxWidth="28rem"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={propBusy}
+              onClick={() => setProposalOpen(false)}
+              className="px-4 py-2 rounded-lg bg-surface-container-high border border-outline-variant text-xs font-semibold text-on-surface cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              form="warehouse-proposal-form"
+              disabled={propBusy}
+              className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              {propBusy && <Loader2 size={13} className="animate-spin" />}
+              <span>Kirim Pengajuan</span>
+            </button>
+          </>
+        }
+      >
+        <form id="warehouse-proposal-form" onSubmit={handleSubmitProposal} className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <label htmlFor="wh-prop-product" className="text-xs font-semibold text-on-surface">
+              Produk <span className="text-error">*</span>
+            </label>
+            <select
+              id="wh-prop-product"
+              required
+              value={propProductId}
+              onChange={e => setPropProductId(e.target.value)}
+              className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm text-on-surface focus:border-primary outline-none"
+            >
+              <option value="">Pilih produk...</option>
+              {products.map(p => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.barcode})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="wh-prop-name" className="text-xs font-semibold text-on-surface">
+              Nama promo <span className="text-error">*</span>
+            </label>
+            <input id="wh-prop-name" type="text" required value={propName} onChange={e => setPropName(e.target.value)} placeholder="Contoh: Cuci Gudang Exp. Dekat" className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm text-on-surface focus:border-primary outline-none" />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="flex flex-col gap-1">
+              <label htmlFor="wh-prop-type" className="text-xs font-semibold text-on-surface">Jenis potongan</label>
+              <select
+                id="wh-prop-type"
+                value={propValueType}
+                onChange={e => setPropValueType(e.target.value as 'percentage' | 'fixed')}
+                className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm text-on-surface focus:border-primary outline-none"
+              >
+                <option value="percentage">Persentase (%)</option>
+                <option value="fixed">Nominal (Rp)</option>
+              </select>
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="wh-prop-value" className="text-xs font-semibold text-on-surface">
+                Nilai <span className="text-error">*</span>
+              </label>
+              <input
+                id="wh-prop-value"
+                type="text"
+                inputMode="numeric"
+                required
+                value={propValue}
+                onChange={e => setPropValue(sanitizeNumericFieldInput(e.target.value, { kind: 'currency' }).digits)}
+                placeholder={propValueType === 'percentage' ? 'Contoh: 15' : 'Contoh: 2000'}
+                className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm font-mono text-on-surface focus:border-primary outline-none"
+              />
+            </div>
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="wh-prop-reason" className="text-xs font-semibold text-on-surface">Alasan pengajuan (opsional)</label>
+            <input id="wh-prop-reason" type="text" maxLength={200} value={propReason} onChange={e => setPropReason(e.target.value)} placeholder="Contoh: Stok banyak / mendekati kedaluwarsa" className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm text-on-surface focus:border-primary outline-none" />
+          </div>
+          {propError && <div role="alert" className="text-xs text-error font-medium">{propError}</div>}
+        </form>
+      </ModalDialog>
 
       <ExpiryAlertModal
         open={expiryModalOpen && expiringItems.length > 0}
@@ -465,6 +1174,12 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
         isOwner={false}
         onClose={() => setExpiryModalOpen(false)}
         onDismissForToday={() => setExpiryModalOpen(false)}
+      />
+      <LowStockAlertModal
+        open={lowStockModalOpen && lowStockItems.length > 0}
+        items={lowStockItems}
+        isOwner={false}
+        onClose={() => setLowStockModalOpen(false)}
       />
     </section>
   );

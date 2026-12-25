@@ -104,6 +104,13 @@ class DiscountLimitError extends Error {
   }
 }
 
+class ProductPriceUnsetError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ProductPriceUnsetError';
+  }
+}
+
 function getMaxCashierDiscountPct(): number {
   const raw = Number(process.env.MAX_CASHIER_DISCOUNT_PERCENT);
   if (Number.isFinite(raw) && raw >= 0 && raw <= 100) {
@@ -367,6 +374,12 @@ export async function POST(request: NextRequest) {
         const prod = productMap.get(item.catalogId!);
         if (!prod) {
           throw new Error('Produk tidak tersedia.');
+        }
+
+        if (Number(prod.sell_price) <= 0) {
+          throw new ProductPriceUnsetError(
+            `Harga jual "${prod.name}" belum diatur oleh Pemilik. Lengkapi harga di menu Produk terlebih dahulu.`
+          );
         }
 
         const tiers = tiersByProduct.get(prod.id) ?? [];
@@ -925,6 +938,9 @@ export async function POST(request: NextRequest) {
       }
       if (dbError instanceof DiscountLimitError) {
         return apiError('discount_limit_exceeded', dbError.message, 403);
+      }
+      if (dbError instanceof ProductPriceUnsetError) {
+        return apiError('product_price_unset', dbError.message, 400);
       }
       const err = dbError as { message?: string };
       console.error('Transaction rollback. Error:', dbError);

@@ -46,6 +46,7 @@ import {
   type CsvProductRow,
 } from '@/lib/products/csv';
 import { Product } from '../AdminWorkspace';
+import { classifyStockLevel, getStockAlertBadgeMeta } from '@/lib/pos/stock-alerts';
 
 
 interface ProductManagementTabProps {
@@ -1020,7 +1021,15 @@ export default function ProductManagementTab({
                     </div>
                     <div className="flex justify-between items-center text-xs font-mono pt-1.5 border-t border-outline-variant/30 flex-wrap gap-2 tabular-nums">
                       <span className="text-on-surface-variant">Modal: <strong className="text-on-surface">Rp {Number(prod.cost_price).toLocaleString('id-ID')}</strong></span>
-                      <span className="text-on-surface font-semibold text-sm">Jual: Rp {Number(prod.sell_price).toLocaleString('id-ID')}</span>
+                      <span className="text-on-surface font-semibold text-sm">
+                        {Number(prod.sell_price) <= 0 ? (
+                          <span className="px-1.5 py-0.5 rounded bg-warning-container text-on-warning-container border border-warning/30 text-[0.6875rem] font-semibold">
+                            Perlu lengkapi harga
+                          </span>
+                        ) : (
+                          <>Jual: Rp {Number(prod.sell_price).toLocaleString('id-ID')}</>
+                        )}
+                      </span>
                       {prod.latest_price_change && (() => {
                         const lpc = prod.latest_price_change;
                         const diff = lpc.new_sell_price - lpc.old_sell_price;
@@ -1035,13 +1044,16 @@ export default function ProductManagementTab({
                           </span>
                         );
                       })()}
-                      <span className={`px-2 py-0.5 rounded font-semibold text-xs border ${
-                        Number(prod.stock_qty) <= Number(prod.reorder_threshold)
-                          ? 'bg-warning-container text-on-warning-container border-warning/30'
-                          : 'bg-surface-container-high text-on-surface border-outline-variant'
-                      }`}>
-                        Stok: {prod.stock_qty} {prod.unit}
-                      </span>
+                      {(() => {
+                        const lvl = classifyStockLevel(prod.stock_qty, prod.reorder_threshold);
+                        const meta = getStockAlertBadgeMeta(lvl);
+                        return (
+                          <span className={`px-2 py-0.5 rounded font-semibold text-xs border ${meta.className}`}>
+                            Stok: {prod.stock_qty} {prod.unit}
+                            {lvl === 'approaching' ? ' (Hampir min)' : lvl === 'critical' ? ' (Kritis)' : ''}
+                          </span>
+                        );
+                      })()}
                     </div>
                   </div>
                 ))}
@@ -1144,7 +1156,15 @@ export default function ProductManagementTab({
                     </td>
                     <td className="p-3 text-right font-mono tabular-nums whitespace-nowrap">
                       <div className="flex flex-col items-end">
-                        <span className="font-semibold text-sm text-on-surface whitespace-nowrap">Rp {Number(prod.sell_price).toLocaleString('id-ID')}</span>
+                        <span className="font-semibold text-sm text-on-surface whitespace-nowrap">
+                          {Number(prod.sell_price) <= 0 ? (
+                            <span className="px-2 py-0.5 rounded bg-warning-container text-on-warning-container border border-warning/30 text-[0.6875rem] font-semibold">
+                              Perlu lengkapi harga
+                            </span>
+                          ) : (
+                            <>Rp {Number(prod.sell_price).toLocaleString('id-ID')}</>
+                          )}
+                        </span>
                         {prod.latest_price_change && (() => {
                           const lpc = prod.latest_price_change;
                           const diff = lpc.new_sell_price - lpc.old_sell_price;
@@ -1191,16 +1211,31 @@ export default function ProductManagementTab({
                     </td>
                     <td className="p-3 text-center whitespace-nowrap">
                       <div className="flex flex-col items-center gap-1.5">
-                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border tabular-nums whitespace-nowrap ${
-                          Number(prod.stock_qty) <= Number(prod.reorder_threshold || 5)
-                            ? 'bg-error-container text-on-error-container border-error/30'
-                            : 'bg-surface-container-high text-on-surface border-outline-variant'
-                        }`}>
-                          {Number(prod.stock_qty) <= Number(prod.reorder_threshold || 5) && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-error shrink-0" aria-hidden="true" />
-                          )}
-                          {Number(prod.stock_qty)} {prod.unit}
-                        </span>
+                        {(() => {
+                          const lvl = classifyStockLevel(prod.stock_qty, prod.reorder_threshold);
+                          const meta = getStockAlertBadgeMeta(lvl);
+                          return (
+                            <>
+                              <span
+                                title={`Status: ${meta.label} (Batas min: ${Number(prod.reorder_threshold ?? 5)})`}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border tabular-nums whitespace-nowrap ${meta.className}`}
+                              >
+                                {lvl !== 'ok' && (
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${lvl === 'out' ? 'bg-error' : 'bg-warning'}`}
+                                    aria-hidden="true"
+                                  />
+                                )}
+                                {Number(prod.stock_qty)} {prod.unit}
+                              </span>
+                              {lvl === 'approaching' && (
+                                <span className="text-[0.625rem] font-semibold text-warning leading-none">
+                                  Mendekati min.
+                                </span>
+                              )}
+                            </>
+                          );
+                        })()}
                         <button
                           type="button"
                           onClick={() => handleOpenQuickRestock(prod)}

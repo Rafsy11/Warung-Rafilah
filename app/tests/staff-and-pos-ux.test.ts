@@ -38,23 +38,26 @@ import { GET as getSaleDetailRoute } from '../app/api/sales/[id]/route';
 
 const SAMPLE_PNG_DATA_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
-test('validateStaffCreateInput and validateStaffUpdateInput enforce username, role, and PIN rules', () => {
-  assert.equal(validateStaffCreateInput({ username: 'a', full_name: 'Kasir', role: 'cashier', pin: '123456' }).valid, false);
-  assert.equal(validateStaffCreateInput({ username: 'kasir_1', full_name: 'Siti', role: 'superadmin', pin: '123456' }).valid, false);
-  assert.equal(validateStaffCreateInput({ username: 'kasir_1', full_name: 'Siti', role: 'cashier', pin: '123' }).valid, false);
+test('validateStaffCreateInput and validateStaffUpdateInput enforce alphanumeric username, role, and PIN rules', () => {
+  assert.equal(validateStaffCreateInput({ username: 'a', full_name: 'Kasir', role: 'cashier', pin: 'abc123' }).valid, false);
+  assert.equal(validateStaffCreateInput({ username: 'kasir_pagi', full_name: 'Siti', role: 'cashier', pin: 'abc123' }).valid, false);
+  assert.equal(validateStaffCreateInput({ username: 'kasir_1', full_name: 'Siti', role: 'superadmin', pin: 'abc123' }).valid, false);
+  assert.equal(validateStaffCreateInput({ username: 'kasir_1', full_name: 'Siti', role: 'cashier', pin: '123456' }).valid, false);
+  assert.equal(validateStaffCreateInput({ username: 'kasir_1', full_name: 'Siti', role: 'cashier', pin: 'abcdef' }).valid, false);
+  assert.equal(validateStaffCreateInput({ username: 'owner01', full_name: 'Bos', role: 'owner', pin: 'abc123' }).valid, false);
 
   const okCreate = validateStaffCreateInput({
-    username: '  Kasir.Pagi  ',
+    username: '  Kasir.Pagi1  ',
     full_name: '  Siti Aminah  ',
     role: 'cashier',
-    pin: '654321',
+    pin: 'K4sir1',
   });
   assert.equal(okCreate.valid, true);
-  assert.equal(okCreate.data?.username, 'kasir.pagi');
+  assert.equal(okCreate.data?.username, 'kasir.pagi1');
   assert.equal(okCreate.data?.full_name, 'Siti Aminah');
 
   assert.equal(validateStaffUpdateInput({}).valid, false);
-  assert.equal(validateStaffUpdateInput({ pin: '12' }).valid, false);
+  assert.equal(validateStaffUpdateInput({ pin: '123456' }).valid, false);
 
   const okUpdate = validateStaffUpdateInput({ full_name: 'Budi Santoso', is_active: false });
   assert.equal(okUpdate.valid, true);
@@ -238,17 +241,17 @@ test('Staff API, CSV Bulk Import API, and Sale Detail API operate safely against
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-user-id': ownerId, 'x-user-role': 'owner' },
         body: JSON.stringify({
-          username: 'kasir_sore',
+          username: 'kasir_sore1',
           full_name: 'Rina Kusuma',
           role: 'cashier',
-          pin: '778899',
+          pin: 'sore77',
         }),
       })
     );
     assert.equal(createRes.status, 201);
     const createdBody = await createRes.json();
     const cashierId = createdBody.staff.id as string;
-    assert.equal(createdBody.staff.username, 'kasir_sore');
+    assert.equal(createdBody.staff.username, 'kasir_sore1');
     assert.equal(createdBody.staff.role, 'cashier');
 
     // Duplicate username returns 409
@@ -257,10 +260,10 @@ test('Staff API, CSV Bulk Import API, and Sale Detail API operate safely against
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-user-id': ownerId, 'x-user-role': 'owner' },
         body: JSON.stringify({
-          username: 'KASIR_SORE',
+          username: 'KASIR_SORE1',
           full_name: 'Duplikat',
           role: 'cashier',
-          pin: '112233',
+          pin: 'dup123',
         }),
       })
     );
@@ -296,7 +299,7 @@ test('Staff API, CSV Bulk Import API, and Sale Detail API operate safely against
       new NextRequest(`http://localhost/api/staff/${cashierId}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json', 'x-user-id': ownerId, 'x-user-role': 'owner' },
-        body: JSON.stringify({ is_active: false, pin: '998877' }),
+        body: JSON.stringify({ is_active: false, pin: 'new99a' }),
       }),
       { params: Promise.resolve({ id: cashierId }) }
     );
@@ -306,7 +309,7 @@ test('Staff API, CSV Bulk Import API, and Sale Detail API operate safely against
 
     // Verify updated bcrypt PIN hash matches new PIN
     const pinCheck = await client.query(
-      `SELECT (pin_hash = crypt('998877', pin_hash)) AS matched FROM core.users WHERE id = $1`,
+      `SELECT (pin_hash = crypt('new99a', pin_hash)) AS matched FROM core.users WHERE id = $1`,
       [cashierId]
     );
     assert.equal(pinCheck.rows[0].matched, true);

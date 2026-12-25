@@ -2,9 +2,10 @@
 
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import type { ConversionMap } from '@/types/api';
-import React, { useState, useCallback } from 'react';
-import { RefreshCw, Scale, X, Plus, AlertCircle, Loader2, Trash2 } from 'lucide-react';
+import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react';
+import { RefreshCw, Scale, X, Plus, AlertCircle, Loader2, Trash2, ChevronDown, Search } from 'lucide-react';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import { sanitizeNumericFieldInput } from '@/lib/pos/product-input-validation';
 import { Product } from '../AdminWorkspace';
 
 interface ProductConversionTabProps {
@@ -13,23 +14,278 @@ interface ProductConversionTabProps {
   onToast: (msg: string, type: 'success' | 'error') => void;
 }
 
+const LOCAL_SUGGESTION_LIMIT = 12;
+const REMOTE_SEARCH_DEBOUNCE_MS = 300;
+
+interface ProductSearchComboboxProps {
+  id: string;
+  label: string;
+  placeholder: string;
+  products: Product[];
+  selectedProduct: Product | null;
+  disabled?: boolean;
+  compact?: boolean;
+  onSelect: (product: Product) => void;
+  onClear: () => void;
+}
+
+function ProductSearchCombobox({
+  id,
+  label,
+  placeholder,
+  products,
+  selectedProduct,
+  disabled = false,
+  compact = false,
+  onSelect,
+  onClear,
+}: ProductSearchComboboxProps) {
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState(false);
+  const [highlightedIdx, setHighlightedIdx] = useState(0);
+  const [remoteItems, setRemoteItems] = useState<Product[]>([]);
+  const [searchingRemote, setSearchingRemote] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const localMatches = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = !q
+      ? products
+      : products.filter(
+          p =>
+            p.name.toLowerCase().includes(q) ||
+            (p.barcode || '').toLowerCase().includes(q)
+        );
+    return list.slice(0, LOCAL_SUGGESTION_LIMIT);
+  }, [products, query]);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!open || trimmed.length < 2) {
+      return;
+    }
+    const timer = setTimeout(async () => {
+      setSearchingRemote(true);
+      try {
+        const res = await fetch(`/api/products?search=${encodeURIComponent(trimmed)}&limit=10`);
+        if (res.ok) {
+          const data = await res.json();
+          setRemoteItems(Array.isArray(data.items) ? data.items : []);
+        }
+      } catch {
+        // Keep local matches if remote search fails
+      } finally {
+        setSearchingRemote(false);
+      }
+    }, REMOTE_SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [query, open]);
+
+  const suggestions = useMemo(() => {
+    const merged: Product[] = [];
+    const seen = new Set<string>();
+    for (const item of [...localMatches, ...remoteItems]) {
+      if (!item?.id || seen.has(item.id)) continue;
+      seen.add(item.id);
+      merged.push(item);
+      if (merged.length >= LOCAL_SUGGESTION_LIMIT) break;
+    }
+    return merged;
+  }, [localMatches, remoteItems]);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
+
+  const choose = (prod: Product) => {
+    onSelect(prod);
+    setQuery('');
+    setOpen(false);
+    setRemoteItems([]);
+    setHighlightedIdx(0);
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!open) {
+        setOpen(true);
+        setHighlightedIdx(0);
+      } else if (suggestions.length > 0) {
+        setHighlightedIdx(prev => (prev + 1) % suggestions.length);
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (open && suggestions.length > 0) {
+        setHighlightedIdx(prev => (prev - 1 + suggestions.length) % suggestions.length);
+      }
+    } else if (e.key === 'Enter' && open && suggestions.length > 0) {
+      e.preventDefault();
+      const target = suggestions[Math.min(highlightedIdx, suggestions.length - 1)];
+      if (target) choose(target);
+    } else if (e.key === 'Escape') {
+      setOpen(false);
+    }
+  };
+
+  return (
+    <div ref={containerRef} className="flex flex-col gap-1.5 relative text-left">
+      <label htmlFor={id} className="text-xs font-medium text-on-surface-variant">
+        {label}
+      </label>
+
+      {selectedProduct ? (
+        <div
+          className={`flex justify-between items-center gap-2 border border-outline-variant rounded-lg ${
+            compact ? 'bg-surface-container px-2.5 py-2 text-xs' : 'bg-surface-dim p-3'
+          }`}
+        >
+          <div className="flex flex-col min-w-0">
+            <span
+              className={`font-semibold text-on-surface truncate ${compact ? 'text-xs' : 'text-sm'}`}
+              title={selectedProduct.name}
+            >
+              {selectedProduct.name}
+            </span>
+            {!compact && (
+              <span className="text-xs text-on-surface-variant font-mono tabular-nums">
+                {selectedProduct.barcode} · Stok: {Number(selectedProduct.stock_qty)} {selectedProduct.unit}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={onClear}
+            aria-label={`Hapus pilihan ${label}`}
+            className="p-1 hover:bg-surface-container-high rounded text-on-surface-variant hover:text-error transition-colors cursor-pointer shrink-0 disabled:opacity-40"
+          >
+            <X size={compact ? 14 : 15} />
+          </button>
+        </div>
+      ) : (
+        <div className="relative">
+          <Search
+            size={14}
+            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none"
+            aria-hidden="true"
+          />
+          <input
+            id={id}
+            name={id}
+            type="text"
+            role="combobox"
+            aria-expanded={open}
+            aria-autocomplete="list"
+            aria-controls={`${id}-listbox`}
+            disabled={disabled}
+            placeholder={placeholder}
+            value={query}
+            onFocus={() => setOpen(true)}
+            onChange={e => {
+              setQuery(e.target.value);
+              setOpen(true);
+              setHighlightedIdx(0);
+            }}
+            onKeyDown={handleKeyDown}
+            className={`w-full border border-outline-variant rounded-lg pl-8 pr-8 text-on-surface focus:border-primary outline-none transition-colors ${
+              compact ? 'bg-surface-container py-2 text-xs' : 'bg-surface-dim py-2 text-sm'
+            }`}
+          />
+          <button
+            type="button"
+            tabIndex={-1}
+            disabled={disabled}
+            aria-label={`Tampilkan daftar ${label}`}
+            onMouseDown={e => e.preventDefault()}
+            onClick={() => setOpen(prev => !prev)}
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded text-on-surface-variant hover:text-on-surface cursor-pointer"
+          >
+            <ChevronDown
+              size={14}
+              className={`transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
+              aria-hidden="true"
+            />
+          </button>
+
+          {open && (
+            <div
+              id={`${id}-listbox`}
+              role="listbox"
+              aria-label={`Daftar pilihan ${label}`}
+              className="absolute top-full left-0 right-0 z-50 bg-surface-container-lowest border border-outline-variant rounded-lg mt-1 py-1 max-h-56 overflow-y-auto shadow-lg"
+            >
+              {suggestions.length === 0 ? (
+                <div className="px-3 py-2.5 text-xs text-on-surface-variant flex items-center gap-2">
+                  {searchingRemote ? (
+                    <>
+                      <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+                      <span>Mencari produk...</span>
+                    </>
+                  ) : (
+                    <span>Produk tidak ditemukan. Coba kata kunci atau barcode lain.</span>
+                  )}
+                </div>
+              ) : (
+                suggestions.map((p, idx) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    role="option"
+                    aria-selected={idx === highlightedIdx}
+                    onMouseDown={e => e.preventDefault()}
+                    onMouseEnter={() => setHighlightedIdx(idx)}
+                    onClick={() => choose(p)}
+                    className={`w-full flex justify-between items-center gap-2 px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
+                      idx === highlightedIdx
+                        ? 'bg-primary-container text-on-primary-container'
+                        : 'hover:bg-surface-container-high text-on-surface'
+                    }`}
+                  >
+                    <div className="flex flex-col min-w-0">
+                      <span className="font-semibold truncate" title={p.name}>
+                        {p.name}
+                      </span>
+                      <span className="text-[0.6875rem] opacity-75 font-mono truncate">
+                        {p.barcode}
+                      </span>
+                    </div>
+                    <span className="font-mono text-[0.6875rem] opacity-80 shrink-0 whitespace-nowrap tabular-nums">
+                      Stok: {Number(p.stock_qty)} {p.unit}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Manual & automatic unit-conversion tab (e.g. Bungkus → Batangan / Dus → Pcs).
+ * Uses immediate local combobox dropdowns backed by `products` plus server fallback.
+ */
 export default function ProductConversionTab({
+  products,
   fetchProducts,
-  onToast
+  onToast,
 }: ProductConversionTabProps) {
   const [saving, setSaving] = useState(false);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [deletingMap, setDeletingMap] = useState(false);
 
   // Manual Conversion states
-  const [sourceSearch, setSourceSearch] = useState('');
-  const [sourceSuggestions, setSourceSuggestions] = useState<Product[]>([]);
   const [selectedSourceProduct, setSelectedSourceProduct] = useState<Product | null>(null);
-
-  const [destSearch, setDestSearch] = useState('');
-  const [destSuggestions, setDestSuggestions] = useState<Product[]>([]);
   const [selectedDestProduct, setSelectedDestProduct] = useState<Product | null>(null);
-
   const [convertSourceQty, setConvertSourceQty] = useState('1');
   const [convertRatio, setConvertRatio] = useState('');
   const [convertNote, setConvertNote] = useState('');
@@ -45,12 +301,6 @@ export default function ProductConversionTab({
   const [mapDestProduct, setMapDestProduct] = useState<Product | null>(null);
   const [mapRatio, setMapRatio] = useState('');
   const [mapAutoConvert, setMapAutoConvert] = useState(true);
-
-  // Map search fields
-  const [mapSourceSearch, setMapSourceSearch] = useState('');
-  const [mapSourceSuggestions, setMapSourceSuggestions] = useState<Product[]>([]);
-  const [mapDestSearch, setMapDestSearch] = useState('');
-  const [mapDestSuggestions, setMapDestSuggestions] = useState<Product[]>([]);
 
   // Quick split quantities
   const [quickConvertQtys, setQuickConvertQtys] = useState<Record<string, string>>({});
@@ -72,90 +322,9 @@ export default function ProductConversionTab({
     }
   }, [onToast]);
 
-  // Load maps on mount
   useDeferredEffect(() => {
-    fetchConversionMaps();
+    void fetchConversionMaps();
   }, [fetchConversionMaps]);
-
-  // Lookups for manual conversion source
-  useDeferredEffect(() => {
-    if (sourceSearch.trim().length < 2) {
-      setSourceSuggestions([]);
-      return;
-    }
-    const timer = setTimeout(async () => {
-      try {
-        const res = await fetch(`/api/products?search=${encodeURIComponent(sourceSearch)}&limit=5`);
-        if (res.ok) {
-          const data = await res.json();
-          setSourceSuggestions(data.items || []);
-        }
-      } catch (err) {
-        console.error(err);
-      }
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [sourceSearch]);
-
-  // Lookups for manual conversion destination
-  useDeferredEffect(() => {
-    if (destSearch.trim().length < 2) {
-      setDestSuggestions([]);
-      return;
-    }
-    const timer = setTimeout(async () => {
-      try {
-        const res = await fetch(`/api/products?search=${encodeURIComponent(destSearch)}&limit=5`);
-        if (res.ok) {
-          const data = await res.json();
-          setDestSuggestions(data.items || []);
-        }
-      } catch (err) {
-        console.error(err);
-      }
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [destSearch]);
-
-  // Lookups for mapping creation source
-  useDeferredEffect(() => {
-    if (mapSourceSearch.trim().length < 2) {
-      setMapSourceSuggestions([]);
-      return;
-    }
-    const timer = setTimeout(async () => {
-      try {
-        const res = await fetch(`/api/products?search=${encodeURIComponent(mapSourceSearch)}&limit=5`);
-        if (res.ok) {
-          const data = await res.json();
-          setMapSourceSuggestions(data.items || []);
-        }
-      } catch (err) {
-        console.error(err);
-      }
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [mapSourceSearch]);
-
-  // Lookups for mapping creation destination
-  useDeferredEffect(() => {
-    if (mapDestSearch.trim().length < 2) {
-      setMapDestSuggestions([]);
-      return;
-    }
-    const timer = setTimeout(async () => {
-      try {
-        const res = await fetch(`/api/products?search=${encodeURIComponent(mapDestSearch)}&limit=5`);
-        if (res.ok) {
-          const data = await res.json();
-          setMapDestSuggestions(data.items || []);
-        }
-      } catch (err) {
-        console.error(err);
-      }
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [mapDestSearch]);
 
   // Auto-fill destination product and ratio if source product is already mapped
   useDeferredEffect(() => {
@@ -168,9 +337,12 @@ export default function ProductConversionTab({
           barcode: match.dest_barcode,
           unit: match.dest_unit,
           stock_qty: match.dest_stock,
-          category: '', cost_price: '0', sell_price: '0', reorder_threshold: '0',
+          category: '',
+          cost_price: '0',
+          sell_price: '0',
+          reorder_threshold: '0',
         });
-        setConvertRatio(match.conversion_ratio.toString());
+        setConvertRatio(String(match.conversion_ratio));
       }
     }
   }, [selectedSourceProduct, conversionMaps]);
@@ -178,16 +350,16 @@ export default function ProductConversionTab({
   const handleSubmitConversion = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedSourceProduct || !selectedDestProduct) {
-      setConvertError('Harap pilih produk asal dan produk tujuan.');
+      setConvertError('Harap pilih produk asal dan produk tujuan dari daftar.');
       return;
     }
     const sourceQtyNum = Number(convertSourceQty);
     const ratioNum = Number(convertRatio);
-    if (isNaN(sourceQtyNum) || sourceQtyNum <= 0) {
+    if (!Number.isFinite(sourceQtyNum) || sourceQtyNum <= 0) {
       setConvertError('Jumlah produk asal harus lebih besar dari 0.');
       return;
     }
-    if (isNaN(ratioNum) || ratioNum <= 0) {
+    if (!Number.isFinite(ratioNum) || ratioNum <= 0) {
       setConvertError('Rasio konversi harus lebih besar dari 0.');
       return;
     }
@@ -213,14 +385,17 @@ export default function ProductConversionTab({
       });
 
       if (res.ok) {
-        onToast(`Berhasil mengonversi ${sourceQtyNum} ${selectedSourceProduct.name} menjadi ${sourceQtyNum * ratioNum} ${selectedDestProduct.name}.`, 'success');
+        onToast(
+          `Berhasil mengonversi ${sourceQtyNum} ${selectedSourceProduct.name} menjadi ${sourceQtyNum * ratioNum} ${selectedDestProduct.name}.`,
+          'success'
+        );
         setSelectedSourceProduct(null);
         setSelectedDestProduct(null);
         setConvertSourceQty('1');
         setConvertRatio('');
         setConvertNote('');
-        fetchProducts();
-        fetchConversionMaps();
+        void fetchProducts();
+        void fetchConversionMaps();
       } else {
         const err = await res.json();
         setConvertError(err.error?.message || 'Gagal memproses konversi.');
@@ -235,11 +410,11 @@ export default function ProductConversionTab({
   const handleSubmitConversionMap = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!mapSourceProduct || !mapDestProduct || !mapRatio) {
-      setMapError('Harap lengkapi semua kolom wajib.');
+      setMapError('Pilih produk kemasan besar, satuan eceran, dan isi rasio konversi.');
       return;
     }
     const ratioNum = Number(mapRatio);
-    if (isNaN(ratioNum) || ratioNum <= 0) {
+    if (!Number.isFinite(ratioNum) || ratioNum <= 0) {
       setMapError('Rasio konversi harus berupa angka positif.');
       return;
     }
@@ -264,10 +439,10 @@ export default function ProductConversionTab({
         setMapDestProduct(null);
         setMapRatio('');
         setMapAutoConvert(true);
-        fetchConversionMaps();
+        void fetchConversionMaps();
       } else {
         const err = await res.json();
-        setMapError(err.error || 'Gagal menyimpan peta konversi.');
+        setMapError(err.error?.message || err.error || 'Gagal menyimpan peta konversi.');
       }
     } catch {
       setMapError('Koneksi database bermasalah.');
@@ -281,11 +456,10 @@ export default function ProductConversionTab({
     const sourceQtyNum = Number(qtyStr);
     const ratioNum = Number(map.conversion_ratio);
 
-    if (isNaN(sourceQtyNum) || sourceQtyNum <= 0) {
+    if (!Number.isFinite(sourceQtyNum) || sourceQtyNum <= 0) {
       onToast('Jumlah harus lebih besar dari 0.', 'error');
       return;
     }
-
     if (Number(map.source_stock) < sourceQtyNum) {
       onToast(`Stok ${map.source_name} tidak mencukupi (Tersedia: ${map.source_stock}).`, 'error');
       return;
@@ -306,10 +480,13 @@ export default function ProductConversionTab({
       });
 
       if (res.ok) {
-        onToast(`Berhasil mengonversi ${sourceQtyNum} ${map.source_name} menjadi ${sourceQtyNum * ratioNum} ${map.dest_name}.`, 'success');
+        onToast(
+          `Berhasil mengonversi ${sourceQtyNum} ${map.source_name} menjadi ${sourceQtyNum * ratioNum} ${map.dest_name}.`,
+          'success'
+        );
         setQuickConvertQtys(prev => ({ ...prev, [map.id]: '1' }));
-        fetchProducts();
-        fetchConversionMaps();
+        void fetchProducts();
+        void fetchConversionMaps();
       } else {
         const err = await res.json();
         onToast(err.error?.message || 'Gagal memproses konversi.', 'error');
@@ -319,10 +496,6 @@ export default function ProductConversionTab({
     } finally {
       setSaving(false);
     }
-  };
-
-  const handleDeleteConversionMap = (id: string) => {
-    setDeleteTargetId(id);
   };
 
   const confirmDeleteConversionMap = async () => {
@@ -336,7 +509,7 @@ export default function ProductConversionTab({
       });
       if (res.ok) {
         onToast('Peta konversi berhasil dihapus.', 'success');
-        fetchConversionMaps();
+        void fetchConversionMaps();
       } else {
         onToast('Gagal menghapus peta konversi.', 'error');
       }
@@ -348,10 +521,16 @@ export default function ProductConversionTab({
     }
   };
 
+  const manualReady = Boolean(selectedSourceProduct && selectedDestProduct && convertSourceQty && convertRatio);
+  const mapReady = Boolean(mapSourceProduct && mapDestProduct && mapRatio);
+
   return (
-    <section id="product-conversion-tab-container" className="flex-1 min-w-0 flex flex-col xl:flex-row gap-3.5 overflow-y-auto xl:overflow-hidden h-full w-full">
+    <section
+      id="product-conversion-tab-container"
+      className="flex-1 min-w-0 flex flex-col xl:flex-row gap-3.5 overflow-y-auto xl:overflow-hidden h-full w-full"
+    >
       {/* LEFT: Manual Conversion */}
-      <div className="w-full xl:w-[400px] bg-surface-container-lowest rounded-xl border border-outline-variant p-4 sm:p-5 flex flex-col shrink-0 overflow-y-auto">
+      <div className="w-full xl:w-[400px] bg-surface-container-lowest rounded-xl border border-outline-variant p-4 sm:p-5 flex flex-col shrink-0 overflow-visible xl:overflow-y-auto">
         <div className="flex items-center gap-2 mb-4 shrink-0 border-b border-outline-variant pb-3">
           <RefreshCw size={16} className="text-on-surface-variant" aria-hidden="true" />
           <h3 className="text-sm font-semibold text-on-surface">
@@ -359,151 +538,68 @@ export default function ProductConversionTab({
           </h3>
         </div>
 
-        <form onSubmit={handleSubmitConversion} className="flex flex-col gap-4">
-          {/* Source Product Search */}
-          <div className="flex flex-col gap-1.5 relative">
-            <label htmlFor="conv-source-search" className="text-xs font-medium text-on-surface-variant">
-              Produk asal (bungkus / dus) *
-            </label>
-            {selectedSourceProduct ? (
-              <div className="flex justify-between items-center gap-2 bg-surface-dim border border-outline-variant rounded-lg p-3">
-                <div className="flex flex-col min-w-0">
-                  <span className="font-semibold text-on-surface text-sm truncate" title={selectedSourceProduct.name}>{selectedSourceProduct.name}</span>
-                  <span className="text-xs text-on-surface-variant font-mono tabular-nums">
-                    {selectedSourceProduct.barcode} · Stok: {Number(selectedSourceProduct.stock_qty)} {selectedSourceProduct.unit}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedSourceProduct(null)}
-                  aria-label="Hapus pilihan produk asal"
-                  className="p-1 hover:bg-surface-container-high rounded text-on-surface-variant transition-colors cursor-pointer shrink-0"
-                >
-                  <X size={15} />
-                </button>
-              </div>
-            ) : (
-              <>
-                <input
-                  id="conv-source-search"
-                  name="conversion_source_search"
-                  type="text"
-                  placeholder="Cari produk asal..."
-                  value={sourceSearch}
-                  onChange={e => setSourceSearch(e.target.value)}
-                  className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface text-sm focus:border-primary outline-none transition-colors"
-                />
-                {sourceSuggestions.length > 0 && (
-                  <div className="absolute top-full left-0 right-0 z-50 bg-surface-container-lowest border border-outline-variant rounded-lg mt-1 py-1 max-h-48 overflow-y-auto">
-                    {sourceSuggestions.map(p => (
-                      <div
-                        key={p.id}
-                        onClick={() => {
-                          setSelectedSourceProduct(p);
-                          setSourceSearch('');
-                          setSourceSuggestions([]);
-                          setConvertError('');
-                        }}
-                        className="flex justify-between items-center gap-2 px-3.5 py-2 cursor-pointer hover:bg-surface-container-high text-xs transition-colors"
-                      >
-                        <div className="flex flex-col text-left min-w-0">
-                          <span className="font-semibold text-on-surface truncate" title={p.name}>{p.name}</span>
-                          <span className="text-[0.6875rem] text-on-surface-variant font-mono">{p.barcode}</span>
-                        </div>
-                        <span className="text-right font-medium text-on-surface-variant tabular-nums shrink-0 whitespace-nowrap">Stok: {Number(p.stock_qty)} {p.unit}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </>
-            )}
-          </div>
+        <form onSubmit={handleSubmitConversion} className="flex flex-col gap-4 overflow-visible relative z-20">
+          <ProductSearchCombobox
+            id="conv-source-search"
+            label="Produk asal (bungkus / dus) *"
+            placeholder="Klik atau ketik nama / barcode..."
+            products={products}
+            selectedProduct={selectedSourceProduct}
+            disabled={saving}
+            onSelect={p => {
+              setSelectedSourceProduct(p);
+              setConvertError('');
+            }}
+            onClear={() => setSelectedSourceProduct(null)}
+          />
 
-          {/* Destination Product Search */}
-          <div className="flex flex-col gap-1.5 relative">
-            <label htmlFor="conv-dest-search" className="text-xs font-medium text-on-surface-variant">
-              Produk tujuan (batangan / satuan) *
-            </label>
-            {selectedDestProduct ? (
-              <div className="flex justify-between items-center gap-2 bg-surface-dim border border-outline-variant rounded-lg p-3">
-                <div className="flex flex-col min-w-0">
-                  <span className="font-semibold text-on-surface text-sm truncate" title={selectedDestProduct.name}>{selectedDestProduct.name}</span>
-                  <span className="text-xs text-on-surface-variant font-mono tabular-nums">
-                    {selectedDestProduct.barcode} · Stok: {Number(selectedDestProduct.stock_qty)} {selectedDestProduct.unit}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedDestProduct(null)}
-                  aria-label="Hapus pilihan produk tujuan"
-                  className="p-1 hover:bg-surface-container-high rounded text-on-surface-variant transition-colors cursor-pointer shrink-0"
-                >
-                  <X size={15} />
-                </button>
-              </div>
-            ) : (
-              <>
-                <input
-                  id="conv-dest-search"
-                  name="conversion_dest_search"
-                  type="text"
-                  placeholder="Cari produk tujuan..."
-                  value={destSearch}
-                  onChange={e => setDestSearch(e.target.value)}
-                  className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface text-sm focus:border-primary outline-none transition-colors"
-                />
-                {destSuggestions.length > 0 && (
-                  <div className="absolute top-full left-0 right-0 z-50 bg-surface-container-lowest border border-outline-variant rounded-lg mt-1 py-1 max-h-48 overflow-y-auto">
-                    {destSuggestions.map(p => (
-                      <div
-                        key={p.id}
-                        onClick={() => {
-                          setSelectedDestProduct(p);
-                          setDestSearch('');
-                          setDestSuggestions([]);
-                          setConvertError('');
-                        }}
-                        className="flex justify-between items-center gap-2 px-3.5 py-2 cursor-pointer hover:bg-surface-container-high text-xs transition-colors"
-                      >
-                        <div className="flex flex-col text-left min-w-0">
-                          <span className="font-semibold text-on-surface truncate" title={p.name}>{p.name}</span>
-                          <span className="text-[0.6875rem] text-on-surface-variant font-mono">{p.barcode}</span>
-                        </div>
-                        <span className="text-right font-medium text-on-surface-variant tabular-nums shrink-0 whitespace-nowrap">Stok: {Number(p.stock_qty)} {p.unit}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </>
-            )}
-          </div>
+          <ProductSearchCombobox
+            id="conv-dest-search"
+            label="Produk tujuan (batangan / satuan) *"
+            placeholder="Klik atau ketik nama / barcode..."
+            products={products}
+            selectedProduct={selectedDestProduct}
+            disabled={saving}
+            onSelect={p => {
+              setSelectedDestProduct(p);
+              setConvertError('');
+            }}
+            onClear={() => setSelectedDestProduct(null)}
+          />
 
-          {/* Conversion Values */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="conv-source-qty" className="text-xs font-medium text-on-surface-variant">Jumlah bungkus *</label>
+              <label htmlFor="conv-source-qty" className="text-xs font-medium text-on-surface-variant">
+                Jumlah bungkus *
+              </label>
               <input
                 id="conv-source-qty"
                 name="conversion_source_qty"
-                type="number"
-                min="1"
+                type="text"
+                inputMode="numeric"
                 value={convertSourceQty}
-                onChange={e => setConvertSourceQty(e.target.value)}
+                onChange={e =>
+                  setConvertSourceQty(sanitizeNumericFieldInput(e.target.value, { kind: 'quantity' }).digits)
+                }
                 className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface text-sm font-mono focus:border-primary outline-none transition-colors"
                 required
                 disabled={saving}
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="conv-ratio" className="text-xs font-medium text-on-surface-variant">Rasio (isi per kemasan) *</label>
+              <label htmlFor="conv-ratio" className="text-xs font-medium text-on-surface-variant">
+                Rasio (isi per kemasan) *
+              </label>
               <input
                 id="conv-ratio"
                 name="conversion_ratio"
-                type="number"
-                min="1"
+                type="text"
+                inputMode="numeric"
                 placeholder="Misal: 12"
                 value={convertRatio}
-                onChange={e => setConvertRatio(e.target.value)}
+                onChange={e =>
+                  setConvertRatio(sanitizeNumericFieldInput(e.target.value, { kind: 'quantity' }).digits)
+                }
                 className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-on-surface text-sm font-mono focus:border-primary outline-none transition-colors"
                 required
                 disabled={saving}
@@ -511,9 +607,10 @@ export default function ProductConversionTab({
             </div>
           </div>
 
-          {/* Notes */}
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="conv-note" className="text-xs font-medium text-on-surface-variant">Catatan opsional</label>
+            <label htmlFor="conv-note" className="text-xs font-medium text-on-surface-variant">
+              Catatan opsional
+            </label>
             <input
               id="conv-note"
               name="conversion_note"
@@ -526,7 +623,6 @@ export default function ProductConversionTab({
             />
           </div>
 
-          {/* Preview */}
           {selectedSourceProduct && selectedDestProduct && convertSourceQty && convertRatio && (
             <div className="bg-surface-container-low border border-outline-variant rounded-lg p-3 flex flex-col gap-1 text-xs">
               <span className="font-semibold text-on-surface">Pratinjau konversi</span>
@@ -546,9 +642,15 @@ export default function ProductConversionTab({
             </div>
           )}
 
+          {!manualReady && (
+            <p className="text-[0.6875rem] text-on-surface-variant leading-snug">
+              Pilih produk asal &amp; tujuan dari daftar dropdown lalu isi rasio untuk mengaktifkan tombol proses.
+            </p>
+          )}
+
           <button
             type="submit"
-            disabled={saving || !selectedSourceProduct || !selectedDestProduct || !convertSourceQty || !convertRatio}
+            disabled={saving || !manualReady}
             className="bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold rounded-lg py-2.5 flex items-center justify-center gap-2 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer w-full"
           >
             {saving ? <Loader2 size={16} className="animate-spin" /> : 'Proses Konversi'}
@@ -557,7 +659,7 @@ export default function ProductConversionTab({
       </div>
 
       {/* RIGHT: Auto-Conversion Maps */}
-      <div className="flex-1 flex flex-col bg-surface-container rounded-xl border border-outline-variant p-4 sm:p-5 overflow-hidden">
+      <div className="flex-1 min-h-[28rem] xl:min-h-0 flex flex-col bg-surface-container rounded-xl border border-outline-variant p-4 sm:p-5 overflow-visible xl:overflow-hidden">
         <div className="flex items-center gap-2 mb-4 shrink-0 border-b border-outline-variant pb-3">
           <Scale size={16} className="text-on-surface-variant" aria-hidden="true" />
           <h3 className="text-sm font-semibold text-on-surface">
@@ -566,114 +668,67 @@ export default function ProductConversionTab({
         </div>
 
         {/* Create Map Form */}
-        <form onSubmit={handleSubmitConversionMap} className="bg-surface-dim border border-outline-variant rounded-xl p-4 mb-4 flex flex-col gap-3 shrink-0">
+        <form
+          onSubmit={handleSubmitConversionMap}
+          className="bg-surface-dim border border-outline-variant rounded-xl p-4 mb-4 flex flex-col gap-3 shrink-0 overflow-visible relative z-20"
+        >
           <span className="font-semibold text-xs text-on-surface">Hubungkan produk &amp; pecah otomatis</span>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {/* Source Product */}
-            <div className="flex flex-col gap-1.5 relative text-left">
-              <label htmlFor="map-source-search" className="text-xs font-medium text-on-surface-variant">Produk kemasan besar *</label>
-              {mapSourceProduct ? (
-                <div className="flex justify-between items-center gap-2 bg-surface-container border border-outline-variant rounded-lg px-2.5 py-2 text-xs">
-                  <span className="font-semibold text-on-surface min-w-0 truncate" title={mapSourceProduct.name}>{mapSourceProduct.name}</span>
-                  <button type="button" onClick={() => setMapSourceProduct(null)} aria-label="Hapus produk kemasan besar" className="text-on-surface-variant hover:text-error shrink-0 cursor-pointer"><X size={14} /></button>
-                </div>
-              ) : (
-                <>
-                  <input
-                    id="map-source-search"
-                    name="map_source_search"
-                    type="text"
-                    placeholder="Misal: Rokok Bungkus"
-                    value={mapSourceSearch}
-                    onChange={e => setMapSourceSearch(e.target.value)}
-                    className="bg-surface-container border border-outline-variant rounded-lg px-3 py-2 text-xs text-on-surface focus:border-primary outline-none w-full"
-                  />
-                  {mapSourceSuggestions.length > 0 && (
-                    <div className="absolute top-full left-0 right-0 z-50 bg-surface-container-lowest border border-outline-variant rounded-lg mt-1 py-1 max-h-36 overflow-y-auto">
-                      {mapSourceSuggestions.map(p => (
-                        <div
-                          key={p.id}
-                          onClick={() => {
-                            setMapSourceProduct(p);
-                            setMapSourceSearch('');
-                            setMapSourceSuggestions([]);
-                            setMapError('');
-                          }}
-                          className="px-3 py-1.5 cursor-pointer hover:bg-surface-container-high text-xs transition-colors flex justify-between gap-2"
-                        >
-                          <span className="font-medium text-on-surface min-w-0 truncate" title={p.name}>{p.name}</span>
-                          <span className="text-on-surface-variant font-mono shrink-0 tabular-nums">Stok: {Number(p.stock_qty)}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
+            <ProductSearchCombobox
+              id="map-source-search"
+              label="Produk kemasan besar *"
+              placeholder="Misal: Rokok Bungkus"
+              products={products}
+              selectedProduct={mapSourceProduct}
+              disabled={saving}
+              compact
+              onSelect={p => {
+                setMapSourceProduct(p);
+                setMapError('');
+              }}
+              onClear={() => setMapSourceProduct(null)}
+            />
 
-            {/* Dest Product */}
-            <div className="flex flex-col gap-1.5 relative text-left">
-              <label htmlFor="map-dest-search" className="text-xs font-medium text-on-surface-variant">Produk satuan eceran *</label>
-              {mapDestProduct ? (
-                <div className="flex justify-between items-center gap-2 bg-surface-container border border-outline-variant rounded-lg px-2.5 py-2 text-xs">
-                  <span className="font-semibold text-on-surface min-w-0 truncate" title={mapDestProduct.name}>{mapDestProduct.name}</span>
-                  <button type="button" onClick={() => setMapDestProduct(null)} aria-label="Hapus produk satuan eceran" className="text-on-surface-variant hover:text-error shrink-0 cursor-pointer"><X size={14} /></button>
-                </div>
-              ) : (
-                <>
-                  <input
-                    id="map-dest-search"
-                    name="map_dest_search"
-                    type="text"
-                    placeholder="Misal: Rokok Batangan"
-                    value={mapDestSearch}
-                    onChange={e => setMapDestSearch(e.target.value)}
-                    className="bg-surface-container border border-outline-variant rounded-lg px-3 py-2 text-xs text-on-surface focus:border-primary outline-none w-full"
-                  />
-                  {mapDestSuggestions.length > 0 && (
-                    <div className="absolute top-full left-0 right-0 z-50 bg-surface-container-lowest border border-outline-variant rounded-lg mt-1 py-1 max-h-36 overflow-y-auto">
-                      {mapDestSuggestions.map(p => (
-                        <div
-                          key={p.id}
-                          onClick={() => {
-                            setMapDestProduct(p);
-                            setMapDestSearch('');
-                            setMapDestSuggestions([]);
-                            setMapError('');
-                          }}
-                          className="px-3 py-1.5 cursor-pointer hover:bg-surface-container-high text-xs transition-colors flex justify-between gap-2"
-                        >
-                          <span className="font-medium text-on-surface min-w-0 truncate" title={p.name}>{p.name}</span>
-                          <span className="text-on-surface-variant font-mono shrink-0 tabular-nums">Stok: {Number(p.stock_qty)}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
+            <ProductSearchCombobox
+              id="map-dest-search"
+              label="Produk satuan eceran *"
+              placeholder="Misal: Rokok Batangan"
+              products={products}
+              selectedProduct={mapDestProduct}
+              disabled={saving}
+              compact
+              onSelect={p => {
+                setMapDestProduct(p);
+                setMapError('');
+              }}
+              onClear={() => setMapDestProduct(null)}
+            />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
             <div className="flex flex-col gap-1.5 sm:col-span-2 text-left">
-              <label htmlFor="map-conversion-ratio" className="text-xs font-medium text-on-surface-variant">Rasio konversi (1 kemasan = N satuan) *</label>
+              <label htmlFor="map-conversion-ratio" className="text-xs font-medium text-on-surface-variant">
+                Rasio konversi (1 kemasan = N satuan) *
+              </label>
               <input
                 id="map-conversion-ratio"
                 name="map_conversion_ratio"
-                type="number"
-                min="1"
+                type="text"
+                inputMode="numeric"
                 placeholder="Misal: 12"
                 value={mapRatio}
-                onChange={e => setMapRatio(e.target.value)}
+                onChange={e =>
+                  setMapRatio(sanitizeNumericFieldInput(e.target.value, { kind: 'quantity' }).digits)
+                }
                 className="bg-surface-container border border-outline-variant rounded-lg px-3 py-2 text-xs font-mono text-on-surface focus:border-primary outline-none"
               />
             </div>
 
             <button
               type="submit"
-              disabled={saving || !mapSourceProduct || !mapDestProduct || !mapRatio}
-              className="bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface text-xs font-semibold rounded-lg py-2 flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-40"
+              disabled={saving || !mapReady}
+              className="bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface text-xs font-semibold rounded-lg py-2 flex items-center justify-center gap-1.5 cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Plus size={14} aria-hidden="true" /> Hubungkan
             </button>
@@ -687,7 +742,7 @@ export default function ProductConversionTab({
         </form>
 
         {/* Maps List Table */}
-        <div tabIndex={0} role="region" aria-label="Daftar pemetaan konversi produk" className="flex-1 responsive-table-region border border-outline-variant rounded-lg bg-surface-dim">
+        <div tabIndex={0} role="region" aria-label="Daftar pemetaan konversi produk" className="flex-1 min-h-[12rem] responsive-table-region border border-outline-variant rounded-lg bg-surface-dim">
           {loadingConversionMaps ? (
             <div className="flex items-center justify-center py-12 text-on-surface-variant text-xs">
               <Loader2 size={15} className="animate-spin mr-1.5" aria-hidden="true" /> Memuat...
@@ -712,15 +767,23 @@ export default function ProductConversionTab({
                 {conversionMaps.map(m => (
                   <tr key={m.id} className="hover:bg-surface-container-high/50 transition-colors">
                     <td className="p-2.5 pl-4">
-                      <div className="max-w-[14rem] truncate font-semibold text-on-surface text-xs" title={m.source_name}>{m.source_name}</div>
-                      <div className="text-[0.6875rem] text-on-surface-variant font-mono tabular-nums whitespace-nowrap">Stok: <strong className="text-on-surface">{Number(m.source_stock)}</strong> {m.source_unit}</div>
+                      <div className="max-w-[14rem] truncate font-semibold text-on-surface text-xs" title={m.source_name}>
+                        {m.source_name}
+                      </div>
+                      <div className="text-[0.6875rem] text-on-surface-variant font-mono tabular-nums whitespace-nowrap">
+                        Stok: <strong className="text-on-surface">{Number(m.source_stock)}</strong> {m.source_unit}
+                      </div>
                     </td>
                     <td className="p-2.5 font-mono text-xs font-semibold text-on-surface tabular-nums whitespace-nowrap">
                       1 → {m.conversion_ratio}
                     </td>
                     <td className="p-2.5">
-                      <div className="max-w-[14rem] truncate font-semibold text-on-surface text-xs" title={m.dest_name}>{m.dest_name}</div>
-                      <div className="text-[0.6875rem] text-on-surface-variant font-mono tabular-nums whitespace-nowrap">Stok: <strong className="text-on-surface">{Number(m.dest_stock)}</strong> {m.dest_unit}</div>
+                      <div className="max-w-[14rem] truncate font-semibold text-on-surface text-xs" title={m.dest_name}>
+                        {m.dest_name}
+                      </div>
+                      <div className="text-[0.6875rem] text-on-surface-variant font-mono tabular-nums whitespace-nowrap">
+                        Stok: <strong className="text-on-surface">{Number(m.dest_stock)}</strong> {m.dest_unit}
+                      </div>
                     </td>
                     <td className="p-2.5 text-center">
                       <span className="bg-success-container text-on-success-container border border-success/25 px-2 py-0.5 rounded text-[0.6875rem] font-medium leading-none">
@@ -755,7 +818,7 @@ export default function ProductConversionTab({
                     <td className="p-2.5 text-center">
                       <button
                         type="button"
-                        onClick={() => handleDeleteConversionMap(m.id)}
+                        onClick={() => setDeleteTargetId(m.id)}
                         aria-label={`Hapus peta konversi ${m.source_name}`}
                         className="p-1.5 hover:bg-error-container hover:text-on-error-container rounded-md text-on-surface-variant transition-colors cursor-pointer"
                         title="Hapus peta konversi"

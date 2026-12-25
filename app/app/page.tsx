@@ -80,7 +80,10 @@ import { useToast } from '@/components/ui/ToastProvider';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import OnboardingChecklist from '@/components/pos/OnboardingChecklist';
 import type { ExpiringProductItem } from '@/components/pos/ExpiryAlertModal';
+import type { LowStockAlertItem } from '@/components/pos/LowStockAlertModal';
+import { classifyStockLevel } from '@/lib/pos/stock-alerts';
 import { jakartaDate } from '@/lib/date';
+import { getAllCachedProducts } from '@/lib/cache/product-cache';
 
 const AdminWorkspace = dynamic(() => import('@/components/pos/AdminWorkspace'), { ssr: false });
 const WarehouseStockView = dynamic(() => import('@/components/pos/WarehouseStockView'), { ssr: false });
@@ -92,12 +95,17 @@ const KeyboardShortcutsModal = dynamic(() => import('@/components/pos/KeyboardSh
 const CalculatorModal = dynamic(() => import('@/components/pos/CalculatorModal'), { ssr: false });
 const ShiftSalesModal = dynamic(() => import('@/components/pos/ShiftSalesModal'), { ssr: false });
 const ExpiryAlertModal = dynamic(() => import('@/components/pos/ExpiryAlertModal'), { ssr: false });
+const LowStockAlertModal = dynamic(() => import('@/components/pos/LowStockAlertModal'), { ssr: false });
 
 const VISIBILITY_CATALOG_REFRESH_COOLDOWN_MS = 30_000;
 const EXPIRY_ALERT_WINDOW_DAYS = 7;
 
 function buildExpiryDismissKey(tenantId: string, outletId: string): string {
   return `pos-expiry-dismissed:${tenantId || 'default'}:${outletId || 'default'}`;
+}
+
+function buildLowStockDismissKey(tenantId: string, outletId: string): string {
+  return `pos-low-stock-dismissed:${tenantId || 'default'}:${outletId || 'default'}`;
 }
 
 export default function PosDashboard() {
@@ -143,7 +151,7 @@ export default function PosDashboard() {
     () => resolveEffectivePrintSettings(storeSettings, devicePrefs),
     [storeSettings, devicePrefs]
   );
-  const [adminInitialTab, setAdminInitialTab] = useState<'products' | 'settings'>('products');
+  const [adminInitialTab, setAdminInitialTab] = useState<'products' | 'settings' | 'procurement'>('products');
   const [hasCatalogProducts, setHasCatalogProducts] = useState(true);
   const [refreshingKasir, setRefreshingKasir] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
@@ -285,6 +293,9 @@ export default function PosDashboard() {
   const [expiringItems, setExpiringItems] = useState<ExpiringProductItem[]>([]);
   const [showExpiryModal, setShowExpiryModal] = useState(false);
   const expiryPromptedScopeRef = useRef('');
+  const [lowStockAlertItems, setLowStockAlertItems] = useState<LowStockAlertItem[]>([]);
+  const [showLowStockModal, setShowLowStockModal] = useState(false);
+  const lowStockPromptedScopeRef = useRef('');
 
   const fetchExpiringAlertItems = useCallback(async () => {
     if (inFlightExpiringRef.current) return inFlightExpiringRef.current;
@@ -604,6 +615,31 @@ export default function PosDashboard() {
     setShowExpiryModal(true);
   }, [userId, tenantId, outletId, checkingSession, activeSession, pendingQrisSale, quickAddBarcode, expiringItems.length]);
 
+  // Proactive daily low-stock modal (Owner only here; Warehouse handles its own view) — never stacks on top of ExpiryAlertModal
+  useDeferredEffect(() => {
+    if (!userId || userRole !== 'owner' || checkingSession || !activeSession) return;
+    if (showExpiryModal || pendingQrisSale || quickAddBarcode) return;
+    const scopeKey = `${tenantId}:${outletId}`;
+    if (lowStockPromptedScopeRef.current === scopeKey) return;
+    const cached = getAllCachedProducts();
+    const flagged = cached.filter(
+      p => classifyStockLevel(p.stock_qty, p.reorder_threshold) !== 'ok'
+    );
+    if (flagged.length === 0) return;
+    try {
+      const dismissedDate = localStorage.getItem(buildLowStockDismissKey(tenantId, outletId));
+      if (dismissedDate === jakartaDate()) {
+        lowStockPromptedScopeRef.current = scopeKey;
+        return;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    lowStockPromptedScopeRef.current = scopeKey;
+    setLowStockAlertItems(flagged);
+    setShowLowStockModal(true);
+  }, [userId, userRole, tenantId, outletId, checkingSession, activeSession, showExpiryModal, pendingQrisSale, quickAddBarcode]);
+
   useDeferredEffect(() => {
     if (activeSession) {
       void fetchCashStatus();
@@ -828,6 +864,10 @@ export default function PosDashboard() {
   const handleScan = useCallback(async (barcode: string) => {
     const applyLocalProduct = (localProd: ReturnType<typeof getProductByBarcodeLocal>): boolean => {
       if (!localProd) return false;
+      if (Number(localProd.sell_price) <= 0) {
+        showToast(`Harga jual "${localProd.name}" belum diatur oleh Pemilik.`, 'warning');
+        return true;
+      }
       const result = addScannedProductToCart(cartRef.current, {
         id: localProd.id,
         barcode: localProd.barcode,
@@ -869,6 +909,10 @@ export default function PosDashboard() {
         return;
       }
       const { data } = await res.json();
+      if (Number(data?.sell_price ?? data?.price ?? 0) <= 0) {
+        showToast(`Harga jual "${data?.name || barcode}" belum diatur oleh Pemilik.`, 'warning');
+        return;
+      }
       const result = addScannedProductToCart(cartRef.current, data);
 
       if (result.cart !== cartRef.current) {
@@ -1504,10 +1548,25 @@ export default function PosDashboard() {
         });
       }
 
+      const soldItemsSnapshot = [...cart];
       applyCart([]);
       setSelectedCustomer(null);
       setRedeemLoyaltyReward(false);
-      void refreshProductCache(true);
+      void refreshProductCache(true).then(updatedCatalog => {
+        const soldIds = new Set(soldItemsSnapshot.map(i => i.id));
+        const alerts = updatedCatalog.filter(p => {
+          if (!soldIds.has(p.id)) return false;
+          const lvl = classifyStockLevel(p.stock_qty, p.reorder_threshold);
+          return lvl === 'critical' || lvl === 'approaching' || lvl === 'out';
+        });
+        if (alerts.length > 0) {
+          const sample = alerts.slice(0, 2).map(a => `${a.name} (${a.stock_qty})`).join(', ');
+          showToast(
+            `Peringatan stok menipis: ${sample}${alerts.length > 2 ? ` +${alerts.length - 2} lainnya` : ''}.`,
+            'warning'
+          );
+        }
+      });
       fetchCashStatus();
     } catch {
       showToast('Koneksi bermasalah. Periksa server.', 'error');
@@ -2196,6 +2255,31 @@ export default function PosDashboard() {
           userRole === 'owner'
             ? () => {
                 setAdminInitialTab('products');
+                handleModeChange('admin');
+              }
+            : undefined
+        }
+      />
+
+      {/* Proactive Low-Stock Alert Popup (Owner only; Warehouse manages inside WarehouseStockView) */}
+      <LowStockAlertModal
+        open={showLowStockModal && !showExpiryModal && lowStockAlertItems.length > 0}
+        items={lowStockAlertItems}
+        isOwner={userRole === 'owner'}
+        onClose={() => setShowLowStockModal(false)}
+        onDismissForToday={() => {
+          try {
+            localStorage.setItem(buildLowStockDismissKey(tenantId, outletId), jakartaDate());
+          } catch {
+            // ignore storage errors
+          }
+          setShowLowStockModal(false);
+          showToast('Pengingat stok menipis disembunyikan sampai besok.', 'info');
+        }}
+        onManageProcurement={
+          userRole === 'owner'
+            ? () => {
+                setAdminInitialTab('procurement');
                 handleModeChange('admin');
               }
             : undefined

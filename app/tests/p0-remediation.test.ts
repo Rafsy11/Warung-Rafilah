@@ -168,7 +168,7 @@ test('P0 remediation: shift cash, OPEX drawer linkage, transfer summary, void/re
       mkReq(
         'http://localhost/api/staff',
         'POST',
-        { username: 'kasir_p0', full_name: 'Kasir P0', role: 'cashier', pin: '123456', outlet_id: ownerA.outletId },
+        { username: 'kasir_p0', full_name: 'Kasir P0', role: 'cashier', pin: 'k4s1rP0', outlet_id: ownerA.outletId },
         ownerA
       )
     );
@@ -567,10 +567,10 @@ test('P0 remediation: shift cash, OPEX drawer linkage, transfer summary, void/re
             'http://localhost/api/staff',
             'POST',
             {
-              username: 'kasir_race',
+              username: 'kasir_race1',
               full_name: 'Kasir Race',
               role: 'cashier',
-              pin: '654321',
+              pin: 'r4ceP1n',
               outlet_id: ownerA.outletId,
             },
             ownerA
@@ -579,7 +579,7 @@ test('P0 remediation: shift cash, OPEX drawer linkage, transfer summary, void/re
         assert.equal(raceStaffRes.status, 201, await raceStaffRes.clone().text());
         const raceCashierId =
           (await raceStaffRes.json()).user?.id ??
-          ((await client.query("SELECT id FROM core.users WHERE username='kasir_race'")).rows[0].id as string);
+          ((await client.query("SELECT id FROM core.users WHERE username='kasir_race1'")).rows[0].id as string);
         const raceCashier = {
           userId: raceCashierId,
           role: 'cashier',

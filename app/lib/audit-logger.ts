@@ -40,7 +40,14 @@ export type AuditAction =
   | "plan_quota_blocked"
   | "desktop_grant_issued"
   | "desktop_grant_exchanged"
-  | "desktop_grant_exchange_failed";
+  | "desktop_grant_exchange_failed"
+  | "warehouse_restock"
+  | "warehouse_product_create"
+  | "discount_proposal_create"
+  | "discount_proposal_approve"
+  | "discount_proposal_reject"
+  | "session_revoked_single_device"
+  | "logout_blocked_open_shift";
 
 export interface AuditLogEntry {
   tenant_id?: string | null;

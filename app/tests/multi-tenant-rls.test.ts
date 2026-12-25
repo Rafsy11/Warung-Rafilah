@@ -433,7 +433,7 @@ test('Multi-tenant migrations 026-028 preserve existing data and enforce Postgre
         new NextRequest('http://localhost/api/staff', {
           method: 'POST',
           headers: headersB,
-          body: JSON.stringify({ username: 'kasir_b1', full_name: 'Kasir B Satu', role: 'cashier', pin: '445566' }),
+          body: JSON.stringify({ username: 'kasir_b1', full_name: 'Kasir B Satu', role: 'cashier', pin: 'k4s1rB1' }),
         })
       );
       assert.equal(newStaffBRes.status, 201);

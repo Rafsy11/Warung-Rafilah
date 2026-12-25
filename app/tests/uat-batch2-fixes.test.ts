@@ -132,7 +132,7 @@ test('compact transaction code, thermal 58mm single-line receipt, consignment gu
     username: 'gudang_01',
     full_name: 'Staf Gudang',
     role: 'warehouse',
-    pin: '123456',
+    pin: 'gud4ng1',
     outlet_id: null,
   });
   assert.equal(badWarehouse.valid, false);
@@ -141,7 +141,7 @@ test('compact transaction code, thermal 58mm single-line receipt, consignment gu
     username: 'gudang_01',
     full_name: 'Staf Gudang',
     role: 'warehouse',
-    pin: '123456',
+    pin: 'gud4ng1',
     outlet_id: DEFAULT_OUTLET_ID,
   });
   assert.equal(okWarehouse.valid, true);
@@ -317,10 +317,10 @@ test('PGlite integration: migration 031 idempotency, consignment guard, multi-ou
         method: 'POST',
         headers: ownerHeaders,
         body: JSON.stringify({
-          username: 'kasir_makhau_all',
+          username: 'kasir_makhau1',
           full_name: 'Kasir Makhau All',
           role: 'cashier',
-          pin: '123456',
+          pin: 'm4khau1',
           outlet_id: branchBId,
         }),
       })
@@ -338,7 +338,7 @@ test('PGlite integration: migration 031 idempotency, consignment guard, multi-ou
           username: 'staf_gudang_1',
           full_name: 'Budi Gudang',
           role: 'warehouse',
-          pin: '123456',
+          pin: 'gud4ng1',
           outlet_id: DEFAULT_OUTLET_ID,
         }),
       })
@@ -353,7 +353,7 @@ test('PGlite integration: migration 031 idempotency, consignment guard, multi-ou
     const listRes = await staffGet(new NextRequest('http://localhost:3000/api/staff', { headers: ownerHeaders }));
     assert.equal(listRes.status, 200);
     const listData = await listRes.json();
-    const foundCashier = listData.items.find((u: { username: string }) => u.username === 'kasir_makhau_all');
+    const foundCashier = listData.items.find((u: { username: string }) => u.username === 'kasir_makhau1');
     assert.equal(foundCashier?.outlet_id, branchBId);
     assert.equal(foundCashier?.outlet_name, 'Makhau For All');
 
