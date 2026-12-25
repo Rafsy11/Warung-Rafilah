@@ -24,6 +24,11 @@ import {
   Receipt,
 } from 'lucide-react';
 import type { PricingTier } from '@/types/api';
+import {
+  LOYALTY_SETTINGS_EVENT,
+  LOYALTY_SETTINGS_STORAGE_KEY,
+  type LoyaltyProgramConfig,
+} from '@/lib/loyalty/whatsapp-receipt';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import {
   readAdminSidebarCollapsed,
@@ -178,6 +183,7 @@ export default function AdminWorkspace({
   onOutletsChanged,
 }: AdminWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
+  const [loyaltyEnabled, setLoyaltyEnabled] = useState(true);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [tooltip, setTooltip] = useState<{
     label: string;
@@ -193,6 +199,52 @@ export default function AdminWorkspace({
       setActiveTab(initialTab);
     }
   }, [initialTab]);
+
+  const fetchLoyaltyEnabled = useCallback(async () => {
+    try {
+      const res = await fetch('/api/loyalty/settings', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.program && typeof data.program.enabled === 'boolean') {
+        const nextEnabled = Boolean(data.program.enabled);
+        setLoyaltyEnabled(nextEnabled);
+        if (!nextEnabled) {
+          setActiveTab(prev => (prev === 'loyalty' ? 'settings' : prev));
+        }
+      }
+    } catch {
+      // Keep previous loyalty toggle state on transient errors
+    }
+  }, []);
+
+  useDeferredEffect(() => {
+    void fetchLoyaltyEnabled();
+  }, [fetchLoyaltyEnabled, outletId]);
+
+  useEffect(() => {
+    const onLoyaltyUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<Partial<LoyaltyProgramConfig> | undefined>).detail;
+      if (detail && typeof detail.enabled === 'boolean') {
+        setLoyaltyEnabled(detail.enabled);
+        if (!detail.enabled) {
+          setActiveTab(prev => (prev === 'loyalty' ? 'settings' : prev));
+        }
+      } else {
+        void fetchLoyaltyEnabled();
+      }
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === LOYALTY_SETTINGS_STORAGE_KEY) {
+        void fetchLoyaltyEnabled();
+      }
+    };
+    window.addEventListener(LOYALTY_SETTINGS_EVENT, onLoyaltyUpdated);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(LOYALTY_SETTINGS_EVENT, onLoyaltyUpdated);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [fetchLoyaltyEnabled]);
 
   useDeferredEffect(() => {
     setSidebarCollapsed(readAdminSidebarCollapsed());
@@ -426,7 +478,9 @@ export default function AdminWorkspace({
   const financeTeamNav: NavItem[] = [
     { id: 'accounting', label: 'Laba Rugi & Neraca', icon: <TrendingUp size={16} /> },
     { id: 'expenses', label: 'Pengeluaran (OPEX)', icon: <Receipt size={16} />, buttonId: 'btn-admin-tab-expenses' },
-    { id: 'loyalty', label: 'Member & Stempel', icon: <Award size={16} />, buttonId: 'btn-admin-tab-loyalty' },
+    ...(loyaltyEnabled
+      ? [{ id: 'loyalty' as const, label: 'Member & Stempel', icon: <Award size={16} />, buttonId: 'btn-admin-tab-loyalty' }]
+      : []),
     { id: 'sessions', label: 'Rekonsiliasi Shift', icon: <Wallet size={16} /> },
     { id: 'staff', label: 'Karyawan & Akses', icon: <UserCog size={16} />, buttonId: 'btn-admin-tab-staff' },
   ];
@@ -641,7 +695,7 @@ export default function AdminWorkspace({
           </div>
         )}
 
-        {activeTab === 'loyalty' && (
+        {activeTab === 'loyalty' && loyaltyEnabled && (
           <div className="flex-1 min-w-0 overflow-y-auto h-full w-full">
             <LoyaltyMembersTab onToast={onToast} />
           </div>

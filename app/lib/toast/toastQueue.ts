@@ -33,6 +33,8 @@ export interface EnqueueToastInput {
 export const MAX_VISIBLE_TOASTS = 4;
 export const MAX_DEFERRED_TOASTS = 8;
 export const DEFAULT_TOAST_DURATION_MS = 5000;
+export const WARNING_TOAST_DURATION_MS = 6000;
+export const ERROR_TOAST_DURATION_MS = 7000;
 export const TOAST_DEDUPE_WINDOW_MS = 1200;
 
 let fallbackToastCounter = 0;
@@ -50,18 +52,26 @@ export function createInitialToastState(): ToastQueueState {
 
 /**
  * Returns the default auto-dismiss duration for a given toast severity.
- * `'error'`, `'warning'`, and `'loading'` return `null` so they persist until explicitly dismissed or resolved.
+ * Only `'loading'` returns `null` so it persists until updated or dismissed;
+ * `'warning'` and `'error'` auto-dismiss after slightly longer windows.
  *
  * @param type - Toast severity type.
- * @returns Duration in milliseconds or `null` for persistent toasts.
+ * @returns Duration in milliseconds or `null` for persistent loading toasts.
  * @example
- * getDefaultToastDuration('error'); // null
+ * getDefaultToastDuration('error'); // 7000
+ * getDefaultToastDuration('warning'); // 6000
  * getDefaultToastDuration('loading'); // null
  * getDefaultToastDuration('success'); // 5000
  */
 export function getDefaultToastDuration(type: ToastType): number | null {
-  if (type === 'error' || type === 'warning' || type === 'loading') {
+  if (type === 'loading') {
     return null;
+  }
+  if (type === 'error') {
+    return ERROR_TOAST_DURATION_MS;
+  }
+  if (type === 'warning') {
+    return WARNING_TOAST_DURATION_MS;
   }
   return DEFAULT_TOAST_DURATION_MS;
 }

@@ -848,16 +848,14 @@ export default function CartTable({
                         <div className="flex items-center bg-surface-container border border-outline-variant rounded-lg p-0.5 shrink-0">
                           <button
                             type="button"
-                            aria-disabled={isAtMin}
-                            onClick={() => {
-                              if (!isAtMin) onChangeQty(item.id, item.qty - 1);
-                            }}
-                            className={`min-w-11 min-h-11 rounded-md flex items-center justify-center text-on-surface transition-colors ${
+                            onClick={() => onChangeQty(item.id, item.qty - 1)}
+                            className={`min-w-11 min-h-11 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
                               isAtMin
-                                ? 'opacity-40 cursor-not-allowed'
-                                : 'hover:bg-surface-container-high cursor-pointer'
+                                ? 'text-on-surface-variant hover:text-error hover:bg-error-container/30'
+                                : 'text-on-surface hover:bg-surface-container-high'
                             }`}
-                            aria-label={`Kurangi kuantitas ${item.name}`}
+                            title={isAtMin ? 'Kurangi ke 0 (hapus dari keranjang)' : 'Kurangi Qty'}
+                            aria-label={isAtMin ? `Hapus ${item.name} dari keranjang` : `Kurangi kuantitas ${item.name}`}
                           >
                             <Minus size={15} />
                           </button>
@@ -950,17 +948,14 @@ export default function CartTable({
                         <button
                           id={`btn-decrease-qty-${item.id}`}
                           type="button"
-                          aria-disabled={isAtMin}
-                          onClick={() => {
-                            if (!isAtMin) onChangeQty(item.id, item.qty - 1);
-                          }}
-                          className={`min-w-6 min-h-6 rounded flex items-center justify-center transition-colors ${
+                          onClick={() => onChangeQty(item.id, item.qty - 1)}
+                          className={`min-w-6 min-h-6 rounded flex items-center justify-center transition-colors cursor-pointer ${
                             isAtMin
-                              ? 'text-on-surface-variant/40 opacity-45 cursor-not-allowed'
-                              : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high cursor-pointer'
+                              ? 'text-on-surface-variant hover:text-error hover:bg-error-container/30'
+                              : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high'
                           }`}
-                          title={isAtMin ? 'Minimal 1 unit' : 'Kurangi Qty'}
-                          aria-label={`Kurangi kuantitas ${item.name}`}
+                          title={isAtMin ? 'Kurangi ke 0 (hapus dari keranjang)' : 'Kurangi Qty'}
+                          aria-label={isAtMin ? `Hapus ${item.name} dari keranjang` : `Kurangi kuantitas ${item.name}`}
                         >
                           <Minus size={12} />
                         </button>

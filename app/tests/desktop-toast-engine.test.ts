@@ -161,9 +161,12 @@ function createMockEnv() {
     disconnect() {}
   }
 
-  class FakeHTMLElement {
-    popover: string | null = null;
-  }
+  class FakeHTMLElement {}
+  Object.defineProperty(FakeHTMLElement.prototype, 'popover', {
+    value: null,
+    writable: true,
+    configurable: true,
+  });
 
   const engine = createToastEngine({
     document: mockDoc,
@@ -294,19 +297,62 @@ test('offline toast-engine expands on hover, pauses auto-dismiss timers, and res
   assert.equal(engine.getToasts().length, 0);
 });
 
-test('offline toast-engine keeps warning/error persistent via show(), auto-dismisses via add()', () => {
+test('offline toast-engine auto-dismisses warning (6s) and error (7s), keeps loading and durationMs=null persistent', () => {
   const { engine, advance } = createMockEnv();
 
-  engine.show('Peringatan stok', 'warning');
-  engine.show('Gagal cetak', 'error');
-  advance(20000);
-  assert.equal(engine.getToasts().length, 2);
-
+  const warnId = engine.show('Peringatan stok', 'warning');
+  const errId = engine.show('Gagal cetak', 'error');
+  const loadingId = engine.show('Menyinkronkan...', 'loading');
+  const stickyId = engine.show('Pesan permanen', 'info', { durationMs: null });
   const directId = engine.add({ description: 'Direct shadcn toast', type: 'info' });
-  assert.equal(engine.getToasts().length, 3);
+  assert.equal(engine.getToasts().length, 5);
+
   advance(5100);
   assert.equal(engine.getToasts().some((t: { id: string }) => t.id === directId), false);
-  assert.equal(engine.getToasts().length, 2);
+  assert.equal(engine.getToasts().some((t: { id: string }) => t.id === warnId), true);
+  assert.equal(engine.getToasts().some((t: { id: string }) => t.id === errId), true);
+
+  advance(1000);
+  assert.equal(engine.getToasts().some((t: { id: string }) => t.id === warnId), false);
+  assert.equal(engine.getToasts().some((t: { id: string }) => t.id === errId), true);
+
+  advance(1000);
+  assert.equal(engine.getToasts().some((t: { id: string }) => t.id === errId), false);
+  assert.equal(engine.getToasts().some((t: { id: string }) => t.id === loadingId), true);
+  assert.equal(engine.getToasts().some((t: { id: string }) => t.id === stickyId), true);
+});
+
+test('offline toast-engine opens popover before measuring naturalHeight and clamps extreme heights to 224px', () => {
+  const { engine, viewport } = createMockEnv();
+  let measuredWhilePopoverOpen = false;
+  let tallCardHeight = 148;
+  const origAppend = viewport.appendChild.bind(viewport);
+  viewport.appendChild = (child: MockNode) => {
+    Object.defineProperty(child, 'offsetHeight', {
+      get() {
+        measuredWhilePopoverOpen = viewport.popoverOpen;
+        return tallCardHeight;
+      },
+      configurable: true,
+    });
+    return origAppend(child);
+  };
+
+  engine.show('Pesan error panjang multi-baris untuk pengujian tinggi alami kartu toast.', 'error', {
+    title: 'Sinkronisasi tertunda',
+    action: { label: 'Coba Lagi', onClick: () => {} },
+  });
+  assert.equal(viewport.popoverOpen, true);
+  assert.equal(measuredWhilePopoverOpen, true);
+  assert.equal(viewport.style.getPropertyValue('--toast-frontmost-height'), '148px');
+  const first = engine.getToasts()[0];
+  assert.equal(first.el.style.getPropertyValue('--toast-height'), '148px');
+  assert.equal(first.contentEl.children[1].className, 'shadcn-toast-main');
+
+  tallCardHeight = 520;
+  engine.show('Token ekstrem sangat panjang...', 'error');
+  assert.equal(viewport.style.getPropertyValue('--toast-frontmost-height'), '224px');
+  assert.equal(engine.getToasts()[0].el.style.getPropertyValue('--toast-height'), '224px');
 });
 
 test('offline toast-engine supports swipe right/down dismiss and rubber-bands left/up', () => {

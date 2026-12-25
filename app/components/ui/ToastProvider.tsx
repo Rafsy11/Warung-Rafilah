@@ -89,7 +89,7 @@ export function useToast(): ToastContextValue {
 /**
  * Application toast provider bridging legacy `useToast().showToast()` calls to the
  * shadcn/ui Base UI `<Toaster />`, preserving consecutive deduplication, modal deferral,
- * and persistent `warning`/`error`/`loading` defaults.
+ * auto-dismiss defaults (`success`/`info` 5s, `warning` 6s, `error` 7s), and persistent `loading` states.
  *
  * @param props - Children wrapped inside the toast notification context.
  * @returns Provider element containing `<Toaster limit={3} timeout={5000}>`.

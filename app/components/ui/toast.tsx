@@ -255,11 +255,13 @@ function ToastList() {
         <Toast key={toastItem.id} toast={toastItem}>
           <ToastContent>
             <ToastIcon type={toastItem.type} />
-            <div className="shadcn-toast-body">
-              <ToastTitle />
-              <ToastDescription />
+            <div className="shadcn-toast-main">
+              <div className="shadcn-toast-body">
+                <ToastTitle />
+                <ToastDescription />
+              </div>
+              <ToastAction />
             </div>
-            <ToastAction />
             <ToastClose />
           </ToastContent>
         </Toast>

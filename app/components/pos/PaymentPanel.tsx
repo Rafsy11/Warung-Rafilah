@@ -275,12 +275,6 @@ export default function PaymentPanel({
 
         {/* ── Totals Card ─────────────────────────────────────────────────── */}
         <section id="payment-totals-card" aria-label="Ringkasan Total Harga" className="pos-payment-total flex flex-col gap-1 shrink-0">
-          {warungTotal > 0 && (
-            <div className="flex justify-between items-center text-on-surface-variant text-xs border-b border-outline-variant/30 pb-1">
-              <span>Subtotal</span>
-              <span className="font-mono font-semibold text-on-surface">Rp {warungTotal.toLocaleString('id-ID')}</span>
-            </div>
-          )}
           {discount > 0 && (
             <div className="flex justify-between items-center text-xs border-b border-outline-variant/30 pb-1">
               <span className="text-error font-medium">Diskon</span>

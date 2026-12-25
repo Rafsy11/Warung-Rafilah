@@ -21,6 +21,8 @@ import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import { extractApiError } from '@/lib/api/client';
 import {
   DEFAULT_LOYALTY_PROGRAM,
+  LOYALTY_SETTINGS_EVENT,
+  LOYALTY_SETTINGS_STORAGE_KEY,
   formatPhoneDisplay,
   type LoyaltyCustomerRecord,
   type LoyaltyProgramConfig,
@@ -164,9 +166,16 @@ export default function LoyaltyMembersTab({ onToast }: LoyaltyMembersTabProps) {
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.program) {
-        setProgram(data.program);
-        setProgramDraft(data.program);
+        const saved = data.program as LoyaltyProgramConfig;
+        setProgram(saved);
+        setProgramDraft(saved);
         setShowProgramModal(false);
+        window.dispatchEvent(new CustomEvent<LoyaltyProgramConfig>(LOYALTY_SETTINGS_EVENT, { detail: saved }));
+        try {
+          localStorage.setItem(LOYALTY_SETTINGS_STORAGE_KEY, String(Date.now()));
+        } catch {
+          // Ignore storage write restrictions
+        }
         onToast('Aturan program stempel berhasil disimpan.', 'success');
       } else {
         onToast(extractApiError(data, 'Gagal menyimpan aturan program stempel.').message, 'error');

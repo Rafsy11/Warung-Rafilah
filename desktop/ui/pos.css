@@ -1592,6 +1592,11 @@ input[type="number"]::-webkit-inner-spin-button {
   color: var(--on-surface);
 }
 
+.qty-step-btn.is-remove:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--error-container);
+  color: var(--error);
+}
+
 .qty-step-btn:disabled,
 .qty-step-btn[aria-disabled="true"] {
   opacity: 0.4;
@@ -2413,6 +2418,7 @@ input[type="number"]::-webkit-inner-spin-button {
   z-index: calc(1000 - var(--toast-index, 0));
   inline-size: 100%;
   block-size: var(--height);
+  max-block-size: min(14rem, 45dvh);
   transform-origin: bottom center;
   border-radius: 18px;
   border: 1px solid var(--outline-variant);
@@ -2497,9 +2503,10 @@ input[type="number"]::-webkit-inner-spin-button {
 
 [data-slot="toast-content"] {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   block-size: 100%;
+  max-block-size: min(14rem, 45dvh);
   padding: 16px;
   overflow: hidden;
   transition: opacity 250ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -2518,6 +2525,7 @@ input[type="number"]::-webkit-inner-spin-button {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  margin-block-start: 2px;
   color: var(--on-surface);
 }
 
@@ -2546,15 +2554,31 @@ input[type="number"]::-webkit-inner-spin-button {
   }
 }
 
-.shadcn-toast-body {
+.shadcn-toast-main {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 4px;
+  align-items: flex-start;
+  gap: 8px;
   min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.shadcn-toast-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  inline-size: 100%;
+  min-inline-size: 0;
+  max-block-size: min(8.5rem, 26dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding-inline-end: 2px;
 }
 
 [data-slot="toast-title"] {
+  flex-shrink: 0;
   margin: 0;
   font-family: var(--font-sans);
   font-size: 14px;
@@ -2562,9 +2586,15 @@ input[type="number"]::-webkit-inner-spin-button {
   font-weight: 500;
   color: var(--on-surface);
   overflow-wrap: anywhere;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
 [data-slot="toast-description"] {
+  flex-shrink: 0;
   margin: 0;
   font-family: var(--font-sans);
   font-size: 14px;
@@ -2572,6 +2602,7 @@ input[type="number"]::-webkit-inner-spin-button {
   font-weight: 400;
   color: var(--on-surface-variant);
   overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 [data-slot="toast-action"] {
@@ -2580,7 +2611,10 @@ input[type="number"]::-webkit-inner-spin-button {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  block-size: 28px;
+  max-inline-size: 100%;
+  min-block-size: 28px;
+  block-size: auto;
+  padding-block: 4px;
   padding-inline: 10px;
   border-radius: 8px;
   border: 1px solid var(--outline-variant);
@@ -2589,7 +2623,9 @@ input[type="number"]::-webkit-inner-spin-button {
   font-size: 12.8px;
   line-height: 19.2px;
   font-weight: 500;
-  white-space: nowrap;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
   cursor: pointer;
   transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
 }
@@ -2615,6 +2651,8 @@ input[type="number"]::-webkit-inner-spin-button {
   justify-content: center;
   inline-size: 28px;
   block-size: 28px;
+  margin-block-start: -4px;
+  margin-inline-end: -4px;
   padding: 0;
   border: 0;
   border-radius: 8px;

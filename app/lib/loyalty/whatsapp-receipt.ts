@@ -9,6 +9,8 @@ export const MIN_PHONE_DIGITS = 9;
 export const MAX_PHONE_DIGITS = 15;
 export const MAX_WHATSAPP_RECEIPT_ITEMS = 18;
 export const MAX_WHATSAPP_URL_LENGTH = 1900;
+export const LOYALTY_SETTINGS_EVENT = 'fahinex-loyalty-settings-updated';
+export const LOYALTY_SETTINGS_STORAGE_KEY = 'fahinex-loyalty-settings-updated';
 
 export interface LoyaltyProgramConfig {
   enabled: boolean;

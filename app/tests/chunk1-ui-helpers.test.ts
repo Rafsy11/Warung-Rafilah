@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import { isAgentModeRequested, sanitizePosMode, type PosMode } from '../lib/pos/mode';
 import {
   DEFAULT_TOAST_DURATION_MS,
+  ERROR_TOAST_DURATION_MS,
   MAX_DEFERRED_TOASTS,
   MAX_VISIBLE_TOASTS,
   TOAST_DEDUPE_WINDOW_MS,
+  WARNING_TOAST_DURATION_MS,
   buildAriaAnnouncement,
   createInitialToastState,
   deferOrEnqueueToast,
@@ -70,14 +72,16 @@ test('isAgentModeRequested detects retired agent mode values', () => {
 
 test('getDefaultToastDuration and enqueueToast apply expected severity durations', () => {
   const durationCases: Array<{ type: ToastType; expected: number | null }> = [
-    { type: 'error', expected: null },
-    { type: 'warning', expected: null },
+    { type: 'error', expected: ERROR_TOAST_DURATION_MS },
+    { type: 'warning', expected: WARNING_TOAST_DURATION_MS },
     { type: 'loading', expected: null },
     { type: 'success', expected: DEFAULT_TOAST_DURATION_MS },
     { type: 'info', expected: DEFAULT_TOAST_DURATION_MS },
   ];
 
   assert.equal(DEFAULT_TOAST_DURATION_MS, 5000);
+  assert.equal(WARNING_TOAST_DURATION_MS, 6000);
+  assert.equal(ERROR_TOAST_DURATION_MS, 7000);
 
   for (const { type, expected } of durationCases) {
     assert.equal(getDefaultToastDuration(type), expected, `default duration for ${type}`);

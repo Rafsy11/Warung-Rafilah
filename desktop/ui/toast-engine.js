@@ -13,6 +13,8 @@
 
   var DEFAULT_LIMIT = 3;
   var DEFAULT_TIMEOUT_MS = 5000;
+  var WARNING_TIMEOUT_MS = 6000;
+  var ERROR_TIMEOUT_MS = 7000;
   var DEDUPE_WINDOW_MS = 1200;
   var MAX_DEFERRED = 8;
   var EXIT_DURATION_MS = 500;
@@ -21,6 +23,9 @@
   var SWIPE_DISMISS_VELOCITY = 0.45;
   var SWIPE_LOCK_THRESHOLD_PX = 6;
   var FALLBACK_HEIGHT_PX = 62;
+  var MIN_TOAST_HEIGHT_PX = 44;
+  var MAX_TOAST_HEIGHT_PX = 224;
+  var MAX_TOAST_VIEWPORT_RATIO = 0.45;
   var MODAL_SELECTOR = 'dialog[open], [role="dialog"][aria-modal="true"]';
   var SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -129,8 +134,14 @@
     if (options && typeof options.timeout === 'number') {
       return options.timeout > 0 ? options.timeout : 0;
     }
-    if (type === 'error' || type === 'warning' || type === 'loading') {
+    if (type === 'loading') {
       return 0;
+    }
+    if (type === 'error') {
+      return ERROR_TIMEOUT_MS;
+    }
+    if (type === 'warning') {
+      return WARNING_TIMEOUT_MS;
     }
     return DEFAULT_TIMEOUT_MS;
   }
@@ -245,14 +256,39 @@
       }
     }
 
+    function getMaxToastHeight() {
+      var win = getWinSafe();
+      if (win && typeof win.innerHeight === 'number' && win.innerHeight > 0) {
+        return Math.max(MIN_TOAST_HEIGHT_PX, Math.min(MAX_TOAST_HEIGHT_PX, Math.floor(win.innerHeight * MAX_TOAST_VIEWPORT_RATIO)));
+      }
+      return MAX_TOAST_HEIGHT_PX;
+    }
+
     function measureHeight(el) {
       if (!el) return FALLBACK_HEIGHT_PX;
-      if (el.offsetHeight && el.offsetHeight > 0) return el.offsetHeight;
-      if (typeof el.getBoundingClientRect === 'function') {
-        var rect = el.getBoundingClientRect();
-        if (rect && rect.height > 0) return rect.height;
+      var hasStyle = Boolean(
+        el.style &&
+          typeof el.style.setProperty === 'function' &&
+          typeof el.style.removeProperty === 'function'
+      );
+      if (hasStyle) {
+        // Temporarily release CSS --height constraint so natural height is measured accurately.
+        el.style.setProperty('block-size', 'auto');
+        el.style.setProperty('height', 'auto');
       }
-      return FALLBACK_HEIGHT_PX;
+      var rawHeight = 0;
+      if (el.offsetHeight && el.offsetHeight > 0) {
+        rawHeight = el.offsetHeight;
+      } else if (typeof el.getBoundingClientRect === 'function') {
+        var rect = el.getBoundingClientRect();
+        if (rect && rect.height > 0) rawHeight = rect.height;
+      }
+      if (hasStyle) {
+        el.style.removeProperty('block-size');
+        el.style.removeProperty('height');
+      }
+      if (rawHeight <= 0) return FALLBACK_HEIGHT_PX;
+      return Math.max(MIN_TOAST_HEIGHT_PX, Math.min(getMaxToastHeight(), Math.ceil(rawHeight)));
     }
 
     function updateLayout() {
@@ -547,6 +583,19 @@
         }
       });
 
+      var win = getWinSafe();
+      if (win && typeof win.addEventListener === 'function') {
+        win.addEventListener('resize', function () {
+          if (items.length === 0) return;
+          for (var i = 0; i < items.length; i += 1) {
+            if (!items[i].removed && items[i].el) {
+              items[i].naturalHeight = measureHeight(items[i].el);
+            }
+          }
+          updateLayout();
+        });
+      }
+
       var doc = getDocSafe();
       if (doc && typeof doc.addEventListener === 'function') {
         doc.addEventListener('keydown', function (e) {
@@ -601,6 +650,9 @@
         }
       }
 
+      var main = doc.createElement('div');
+      main.className = 'shadcn-toast-main';
+
       var body = doc.createElement('div');
       body.className = 'shadcn-toast-body';
 
@@ -628,7 +680,7 @@
         item.el.removeAttribute('aria-describedby');
       }
 
-      content.appendChild(body);
+      main.appendChild(body);
 
       if (item.actionProps && item.actionProps.children) {
         var actionBtn = doc.createElement('button');
@@ -644,8 +696,10 @@
             closeToast(item.id);
           }
         });
-        content.appendChild(actionBtn);
+        main.appendChild(actionBtn);
       }
+
+      content.appendChild(main);
 
       var closeBtn = doc.createElement('button');
       closeBtn.type = 'button';
@@ -919,10 +973,14 @@
         if (vp) {
           vp.appendChild(cardEl);
         }
-        item.naturalHeight = measureHeight(cardEl);
       }
 
       items.unshift(item);
+      // Promote popover to top layer BEFORE measuring so offsetHeight is not 0.
+      syncPopoverState();
+      if (cardEl) {
+        item.naturalHeight = measureHeight(cardEl);
+      }
       updateLayout();
 
       if (cardEl) {
@@ -1060,7 +1118,7 @@
             title: eSpec.title,
             description: eSpec.description || 'Terjadi kesalahan.',
             type: 'error',
-            timeout: typeof eSpec.timeout === 'number' ? eSpec.timeout : 0,
+            timeout: typeof eSpec.timeout === 'number' ? eSpec.timeout : ERROR_TIMEOUT_MS,
             priority: 'high',
             actionProps: eSpec.actionProps,
           });
@@ -1098,6 +1156,8 @@
   return {
     DEFAULT_LIMIT: DEFAULT_LIMIT,
     DEFAULT_TIMEOUT_MS: DEFAULT_TIMEOUT_MS,
+    WARNING_TIMEOUT_MS: WARNING_TIMEOUT_MS,
+    ERROR_TIMEOUT_MS: ERROR_TIMEOUT_MS,
     DEDUPE_WINDOW_MS: DEDUPE_WINDOW_MS,
     createToastEngine: createToastEngine,
     defaultToast: createToastEngine(),

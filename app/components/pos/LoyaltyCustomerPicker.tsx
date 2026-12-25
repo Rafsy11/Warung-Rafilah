@@ -65,11 +65,11 @@ export default function LoyaltyCustomerPicker({
   const [showEnrollForm, setShowEnrollForm] = useState(false);
 
   const openPicker = useCallback(() => {
-    if (isOffline || selectedCustomer) return;
+    if (!program.enabled || isOffline || selectedCustomer) return;
     setExpanded(true);
     setSearchError('');
     requestAnimationFrame(() => inputRef.current?.focus());
-  }, [isOffline, selectedCustomer]);
+  }, [program.enabled, isOffline, selectedCustomer]);
 
   const closePicker = useCallback(() => {
     setExpanded(false);
@@ -79,6 +79,7 @@ export default function LoyaltyCustomerPicker({
 
   // Alt+M expands and focuses loyalty member input directly from anywhere on the POS screen
   useEffect(() => {
+    if (!program.enabled) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'm') {
         e.preventDefault();
@@ -87,7 +88,7 @@ export default function LoyaltyCustomerPicker({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [openPicker]);
+  }, [program.enabled, openPicker]);
 
   // Debounced member search (300ms) with explicit error state (never swallows 4xx/5xx)
   useEffect(() => {

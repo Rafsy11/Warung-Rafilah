@@ -25,7 +25,14 @@ import {
   Maximize2,
   ArrowUpCircle,
   BadgeCheck,
+  Award,
 } from 'lucide-react';
+import {
+  DEFAULT_LOYALTY_PROGRAM,
+  LOYALTY_SETTINGS_EVENT,
+  LOYALTY_SETTINGS_STORAGE_KEY,
+  type LoyaltyProgramConfig,
+} from '@/lib/loyalty/whatsapp-receipt';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import type { TenantSubscriptionSummary, SubscriptionState } from '@/lib/saas/plans';
@@ -261,6 +268,9 @@ export default function StoreSettingsTab({
   const [transferPaymentEnabled, setTransferPaymentEnabled] = useState(settings.transfer_payment_enabled);
   const [sessionDurationHours, setSessionDurationHours] = useState<number>(settings.session_duration_hours);
   const [rememberMeEnabled, setRememberMeEnabled] = useState<boolean>(settings.remember_me_enabled);
+  const [loyaltySaved, setLoyaltySaved] = useState<LoyaltyProgramConfig>(DEFAULT_LOYALTY_PROGRAM);
+  const [loyaltyDraft, setLoyaltyDraft] = useState<LoyaltyProgramConfig>(DEFAULT_LOYALTY_PROGRAM);
+  const [loyaltyLoaded, setLoyaltyLoaded] = useState(false);
 
   const [devicePrefs, setDevicePrefs] = useState<DevicePrintPreferences>(DEFAULT_DEVICE_PREFERENCES);
   const [bluetoothSupported, setBluetoothSupported] = useState(true);
@@ -508,6 +518,32 @@ export default function StoreSettingsTab({
   useDeferredEffect(() => {
     setDevicePrefs(readDevicePreferences({ tenantId, outletId }));
     setBluetoothSupported(supportsWebBluetooth());
+  }, [tenantId, outletId]);
+
+  useDeferredEffect(() => {
+    const controller = new AbortController();
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch('/api/loyalty/settings', {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as { program?: LoyaltyProgramConfig };
+        if (cancelled || !data.program) return;
+        setLoyaltySaved(data.program);
+        setLoyaltyDraft(data.program);
+      } catch {
+        // Keep defaults if loyalty endpoint is unreachable
+      } finally {
+        if (!cancelled) setLoyaltyLoaded(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
   }, [tenantId, outletId]);
 
   const refreshNativePrinters = useCallback(async () => {
@@ -806,6 +842,14 @@ export default function StoreSettingsTab({
     );
   };
 
+  const isLoyaltyDirty =
+    loyaltyLoaded &&
+    (loyaltyDraft.enabled !== loyaltySaved.enabled ||
+      loyaltyDraft.stamps_target !== loyaltySaved.stamps_target ||
+      loyaltyDraft.min_spend_per_stamp !== loyaltySaved.min_spend_per_stamp ||
+      loyaltyDraft.reward_discount_amount !== loyaltySaved.reward_discount_amount ||
+      loyaltyDraft.earn_on_redemption !== loyaltySaved.earn_on_redemption);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
@@ -827,6 +871,28 @@ export default function StoreSettingsTab({
       );
       document.getElementById('settings-session-hours')?.focus();
       return;
+    }
+
+    if (isLoyaltyDirty) {
+      if (
+        !Number.isInteger(loyaltyDraft.stamps_target) ||
+        loyaltyDraft.stamps_target < 2 ||
+        loyaltyDraft.stamps_target > 50
+      ) {
+        setFormError('Target stempel tukar harus bilangan bulat antara 2 hingga 50.');
+        document.getElementById('settings-loyalty-target')?.focus();
+        return;
+      }
+      if (!Number.isFinite(loyaltyDraft.reward_discount_amount) || loyaltyDraft.reward_discount_amount <= 0) {
+        setFormError('Nominal potongan hadiah stempel harus lebih dari 0.');
+        document.getElementById('settings-loyalty-reward')?.focus();
+        return;
+      }
+      if (!Number.isFinite(loyaltyDraft.min_spend_per_stamp) || loyaltyDraft.min_spend_per_stamp < 0) {
+        setFormError('Minimal belanja per stempel tidak boleh negatif.');
+        document.getElementById('settings-loyalty-min-spend')?.focus();
+        return;
+      }
     }
 
     setSaving(true);
@@ -854,8 +920,38 @@ export default function StoreSettingsTab({
         return;
       }
 
+      if (isLoyaltyDirty) {
+        const lRes = await fetch('/api/loyalty/settings', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(loyaltyDraft),
+        });
+        const lData = await lRes.json().catch(() => ({}));
+        if (!lRes.ok || !lData.program) {
+          const msg =
+            (typeof lData?.error === 'string' ? lData.error : lData?.error?.message) ||
+            'Pengaturan toko tersimpan, tetapi gagal menyimpan aturan member stempel.';
+          setFormError(msg);
+          onToast(msg, 'error');
+          return;
+        }
+        const savedProgram = lData.program as LoyaltyProgramConfig;
+        setLoyaltySaved(savedProgram);
+        setLoyaltyDraft(savedProgram);
+        window.dispatchEvent(new CustomEvent<LoyaltyProgramConfig>(LOYALTY_SETTINGS_EVENT, { detail: savedProgram }));
+        try {
+          localStorage.setItem(LOYALTY_SETTINGS_STORAGE_KEY, String(Date.now()));
+        } catch {
+          // Ignore storage write restrictions
+        }
+      }
+
       setSavedNotice(true);
       onToast('Pengaturan toko berhasil disimpan.', 'success');
+    } catch {
+      const msg = 'Koneksi bermasalah saat menyimpan pengaturan.';
+      setFormError(msg);
+      onToast(msg, 'error');
     } finally {
       setSaving(false);
     }
@@ -875,7 +971,8 @@ export default function StoreSettingsTab({
     splitPaymentEnabled !== settings.split_payment_enabled ||
     transferPaymentEnabled !== settings.transfer_payment_enabled ||
     sessionDurationHours !== settings.session_duration_hours ||
-    rememberMeEnabled !== settings.remember_me_enabled;
+    rememberMeEnabled !== settings.remember_me_enabled ||
+    isLoyaltyDirty;
 
   return (
     <section
@@ -1179,6 +1276,163 @@ export default function StoreSettingsTab({
                 className="fahinex-switch shrink-0"
               />
             </label>
+          </fieldset>
+
+          {/* Optional Loyalty Stamp CRM Fieldset */}
+          <fieldset className="bg-surface-container-lowest border border-outline-variant rounded-xl p-4 sm:p-5 flex flex-col gap-3.5">
+            <legend className="px-2 text-xs font-semibold text-on-surface flex items-center gap-1.5">
+              <Award size={14} className="text-on-surface-variant" aria-hidden="true" />
+              Program member &amp; kartu stempel (Opsional)
+            </legend>
+
+            <label
+              htmlFor="settings-loyalty-enabled"
+              className="flex items-center justify-between gap-4 p-3 rounded-lg bg-surface-dim border border-outline-variant cursor-pointer min-h-[44px]"
+            >
+              <span className="flex flex-col min-w-0">
+                <span className="text-xs font-semibold text-on-surface">
+                  Aktifkan fitur member &amp; kartu stempel
+                </span>
+                <span className="text-[0.6875rem] text-on-surface-variant mt-0.5">
+                  Jika dinonaktifkan, pilihan member stempel di Kasir dan menu Member &amp; Stempel di Admin disembunyikan tanpa menghapus data member yang sudah ada.
+                </span>
+              </span>
+              <input
+                id="settings-loyalty-enabled"
+                name="loyalty_enabled"
+                type="checkbox"
+                role="switch"
+                aria-checked={loyaltyDraft.enabled}
+                checked={loyaltyDraft.enabled}
+                onChange={e => {
+                  const checked = e.target.checked;
+                  setLoyaltyDraft(prev => ({ ...prev, enabled: checked }));
+                  setSavedNotice(false);
+                }}
+                disabled={saving || !loyaltyLoaded}
+                className="fahinex-switch shrink-0"
+              />
+            </label>
+
+            {loyaltyDraft.enabled && (
+              <div className="flex flex-col gap-3 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="settings-loyalty-target" className="text-xs font-semibold text-on-surface">
+                      Target Stempel (2–50)
+                    </label>
+                    <input
+                      id="settings-loyalty-target"
+                      name="loyalty_stamps_target"
+                      type="number"
+                      min={2}
+                      max={50}
+                      step={1}
+                      value={loyaltyDraft.stamps_target}
+                      onChange={e => {
+                        const parsed = parseInt(e.target.value, 10);
+                        setLoyaltyDraft(prev => ({
+                          ...prev,
+                          stamps_target: Number.isFinite(parsed) ? parsed : 2,
+                        }));
+                        setSavedNotice(false);
+                      }}
+                      disabled={saving || !loyaltyLoaded}
+                      className="min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm font-mono font-semibold text-on-surface focus:border-primary outline-none tabular-nums"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="settings-loyalty-reward" className="text-xs font-semibold text-on-surface">
+                      Potongan Hadiah (Rp)
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-medium text-on-surface-variant pointer-events-none">
+                        Rp
+                      </span>
+                      <input
+                        id="settings-loyalty-reward"
+                        name="loyalty_reward_discount_amount"
+                        type="text"
+                        inputMode="numeric"
+                        value={
+                          loyaltyDraft.reward_discount_amount > 0
+                            ? loyaltyDraft.reward_discount_amount.toLocaleString('id-ID')
+                            : ''
+                        }
+                        onChange={e => {
+                          const digits = e.target.value.replace(/[^0-9]/g, '');
+                          setLoyaltyDraft(prev => ({ ...prev, reward_discount_amount: Number(digits) || 0 }));
+                          setSavedNotice(false);
+                        }}
+                        placeholder="5.000"
+                        disabled={saving || !loyaltyLoaded}
+                        className="w-full min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg pl-9 pr-3 py-2 text-sm font-mono font-semibold text-on-surface focus:border-primary outline-none tabular-nums"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="settings-loyalty-min-spend" className="text-xs font-semibold text-on-surface">
+                      Min. Belanja / Stempel
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-medium text-on-surface-variant pointer-events-none">
+                        Rp
+                      </span>
+                      <input
+                        id="settings-loyalty-min-spend"
+                        name="loyalty_min_spend_per_stamp"
+                        type="text"
+                        inputMode="numeric"
+                        value={
+                          loyaltyDraft.min_spend_per_stamp >= 0
+                            ? loyaltyDraft.min_spend_per_stamp.toLocaleString('id-ID')
+                            : ''
+                        }
+                        onChange={e => {
+                          const digits = e.target.value.replace(/[^0-9]/g, '');
+                          setLoyaltyDraft(prev => ({ ...prev, min_spend_per_stamp: Number(digits) || 0 }));
+                          setSavedNotice(false);
+                        }}
+                        placeholder="10.000"
+                        disabled={saving || !loyaltyLoaded}
+                        className="w-full min-h-[44px] bg-surface-dim border border-outline-variant rounded-lg pl-9 pr-3 py-2 text-sm font-mono font-semibold text-on-surface focus:border-primary outline-none tabular-nums"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <label
+                  htmlFor="settings-loyalty-earn-on-redeem"
+                  className="flex items-center justify-between gap-4 p-3 rounded-lg bg-surface-dim border border-outline-variant cursor-pointer min-h-[44px]"
+                >
+                  <span className="flex flex-col min-w-0">
+                    <span className="text-xs font-semibold text-on-surface">
+                      Tetap dapat stempel saat tukar hadiah
+                    </span>
+                    <span className="text-[0.6875rem] text-on-surface-variant mt-0.5">
+                      Default nonaktif agar transaksi penukaran hadiah tidak otomatis menambah stempel baru.
+                    </span>
+                  </span>
+                  <input
+                    id="settings-loyalty-earn-on-redeem"
+                    name="loyalty_earn_on_redemption"
+                    type="checkbox"
+                    role="switch"
+                    aria-checked={loyaltyDraft.earn_on_redemption}
+                    checked={loyaltyDraft.earn_on_redemption}
+                    onChange={e => {
+                      const checked = e.target.checked;
+                      setLoyaltyDraft(prev => ({ ...prev, earn_on_redemption: checked }));
+                      setSavedNotice(false);
+                    }}
+                    disabled={saving || !loyaltyLoaded}
+                    className="fahinex-switch shrink-0"
+                  />
+                </label>
+              </div>
+            )}
           </fieldset>
 
           {/* QRIS Fieldset */}

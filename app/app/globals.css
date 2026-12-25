@@ -475,6 +475,7 @@ dialog.app-modal-dialog[open]:where(:not([data-closing]))::backdrop {
   z-index: calc(1000 - var(--toast-index, 0));
   inline-size: 100%;
   block-size: var(--height);
+  max-block-size: min(14rem, 45dvh);
   transform-origin: bottom center;
   border-radius: 1.125rem;
   border: 1px solid var(--outline-variant);
@@ -560,9 +561,10 @@ dialog.app-modal-dialog[open]:where(:not([data-closing]))::backdrop {
 
 [data-slot="toast-content"] {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.75rem;
   block-size: 100%;
+  max-block-size: min(14rem, 45dvh);
   padding: 1rem;
   overflow: hidden;
   transition: opacity 250ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -581,6 +583,7 @@ dialog.app-modal-dialog[open]:where(:not([data-closing]))::backdrop {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  margin-block-start: 0.125rem;
   color: var(--on-surface);
 }
 
@@ -609,30 +612,53 @@ dialog.app-modal-dialog[open]:where(:not([data-closing]))::backdrop {
   }
 }
 
-.shadcn-toast-body {
+.shadcn-toast-main {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 0.25rem;
+  align-items: flex-start;
+  gap: 0.5rem;
   min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.shadcn-toast-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  inline-size: 100%;
+  min-inline-size: 0;
+  max-block-size: min(8.5rem, 26dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding-inline-end: 0.125rem;
 }
 
 [data-slot="toast-title"] {
+  flex-shrink: 0;
   margin: 0;
   font-size: 0.875rem;
   line-height: 1.25rem;
   font-weight: 500;
   color: var(--on-surface);
   overflow-wrap: anywhere;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
 [data-slot="toast-description"] {
+  flex-shrink: 0;
   margin: 0;
   font-size: 0.875rem;
   line-height: 1.25rem;
   font-weight: 400;
   color: var(--on-surface-variant);
   overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 [data-slot="toast-action"] {
@@ -641,7 +667,10 @@ dialog.app-modal-dialog[open]:where(:not([data-closing]))::backdrop {
   align-items: center;
   justify-content: center;
   gap: 0.25rem;
-  block-size: 1.75rem;
+  max-inline-size: 100%;
+  min-block-size: 1.75rem;
+  block-size: auto;
+  padding-block: 0.25rem;
   padding-inline: 0.625rem;
   border-radius: 0.5rem;
   border: 1px solid var(--outline-variant);
@@ -650,7 +679,9 @@ dialog.app-modal-dialog[open]:where(:not([data-closing]))::backdrop {
   font-size: 0.8rem;
   line-height: 1.2rem;
   font-weight: 500;
-  white-space: nowrap;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
   cursor: pointer;
   transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
 }
@@ -676,6 +707,8 @@ dialog.app-modal-dialog[open]:where(:not([data-closing]))::backdrop {
   justify-content: center;
   inline-size: 1.75rem;
   block-size: 1.75rem;
+  margin-block-start: -0.25rem;
+  margin-inline-end: -0.25rem;
   padding: 0;
   border: 0;
   border-radius: 0.5rem;

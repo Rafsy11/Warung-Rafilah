@@ -72,6 +72,8 @@ import ModalDialog from '@/components/ui/ModalDialog';
 import WhatsAppReceiptActions from '@/components/pos/WhatsAppReceiptActions';
 import {
   DEFAULT_LOYALTY_PROGRAM,
+  LOYALTY_SETTINGS_EVENT,
+  LOYALTY_SETTINGS_STORAGE_KEY,
   computeLoyaltySaleEffect,
   type LoyaltyCustomerRecord,
   type LoyaltyProgramConfig,
@@ -193,12 +195,45 @@ export default function PosDashboard() {
       const res = await fetch('/api/loyalty/settings', { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
-        if (data.program) setLoyaltyProgram(data.program as LoyaltyProgramConfig);
+        if (data.program) {
+          const nextProgram = data.program as LoyaltyProgramConfig;
+          setLoyaltyProgram(nextProgram);
+          if (!nextProgram.enabled) {
+            setSelectedCustomer(null);
+            setRedeemLoyaltyReward(false);
+          }
+        }
       }
     } catch {
       // Keep default loyalty settings offline
     }
   }, []);
+
+  useEffect(() => {
+    const onLoyaltyUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<LoyaltyProgramConfig | undefined>).detail;
+      if (detail && typeof detail.enabled === 'boolean') {
+        setLoyaltyProgram(detail);
+        if (!detail.enabled) {
+          setSelectedCustomer(null);
+          setRedeemLoyaltyReward(false);
+        }
+      } else {
+        void fetchLoyaltyProgram();
+      }
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === LOYALTY_SETTINGS_STORAGE_KEY) {
+        void fetchLoyaltyProgram();
+      }
+    };
+    window.addEventListener(LOYALTY_SETTINGS_EVENT, onLoyaltyUpdated);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(LOYALTY_SETTINGS_EVENT, onLoyaltyUpdated);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [fetchLoyaltyProgram]);
 
   useDeferredEffect(() => {
     if (mode === 'warung') {

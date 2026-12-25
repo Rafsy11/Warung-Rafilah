@@ -115,8 +115,6 @@
     catalogList: document.getElementById('catalog-list'),
     cartList: document.getElementById('cart-list'),
     btnClearCart: document.getElementById('btn-clear-cart'),
-    summarySubtotalRow: document.getElementById('summary-subtotal-row'),
-    summarySubtotal: document.getElementById('summary-subtotal'),
     summaryDiscountRow: document.getElementById('summary-discount-row'),
     summaryDiscountDisplay: document.getElementById('summary-discount-display'),
     discountSummaryLabel: document.getElementById('discount-summary-label'),
@@ -1209,10 +1207,6 @@
     var received = parseMoneyInput(el.inputCashReceived.value);
     var change = received - finalTotal;
 
-    el.summarySubtotal.textContent = formatRp(subtotal);
-    if (el.summarySubtotalRow) {
-      el.summarySubtotalRow.classList.toggle('hidden', subtotal <= 0);
-    }
     if (el.summaryDiscountRow) {
       el.summaryDiscountRow.classList.toggle('hidden', state.discount <= 0);
     }
@@ -1391,12 +1385,18 @@
 
       var decBtn = document.createElement('button');
       decBtn.type = 'button';
-      decBtn.className = 'qty-step-btn';
+      decBtn.className = 'qty-step-btn' + (isAtMin ? ' is-remove' : '');
       decBtn.textContent = '−';
-      decBtn.setAttribute('aria-label', 'Kurangi jumlah ' + item.name);
-      if (isAtMin) decBtn.setAttribute('aria-disabled', 'true');
+      decBtn.setAttribute(
+        'aria-label',
+        isAtMin ? 'Hapus ' + item.name + ' dari keranjang' : 'Kurangi jumlah ' + item.name
+      );
+      decBtn.setAttribute(
+        'title',
+        isAtMin ? 'Kurangi ke 0 (hapus dari keranjang)' : 'Kurangi jumlah'
+      );
       decBtn.addEventListener('click', function () {
-        if (!isAtMin) updateCartItemQty(index, item.qty - 1);
+        updateCartItemQty(index, item.qty - 1);
       });
 
       var qtyInput = document.createElement('input');
@@ -1484,13 +1484,63 @@
       mBot.className = 'cart-mobile-bottom';
       var mPrice = document.createElement('span');
       mPrice.className = 'cart-row-price';
-      mPrice.textContent = formatRp(item.price) + ' × ' + item.qty;
+      mPrice.textContent = formatRp(item.price);
+
+      var mRight = document.createElement('div');
+      mRight.style.display = 'inline-flex';
+      mRight.style.alignItems = 'center';
+      mRight.style.gap = '0.5rem';
+
+      var mStepper = document.createElement('div');
+      mStepper.className = 'qty-stepper fahinex-input-group';
+
+      var mDecBtn = document.createElement('button');
+      mDecBtn.type = 'button';
+      mDecBtn.className = 'qty-step-btn' + (isAtMin ? ' is-remove' : '');
+      mDecBtn.textContent = '−';
+      mDecBtn.setAttribute(
+        'aria-label',
+        isAtMin ? 'Hapus ' + item.name + ' dari keranjang' : 'Kurangi jumlah ' + item.name
+      );
+      mDecBtn.setAttribute(
+        'title',
+        isAtMin ? 'Kurangi ke 0 (hapus dari keranjang)' : 'Kurangi jumlah'
+      );
+      mDecBtn.addEventListener('click', function () {
+        updateCartItemQty(index, item.qty - 1);
+      });
+
+      var mQtySpan = document.createElement('span');
+      mQtySpan.className = 'mono';
+      mQtySpan.style.minWidth = '1.5rem';
+      mQtySpan.style.textAlign = 'center';
+      mQtySpan.style.fontSize = '0.75rem';
+      mQtySpan.style.fontWeight = '700';
+      mQtySpan.textContent = String(item.qty);
+
+      var mIncBtn = document.createElement('button');
+      mIncBtn.type = 'button';
+      mIncBtn.className = 'qty-step-btn';
+      mIncBtn.textContent = '+';
+      mIncBtn.setAttribute('aria-label', 'Tambah jumlah ' + item.name);
+      if (isAtMax) mIncBtn.setAttribute('aria-disabled', 'true');
+      mIncBtn.addEventListener('click', function () {
+        updateCartItemQty(index, item.qty + 1);
+      });
+
+      mStepper.appendChild(mDecBtn);
+      mStepper.appendChild(mQtySpan);
+      mStepper.appendChild(mIncBtn);
+
       var mSub = document.createElement('span');
       mSub.className = 'mono';
       mSub.style.fontWeight = '700';
       mSub.textContent = formatRp(item.subtotal);
+
+      mRight.appendChild(mStepper);
+      mRight.appendChild(mSub);
       mBot.appendChild(mPrice);
-      mBot.appendChild(mSub);
+      mBot.appendChild(mRight);
 
       mobileCard.appendChild(mTop);
       mobileCard.appendChild(mBot);
