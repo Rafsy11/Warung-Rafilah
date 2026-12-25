@@ -431,9 +431,12 @@ export default function FinancialAccountingTab() {
                   </div>
                   <div className="space-y-1 text-xs font-mono tabular-nums">
                     {data.shrinkage_details.slice(0, 3).map((s, idx) => (
-                      <div key={idx} className="flex justify-between gap-2">
-                        <span className="truncate">{s.product_name} ({s.qty} unit · {s.type})</span>
-                        <span className="font-semibold shrink-0">-{formatRp(s.loss)}</span>
+                      <div key={idx} className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1 min-w-0">
+                          <span className="min-w-0 truncate" title={s.product_name}>{s.product_name}</span>
+                          <span className="shrink-0 whitespace-nowrap">({s.qty} unit · {s.type})</span>
+                        </div>
+                        <span className="font-semibold shrink-0 whitespace-nowrap">-{formatRp(s.loss)}</span>
                       </div>
                     ))}
                   </div>

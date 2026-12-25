@@ -152,11 +152,15 @@ export default function QrisPaymentModal({
             )}
           </header>
 
-          <h3 id="qris-merchant-name" className="font-heading font-bold text-sm text-on-surface text-center w-full">
+          <h3 id="qris-merchant-name" className="font-heading font-bold text-sm text-on-surface text-center w-full break-words">
             {storeSettings.store_name}
           </h3>
           {storeSettings.store_address && (
-            <address id="qris-merchant-address" className="text-xs text-on-surface-variant text-center mt-0.5 mb-2 not-italic">
+            <address
+              id="qris-merchant-address"
+              title={storeSettings.store_address}
+              className="text-xs text-on-surface-variant text-center mt-0.5 mb-2 not-italic line-clamp-2 break-words"
+            >
               {storeSettings.store_address}
             </address>
           )}

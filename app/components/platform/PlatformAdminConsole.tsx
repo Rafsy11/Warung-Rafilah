@@ -674,14 +674,17 @@ export function PlatformAdminConsole() {
                   return (
                     <tr key={tenant.id} className="hover:bg-[var(--surface-container-low)]/60">
                       <th scope="row" className="px-4 py-3 font-normal align-top">
-                        <div className="font-semibold text-[var(--on-surface)]">{tenant.name}</div>
-                        <div className="text-xs text-[var(--on-surface-variant)] font-mono">{tenant.slug}</div>
-                        <div className="mt-1 text-xs text-[var(--on-surface-variant)]">
+                        <div className="max-w-[18rem] min-w-0 truncate font-semibold text-[var(--on-surface)]" title={tenant.name}>{tenant.name}</div>
+                        <div className="max-w-[18rem] min-w-0 truncate text-xs text-[var(--on-surface-variant)] font-mono" title={tenant.slug}>{tenant.slug}</div>
+                        <div
+                          className="mt-1 max-w-[18rem] min-w-0 truncate text-xs text-[var(--on-surface-variant)]"
+                          title={`${tenant.owner_name || tenant.owner_username || '—'}${tenant.owner_email ? ` · ${tenant.owner_email}` : ''}`}
+                        >
                           {tenant.owner_name || tenant.owner_username || '—'}
                           {tenant.owner_email ? ` · ${tenant.owner_email}` : ''}
                         </div>
                         {tenant.billing_note && (
-                          <div className="mt-1 text-xs text-[var(--accent-text)]">{tenant.billing_note}</div>
+                          <div className="mt-1 max-w-[18rem] line-clamp-2 break-words text-xs text-[var(--accent-text)]" title={tenant.billing_note}>{tenant.billing_note}</div>
                         )}
                       </th>
                       <td className="px-4 py-3 align-top">
@@ -806,11 +809,11 @@ export function PlatformAdminConsole() {
         {resetModalData && (
           <div className="space-y-4">
             <div className="flex items-start justify-between gap-3">
-              <div>
+              <div className="min-w-0 flex-1">
                 <h1 id="reset-link-dialog-title" className="text-lg font-semibold">
                   Link Reset Password Owner
                 </h1>
-                <p className="text-xs text-[var(--on-surface-variant)] mt-0.5">
+                <p className="text-xs text-[var(--on-surface-variant)] mt-0.5 break-words">
                   {resetModalData.tenant_name} ·{' '}
                   {resetModalData.owner_email || resetModalData.owner_username || 'owner'}
                 </p>

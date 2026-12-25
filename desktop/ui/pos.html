@@ -52,21 +52,21 @@
           <span class="offline-label-long">Offline · Tunai</span>
         </span>
 
-        <button type="button" id="btn-open-outbox" class="header-ghost-btn" title="Antrean Transaksi &amp; Riwayat Hari Ini">
+        <button type="button" id="btn-open-outbox" class="header-ghost-btn" aria-label="Antrean Transaksi &amp; Riwayat Hari Ini" title="Antrean Transaksi &amp; Riwayat Hari Ini">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="22 12 16 12 14 15 10 15 8 12 2 12" />
             <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
           </svg>
-          <span>Antrean</span>
+          <span class="outbox-label-hide-xs">Antrean</span>
           <span id="outbox-count" class="outbox-count-pill mono">0</span>
         </button>
 
-        <button type="button" id="btn-check-online" class="header-ghost-btn" title="Cek koneksi dan kembali ke server online">
+        <button type="button" id="btn-check-online" class="header-ghost-btn" aria-label="Kembali ke Online" title="Cek koneksi dan kembali ke server online">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
             <path d="M21 3v5h-5" />
           </svg>
-          <span>Kembali ke Online</span>
+          <span class="header-btn-label-hide-compact">Kembali ke Online</span>
         </button>
 
         <div id="utility-menu-container" class="utility-menu-wrap">
@@ -77,6 +77,7 @@
             aria-haspopup="menu"
             aria-expanded="false"
             aria-controls="utility-menu-popover"
+            aria-label="Alat &amp; Pengaturan"
             title="Alat &amp; Pengaturan"
           >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -90,7 +91,7 @@
               <line x1="8" x2="8" y1="10" y2="14" />
               <line x1="16" x2="16" y1="18" y2="22" />
             </svg>
-            <span>Alat</span>
+            <span class="outbox-label-hide-xs">Alat</span>
             <svg class="utility-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="m6 9 6 6 6-6" />
             </svg>

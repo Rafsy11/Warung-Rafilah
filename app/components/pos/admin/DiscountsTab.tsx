@@ -313,7 +313,7 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
                 {discounts.map(d => (
                   <tr key={d.id} className="hover:bg-surface-container-high/50 transition-colors">
                     <td className="p-3 pl-4">
-                      <span className="font-semibold text-on-surface">{d.name}</span>
+                      <div className="max-w-[14rem] truncate font-semibold text-on-surface" title={d.name}>{d.name}</div>
                     </td>
                     <td className="p-3">
                       <span className="px-2 py-0.5 rounded-full text-[0.6875rem] font-medium bg-surface-container-high text-on-surface border border-outline-variant">
@@ -327,7 +327,18 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
                     </td>
                     <td className="p-3 text-on-surface-variant text-xs">
                       {d.discount_type === 'product'
-                        ? <span className="font-medium text-on-surface">{d.product_name || '—'} <span className="font-mono text-on-surface-variant">{d.product_barcode}</span></span>
+                        ? (
+                          <div className="flex flex-col gap-0.5 min-w-0">
+                            <div className="max-w-[14rem] truncate font-medium text-on-surface" title={d.product_name || undefined}>
+                              {d.product_name || '—'}
+                            </div>
+                            {d.product_barcode && (
+                              <div className="font-mono text-[0.6875rem] text-on-surface-variant whitespace-nowrap">
+                                {d.product_barcode}
+                              </div>
+                            )}
+                          </div>
+                        )
                         : d.min_purchase_amount > 0
                           ? `Min. Rp ${d.min_purchase_amount.toLocaleString('id-ID')}`
                           : <span>Semua transaksi</span>}
@@ -486,8 +497,8 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
                 Produk *
               </label>
               {discountProductId ? (
-                <div className="flex justify-between items-center bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5">
-                  <span className="font-medium text-sm text-on-surface">
+                <div className="flex justify-between items-center gap-2 bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5">
+                  <span className="font-medium text-sm text-on-surface min-w-0 truncate" title={discountProductSearch || undefined}>
                     {discountProductSearch || 'Produk dipilih'}
                   </span>
                   <button
@@ -495,7 +506,7 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
                     disabled={savingDiscount}
                     onClick={() => { setDiscountProductId(null); setDiscountProductSearch(''); }}
                     aria-label="Hapus pilihan produk"
-                    className="text-on-surface-variant hover:text-error transition-colors cursor-pointer"
+                    className="text-on-surface-variant hover:text-error transition-colors cursor-pointer shrink-0"
                   >
                     <X size={15} />
                   </button>
@@ -525,7 +536,7 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
                           }}
                           className="w-full text-left px-3.5 py-2 cursor-pointer hover:bg-surface-container-high transition-colors text-xs flex items-center justify-between gap-2"
                         >
-                          <span className="font-semibold text-on-surface truncate">{p.name}</span>
+                          <span className="font-semibold text-on-surface min-w-0 truncate" title={p.name}>{p.name}</span>
                           <span className="font-mono text-on-surface-variant shrink-0">{p.barcode}</span>
                         </button>
                       ))}

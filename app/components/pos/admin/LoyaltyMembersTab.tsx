@@ -368,7 +368,7 @@ export default function LoyaltyMembersTab({ onToast }: LoyaltyMembersTabProps) {
           {programError ? (
             <>
               <span className="text-sm font-semibold text-error">Aturan belum dimuat</span>
-              <span className="text-xs text-on-surface-variant truncate">{programError}</span>
+              <span className="text-xs text-on-surface-variant break-words">{programError}</span>
             </>
           ) : (
             <>
@@ -461,7 +461,7 @@ export default function LoyaltyMembersTab({ onToast }: LoyaltyMembersTabProps) {
                   return (
                     <tr key={c.id} className="hover:bg-surface-container-high/50 transition-colors">
                       <td className="p-3 pl-4">
-                        <div className="font-semibold text-on-surface">{c.name}</div>
+                        <div className="max-w-[15rem] truncate font-semibold text-on-surface" title={c.name}>{c.name}</div>
                         <div className="text-[0.6875rem] text-on-surface-variant">
                           Total seumur hidup: {c.lifetime_stamps} stempel
                         </div>
@@ -810,18 +810,24 @@ export default function LoyaltyMembersTab({ onToast }: LoyaltyMembersTabProps) {
                   {detailLedger.map(row => (
                     <div key={row.id} className="px-3 py-2 flex items-center justify-between gap-3 text-xs">
                       <div className="min-w-0">
-                        <div className="font-medium text-on-surface truncate">
+                        <div
+                          className="font-medium text-on-surface truncate"
+                          title={`${formatLedgerType(row.entry_type)}${row.note ? ` · ${row.note}` : ''}`}
+                        >
                           {formatLedgerType(row.entry_type)}
                           {row.note ? ` · ${row.note}` : ''}
                         </div>
-                        <div className="text-[0.6875rem] text-on-surface-variant font-mono">
-                          {new Date(row.created_at).toLocaleString('id-ID', {
-                            day: '2-digit',
-                            month: 'short',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}{' '}
-                          · {row.actor_name}
+                        <div className="flex items-center gap-1 min-w-0 text-[0.6875rem] text-on-surface-variant font-mono">
+                          <span className="shrink-0 whitespace-nowrap">
+                            {new Date(row.created_at).toLocaleString('id-ID', {
+                              day: '2-digit',
+                              month: 'short',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                          <span className="shrink-0" aria-hidden="true">·</span>
+                          <span className="min-w-0 truncate" title={row.actor_name}>{row.actor_name}</span>
                         </div>
                       </div>
                       <div className="text-right shrink-0 font-mono">

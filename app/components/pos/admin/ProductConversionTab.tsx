@@ -366,10 +366,10 @@ export default function ProductConversionTab({
               Produk asal (bungkus / dus) *
             </label>
             {selectedSourceProduct ? (
-              <div className="flex justify-between items-center bg-surface-dim border border-outline-variant rounded-lg p-3">
-                <div className="flex flex-col">
-                  <span className="font-semibold text-on-surface text-sm">{selectedSourceProduct.name}</span>
-                  <span className="text-xs text-on-surface-variant font-mono">
+              <div className="flex justify-between items-center gap-2 bg-surface-dim border border-outline-variant rounded-lg p-3">
+                <div className="flex flex-col min-w-0">
+                  <span className="font-semibold text-on-surface text-sm truncate" title={selectedSourceProduct.name}>{selectedSourceProduct.name}</span>
+                  <span className="text-xs text-on-surface-variant font-mono tabular-nums">
                     {selectedSourceProduct.barcode} · Stok: {Number(selectedSourceProduct.stock_qty)} {selectedSourceProduct.unit}
                   </span>
                 </div>
@@ -377,7 +377,7 @@ export default function ProductConversionTab({
                   type="button"
                   onClick={() => setSelectedSourceProduct(null)}
                   aria-label="Hapus pilihan produk asal"
-                  className="p-1 hover:bg-surface-container-high rounded text-on-surface-variant transition-colors cursor-pointer"
+                  className="p-1 hover:bg-surface-container-high rounded text-on-surface-variant transition-colors cursor-pointer shrink-0"
                 >
                   <X size={15} />
                 </button>
@@ -404,13 +404,13 @@ export default function ProductConversionTab({
                           setSourceSuggestions([]);
                           setConvertError('');
                         }}
-                        className="flex justify-between items-center px-3.5 py-2 cursor-pointer hover:bg-surface-container-high text-xs transition-colors"
+                        className="flex justify-between items-center gap-2 px-3.5 py-2 cursor-pointer hover:bg-surface-container-high text-xs transition-colors"
                       >
-                        <div className="flex flex-col text-left">
-                          <span className="font-semibold text-on-surface">{p.name}</span>
+                        <div className="flex flex-col text-left min-w-0">
+                          <span className="font-semibold text-on-surface truncate" title={p.name}>{p.name}</span>
                           <span className="text-[0.6875rem] text-on-surface-variant font-mono">{p.barcode}</span>
                         </div>
-                        <span className="text-right font-medium text-on-surface-variant tabular-nums">Stok: {Number(p.stock_qty)} {p.unit}</span>
+                        <span className="text-right font-medium text-on-surface-variant tabular-nums shrink-0 whitespace-nowrap">Stok: {Number(p.stock_qty)} {p.unit}</span>
                       </div>
                     ))}
                   </div>
@@ -425,10 +425,10 @@ export default function ProductConversionTab({
               Produk tujuan (batangan / satuan) *
             </label>
             {selectedDestProduct ? (
-              <div className="flex justify-between items-center bg-surface-dim border border-outline-variant rounded-lg p-3">
-                <div className="flex flex-col">
-                  <span className="font-semibold text-on-surface text-sm">{selectedDestProduct.name}</span>
-                  <span className="text-xs text-on-surface-variant font-mono">
+              <div className="flex justify-between items-center gap-2 bg-surface-dim border border-outline-variant rounded-lg p-3">
+                <div className="flex flex-col min-w-0">
+                  <span className="font-semibold text-on-surface text-sm truncate" title={selectedDestProduct.name}>{selectedDestProduct.name}</span>
+                  <span className="text-xs text-on-surface-variant font-mono tabular-nums">
                     {selectedDestProduct.barcode} · Stok: {Number(selectedDestProduct.stock_qty)} {selectedDestProduct.unit}
                   </span>
                 </div>
@@ -436,7 +436,7 @@ export default function ProductConversionTab({
                   type="button"
                   onClick={() => setSelectedDestProduct(null)}
                   aria-label="Hapus pilihan produk tujuan"
-                  className="p-1 hover:bg-surface-container-high rounded text-on-surface-variant transition-colors cursor-pointer"
+                  className="p-1 hover:bg-surface-container-high rounded text-on-surface-variant transition-colors cursor-pointer shrink-0"
                 >
                   <X size={15} />
                 </button>
@@ -463,13 +463,13 @@ export default function ProductConversionTab({
                           setDestSuggestions([]);
                           setConvertError('');
                         }}
-                        className="flex justify-between items-center px-3.5 py-2 cursor-pointer hover:bg-surface-container-high text-xs transition-colors"
+                        className="flex justify-between items-center gap-2 px-3.5 py-2 cursor-pointer hover:bg-surface-container-high text-xs transition-colors"
                       >
-                        <div className="flex flex-col text-left">
-                          <span className="font-semibold text-on-surface">{p.name}</span>
+                        <div className="flex flex-col text-left min-w-0">
+                          <span className="font-semibold text-on-surface truncate" title={p.name}>{p.name}</span>
                           <span className="text-[0.6875rem] text-on-surface-variant font-mono">{p.barcode}</span>
                         </div>
-                        <span className="text-right font-medium text-on-surface-variant tabular-nums">Stok: {Number(p.stock_qty)} {p.unit}</span>
+                        <span className="text-right font-medium text-on-surface-variant tabular-nums shrink-0 whitespace-nowrap">Stok: {Number(p.stock_qty)} {p.unit}</span>
                       </div>
                     ))}
                   </div>
@@ -574,9 +574,9 @@ export default function ProductConversionTab({
             <div className="flex flex-col gap-1.5 relative text-left">
               <label htmlFor="map-source-search" className="text-xs font-medium text-on-surface-variant">Produk kemasan besar *</label>
               {mapSourceProduct ? (
-                <div className="flex justify-between items-center bg-surface-container border border-outline-variant rounded-lg px-2.5 py-2 text-xs">
-                  <span className="font-semibold text-on-surface truncate">{mapSourceProduct.name}</span>
-                  <button type="button" onClick={() => setMapSourceProduct(null)} aria-label="Hapus produk kemasan besar" className="text-on-surface-variant hover:text-error ml-1 cursor-pointer"><X size={14} /></button>
+                <div className="flex justify-between items-center gap-2 bg-surface-container border border-outline-variant rounded-lg px-2.5 py-2 text-xs">
+                  <span className="font-semibold text-on-surface min-w-0 truncate" title={mapSourceProduct.name}>{mapSourceProduct.name}</span>
+                  <button type="button" onClick={() => setMapSourceProduct(null)} aria-label="Hapus produk kemasan besar" className="text-on-surface-variant hover:text-error shrink-0 cursor-pointer"><X size={14} /></button>
                 </div>
               ) : (
                 <>
@@ -602,7 +602,7 @@ export default function ProductConversionTab({
                           }}
                           className="px-3 py-1.5 cursor-pointer hover:bg-surface-container-high text-xs transition-colors flex justify-between gap-2"
                         >
-                          <span className="font-medium text-on-surface truncate">{p.name}</span>
+                          <span className="font-medium text-on-surface min-w-0 truncate" title={p.name}>{p.name}</span>
                           <span className="text-on-surface-variant font-mono shrink-0 tabular-nums">Stok: {Number(p.stock_qty)}</span>
                         </div>
                       ))}
@@ -616,9 +616,9 @@ export default function ProductConversionTab({
             <div className="flex flex-col gap-1.5 relative text-left">
               <label htmlFor="map-dest-search" className="text-xs font-medium text-on-surface-variant">Produk satuan eceran *</label>
               {mapDestProduct ? (
-                <div className="flex justify-between items-center bg-surface-container border border-outline-variant rounded-lg px-2.5 py-2 text-xs">
-                  <span className="font-semibold text-on-surface truncate">{mapDestProduct.name}</span>
-                  <button type="button" onClick={() => setMapDestProduct(null)} aria-label="Hapus produk satuan eceran" className="text-on-surface-variant hover:text-error ml-1 cursor-pointer"><X size={14} /></button>
+                <div className="flex justify-between items-center gap-2 bg-surface-container border border-outline-variant rounded-lg px-2.5 py-2 text-xs">
+                  <span className="font-semibold text-on-surface min-w-0 truncate" title={mapDestProduct.name}>{mapDestProduct.name}</span>
+                  <button type="button" onClick={() => setMapDestProduct(null)} aria-label="Hapus produk satuan eceran" className="text-on-surface-variant hover:text-error shrink-0 cursor-pointer"><X size={14} /></button>
                 </div>
               ) : (
                 <>
@@ -644,7 +644,7 @@ export default function ProductConversionTab({
                           }}
                           className="px-3 py-1.5 cursor-pointer hover:bg-surface-container-high text-xs transition-colors flex justify-between gap-2"
                         >
-                          <span className="font-medium text-on-surface truncate">{p.name}</span>
+                          <span className="font-medium text-on-surface min-w-0 truncate" title={p.name}>{p.name}</span>
                           <span className="text-on-surface-variant font-mono shrink-0 tabular-nums">Stok: {Number(p.stock_qty)}</span>
                         </div>
                       ))}
@@ -712,15 +712,15 @@ export default function ProductConversionTab({
                 {conversionMaps.map(m => (
                   <tr key={m.id} className="hover:bg-surface-container-high/50 transition-colors">
                     <td className="p-2.5 pl-4">
-                      <div className="font-semibold text-on-surface text-xs">{m.source_name}</div>
-                      <div className="text-[0.6875rem] text-on-surface-variant font-mono tabular-nums">Stok: <strong className="text-on-surface">{Number(m.source_stock)}</strong> {m.source_unit}</div>
+                      <div className="max-w-[14rem] truncate font-semibold text-on-surface text-xs" title={m.source_name}>{m.source_name}</div>
+                      <div className="text-[0.6875rem] text-on-surface-variant font-mono tabular-nums whitespace-nowrap">Stok: <strong className="text-on-surface">{Number(m.source_stock)}</strong> {m.source_unit}</div>
                     </td>
-                    <td className="p-2.5 font-mono text-xs font-semibold text-on-surface tabular-nums">
+                    <td className="p-2.5 font-mono text-xs font-semibold text-on-surface tabular-nums whitespace-nowrap">
                       1 → {m.conversion_ratio}
                     </td>
                     <td className="p-2.5">
-                      <div className="font-semibold text-on-surface text-xs">{m.dest_name}</div>
-                      <div className="text-[0.6875rem] text-on-surface-variant font-mono tabular-nums">Stok: <strong className="text-on-surface">{Number(m.dest_stock)}</strong> {m.dest_unit}</div>
+                      <div className="max-w-[14rem] truncate font-semibold text-on-surface text-xs" title={m.dest_name}>{m.dest_name}</div>
+                      <div className="text-[0.6875rem] text-on-surface-variant font-mono tabular-nums whitespace-nowrap">Stok: <strong className="text-on-surface">{Number(m.dest_stock)}</strong> {m.dest_unit}</div>
                     </td>
                     <td className="p-2.5 text-center">
                       <span className="bg-success-container text-on-success-container border border-success/25 px-2 py-0.5 rounded text-[0.6875rem] font-medium leading-none">

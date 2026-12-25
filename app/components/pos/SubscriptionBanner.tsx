@@ -93,7 +93,7 @@ export default function SubscriptionBanner({ subscription }: SubscriptionBannerP
       >
         <div className="flex items-center gap-2 min-w-0">
           <Clock size={14} className="text-signal-teal shrink-0" aria-hidden="true" />
-          <span className="font-medium text-on-surface tabular-nums truncate">{label}</span>
+          <span className="font-medium text-on-surface tabular-nums leading-snug">{label}</span>
           {expiresAt && (
             <span className="hidden sm:inline text-on-surface-variant">
               (hingga {formatDateId(expiresAt)})

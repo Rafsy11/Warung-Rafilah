@@ -209,11 +209,15 @@ export default function ModalDialog({
             </span>
           )}
           <div className="min-w-0">
-            <h2 id={titleId} className="font-heading text-base font-semibold text-on-surface leading-snug">
+            <h2
+              id={titleId}
+              title={typeof title === 'string' ? title : undefined}
+              className="font-heading text-base font-semibold text-on-surface leading-snug break-words line-clamp-2"
+            >
               {title}
             </h2>
             {subtitle && (
-              <p className="text-xs text-on-surface-variant mt-0.5 leading-snug">
+              <p className="text-xs text-on-surface-variant mt-0.5 leading-snug break-words">
                 {subtitle}
               </p>
             )}

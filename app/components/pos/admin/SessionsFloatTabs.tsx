@@ -99,9 +99,11 @@ export function SessionsTab({ onToast }: TabProps) {
                       </div>
                     )}
                   </td>
-                  <td className="p-3 font-semibold text-on-surface">{s.cashier_name}</td>
-                  <td className="p-3 font-mono text-xs text-on-surface tabular-nums">Rp {Number(s.starting_cash).toLocaleString('id-ID')}</td>
-                  <td className="p-3 font-mono text-xs font-medium text-success tabular-nums">
+                  <td className="p-3 font-semibold text-on-surface">
+                    <div className="max-w-[11rem] truncate" title={s.cashier_name}>{s.cashier_name}</div>
+                  </td>
+                  <td className="p-3 font-mono text-xs text-on-surface tabular-nums whitespace-nowrap">Rp {Number(s.starting_cash).toLocaleString('id-ID')}</td>
+                  <td className="p-3 font-mono text-xs font-medium text-success tabular-nums whitespace-nowrap">
                     <div>Rp {Number(s.total_cash_sales).toLocaleString('id-ID')}</div>
                     {Number(s.total_voided_sales || 0) > 0 && (
                       <div className="text-[0.6875rem] text-error font-normal">
@@ -117,11 +119,11 @@ export function SessionsTab({ onToast }: TabProps) {
                     <div className="text-success">+ Rp {Number(s.total_cash_in || 0).toLocaleString('id-ID')}</div>
                     <div className="text-error">- Rp {(Number(s.total_cash_out || 0) + Number(s.total_cash_opex || 0)).toLocaleString('id-ID')}</div>
                   </td>
-                  <td className="p-3 font-mono text-xs text-on-surface tabular-nums">Rp {Number(s.expected_cash).toLocaleString('id-ID')}</td>
-                  <td className="p-3 font-mono text-xs text-on-surface tabular-nums">
+                  <td className="p-3 font-mono text-xs text-on-surface tabular-nums whitespace-nowrap">Rp {Number(s.expected_cash).toLocaleString('id-ID')}</td>
+                  <td className="p-3 font-mono text-xs text-on-surface tabular-nums whitespace-nowrap">
                     {s.status === 'open' ? '—' : `Rp ${Number(s.actual_cash).toLocaleString('id-ID')}`}
                   </td>
-                  <td className="p-3">
+                  <td className="p-3 whitespace-nowrap">
                     {s.status === 'open' ? (
                       <span className="text-on-surface-variant">—</span>
                     ) : (
@@ -141,7 +143,7 @@ export function SessionsTab({ onToast }: TabProps) {
                     )}
                   </td>
                   <td className="p-3">
-                    <span className={`px-2 py-0.5 rounded text-[0.6875rem] font-medium border ${
+                    <span className={`px-2 py-0.5 rounded text-[0.6875rem] font-medium border whitespace-nowrap ${
                       s.status === 'open'
                         ? 'bg-success-container text-on-success-container border-success/25'
                         : 'bg-surface-container-high text-on-surface-variant border-outline-variant'
@@ -149,8 +151,10 @@ export function SessionsTab({ onToast }: TabProps) {
                       {s.status === 'open' ? 'Buka' : 'Tutup'}
                     </span>
                   </td>
-                  <td className="p-3 text-on-surface-variant max-w-xs truncate" title={s.notes || ''}>
-                    {s.notes || '—'}
+                  <td className="p-3 text-on-surface-variant">
+                    <div className="max-w-xs truncate" title={s.notes || undefined}>
+                      {s.notes || '—'}
+                    </div>
                   </td>
                 </tr>
               ))}

@@ -40,7 +40,7 @@ export default function LoginHelpDialog({ open, onClose, storeName }: LoginHelpD
     >
       <div className="flex flex-col gap-3.5 text-sm text-on-surface-variant">
         <p className="text-xs leading-relaxed">
-          Akses akun untuk <span className="font-semibold text-on-surface">{storeName}</span> dikelola langsung secara lokal demi menjaga keamanan kasir.
+          Akses akun untuk <span className="font-semibold text-on-surface break-words">{storeName}</span> dikelola langsung secara lokal demi menjaga keamanan kasir.
         </p>
 
         <div className="flex items-start gap-3 p-3.5 rounded-xl bg-surface-container-low border border-outline-variant">

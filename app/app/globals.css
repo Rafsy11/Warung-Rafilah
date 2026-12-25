@@ -734,6 +734,32 @@ dialog.app-modal-dialog[open]:where(:not([data-closing]))::backdrop {
   }
 }
 
+/* ── Modern Web Guidance: Interactive Chip Ellipsis Reveal ── */
+.chip-ellipsis-expand {
+  max-inline-size: var(--chip-max-inline-size, 10rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  interpolate-size: allow-keywords;
+  outline-offset: -2px;
+}
+
+.chip-ellipsis-expand:is(:hover, :focus-visible) {
+  max-inline-size: var(--expanded-max-inline-size, max-content);
+}
+
+@supports not (interpolate-size: allow-keywords) {
+  .chip-ellipsis-expand {
+    --expanded-max-inline-size: 20rem;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chip-ellipsis-expand {
+    transition: max-inline-size 250ms ease;
+  }
+}
+
 /* ── Modern Web Guidance: Accessible Container-Query Scrollable Table Region ── */
 .responsive-table-region {
   overflow: auto;

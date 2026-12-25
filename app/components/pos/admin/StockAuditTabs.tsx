@@ -232,7 +232,7 @@ export function StockAdjustTab({ onToast, onStockAdjusted }: StockAdjustTabProps
               {selectedProduct ? (
                 <div className="flex justify-between items-center bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-2.5 gap-3">
                   <div className="flex flex-col min-w-0">
-                    <span className="font-semibold text-on-surface text-sm truncate">{selectedProduct.name}</span>
+                    <span className="font-semibold text-on-surface text-sm truncate" title={selectedProduct.name}>{selectedProduct.name}</span>
                     <span className="text-xs text-on-surface-variant font-mono tabular-nums">
                       {selectedProduct.barcode} · Stok saat ini: {currentStock.toLocaleString('id-ID')} {selectedProduct.unit} · Modal: Rp {unitCost.toLocaleString('id-ID')}
                     </span>
@@ -266,7 +266,7 @@ export function StockAdjustTab({ onToast, onStockAdjusted }: StockAdjustTabProps
                           className="w-full flex justify-between items-center px-3.5 py-2.5 cursor-pointer hover:bg-surface-container-high text-xs transition-colors text-left gap-3"
                         >
                           <div className="flex flex-col min-w-0">
-                            <span className="font-semibold text-on-surface truncate">{p.name}</span>
+                            <span className="font-semibold text-on-surface truncate" title={p.name}>{p.name}</span>
                             <span className="text-[0.6875rem] text-on-surface-variant font-mono">{p.barcode}</span>
                           </div>
                           <span className="text-right font-mono font-medium text-on-surface-variant tabular-nums shrink-0">
@@ -418,9 +418,9 @@ export function StockAdjustTab({ onToast, onStockAdjusted }: StockAdjustTabProps
 
             {selectedProduct ? (
               <>
-                <div className="flex flex-col gap-0.5">
-                  <span className="text-sm font-semibold text-on-surface">{selectedProduct.name}</span>
-                  <span className="text-xs font-mono text-on-surface-variant">{selectedProduct.barcode}</span>
+                <div className="flex flex-col gap-0.5 min-w-0">
+                  <span className="text-sm font-semibold text-on-surface line-clamp-2 break-words" title={selectedProduct.name}>{selectedProduct.name}</span>
+                  <span className="text-xs font-mono text-on-surface-variant break-all">{selectedProduct.barcode}</span>
                 </div>
 
                 <div className="grid grid-cols-3 bg-surface-dim border border-outline-variant rounded-lg divide-x divide-outline-variant">
@@ -526,7 +526,7 @@ export function StockAdjustTab({ onToast, onStockAdjusted }: StockAdjustTabProps
                 {recentAdjustments.map(m => (
                   <div key={m.id} className="px-3 py-2.5 flex items-center justify-between gap-3 text-xs">
                     <div className="min-w-0 flex-1">
-                      <div className="font-semibold text-on-surface truncate">{m.product_name}</div>
+                      <div className="font-semibold text-on-surface truncate" title={m.product_name}>{m.product_name}</div>
                       <div className="flex items-center gap-1.5 mt-0.5 text-[0.6875rem] text-on-surface-variant">
                         <span className={`px-1.5 py-0.5 rounded border text-[0.6875rem] font-medium ${getMovementBadgeClass(m.movement_type)}`}>
                           {formatMovementLabel(m.movement_type)}
@@ -671,7 +671,7 @@ export function StockHistoryTab({ onToast }: StockHistoryTabProps) {
                 <article key={m.id} className="fahinex-deferred-row p-3.5 flex flex-col gap-2 bg-surface-container-low/40">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="font-semibold text-sm text-on-surface leading-snug">{m.product_name}</div>
+                      <div className="font-semibold text-sm text-on-surface leading-snug line-clamp-2 break-words" title={m.product_name}>{m.product_name}</div>
                       <div className="font-mono text-[0.6875rem] text-on-surface-variant mt-0.5 tabular-nums">
                         {m.product_barcode} · {new Date(m.created_at).toLocaleDateString('id-ID')}{' '}
                         {new Date(m.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
@@ -702,7 +702,7 @@ export function StockHistoryTab({ onToast }: StockHistoryTabProps) {
                        m.movement_type === 'stolen' ? 'Hilang' :
                        m.movement_type === 'void_return' ? 'Batal' : 'Penyesuaian'}
                     </span>
-                    <span className="text-on-surface-variant">Oleh: {m.user_name || 'Kasir'}</span>
+                    <span className="text-on-surface-variant max-w-[10rem] truncate" title={m.user_name || 'Kasir'}>Oleh: {m.user_name || 'Kasir'}</span>
                   </div>
                   {m.note && (
                     <p className="text-xs text-on-surface-variant break-words border-t border-outline-variant/30 pt-1.5">
@@ -735,7 +735,9 @@ export function StockHistoryTab({ onToast }: StockHistoryTabProps) {
                         <div>{new Date(m.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</div>
                       </td>
                       <td className="p-3 font-mono text-[0.6875rem] text-on-surface-variant whitespace-nowrap">{m.product_barcode}</td>
-                      <td className="p-3 font-semibold text-on-surface text-xs min-w-[10rem]">{m.product_name}</td>
+                      <td className="p-3 font-semibold text-on-surface text-xs">
+                        <div className="max-w-[16rem] truncate" title={m.product_name}>{m.product_name}</div>
+                      </td>
                       <td className="p-3 text-center whitespace-nowrap">
                         <span className={`px-2 py-0.5 rounded text-[0.6875rem] font-medium border ${
                           m.movement_type === 'sale'
@@ -770,7 +772,9 @@ export function StockHistoryTab({ onToast }: StockHistoryTabProps) {
                           )}
                         </div>
                       </td>
-                      <td className="p-3 text-on-surface-variant whitespace-nowrap">{m.user_name || 'Kasir'}</td>
+                      <td className="p-3 text-on-surface-variant">
+                        <div className="max-w-[11rem] truncate" title={m.user_name || 'Kasir'}>{m.user_name || 'Kasir'}</div>
+                      </td>
                       <td className="p-3 text-on-surface-variant max-w-[14rem] whitespace-normal break-words" title={m.note || ''}>
                         {m.note || '—'}
                       </td>

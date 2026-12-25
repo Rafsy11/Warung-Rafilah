@@ -101,7 +101,7 @@ export default function ConfirmDialog({
         </>
       }
     >
-      <p className="text-sm text-on-surface-variant leading-relaxed">
+      <p className="text-sm text-on-surface-variant leading-relaxed break-words">
         {description}
       </p>
     </ModalDialog>

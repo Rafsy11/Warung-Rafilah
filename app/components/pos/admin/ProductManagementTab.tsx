@@ -805,10 +805,10 @@ export default function ProductManagementTab({
             }`}
             title={expiringAlertItems.length > 0 ? 'Klik untuk melihat daftar barang hampir/sudah kedaluwarsa' : 'Tidak ada barang mendekati kedaluwarsa'}
           >
-            <p className="text-[0.6875rem] sm:text-xs font-medium text-on-surface-variant truncate flex items-center gap-1.5">
-              <span>Exp. / Hampir exp.</span>
+            <p className="text-[0.6875rem] sm:text-xs font-medium text-on-surface-variant flex items-center gap-1.5 min-w-0">
+              <span className="min-w-0 truncate" title="Exp. / Hampir exp.">Exp. / Hampir exp.</span>
               {expiringAlertItems.length > 0 && (
-                <span className="text-[10px] font-semibold text-error underline underline-offset-2 hidden sm:inline">
+                <span className="text-[10px] font-semibold text-error underline underline-offset-2 hidden sm:inline shrink-0">
                   Lihat
                 </span>
               )}
@@ -852,7 +852,7 @@ export default function ProductManagementTab({
                   }
                 }}
                 onKeyDown={handleSearchKeyDown}
-                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-9 pr-16 text-on-surface text-sm focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/70"
+                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 pl-9 pr-24 sm:pr-16 text-on-surface text-sm focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/70"
               />
               <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none" aria-hidden="true" />
               <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
@@ -921,13 +921,13 @@ export default function ProductManagementTab({
                           }`}
                         >
                           <div className="min-w-0 flex-1">
-                            <div className="text-sm font-semibold text-on-surface truncate">{prod.name}</div>
-                            <div className="text-[11px] text-on-surface-variant flex flex-wrap items-center gap-x-2 mt-0.5">
-                              <span className="font-mono">{prod.barcode}</span>
+                            <div className="text-sm font-semibold text-on-surface truncate" title={prod.name}>{prod.name}</div>
+                            <div className="text-[11px] text-on-surface-variant flex flex-wrap items-center gap-x-2 mt-0.5 min-w-0">
+                              <span className="font-mono truncate max-w-[9rem]" title={prod.barcode}>{prod.barcode}</span>
                               <span aria-hidden="true">·</span>
-                              <span>{normalizeCategoryDisplay(prod.category)}</span>
+                              <span className="truncate max-w-[9rem]" title={normalizeCategoryDisplay(prod.category)}>{normalizeCategoryDisplay(prod.category)}</span>
                               <span aria-hidden="true">·</span>
-                              <span className="tabular-nums">Stok: {Number(prod.stock_qty)} {prod.unit}</span>
+                              <span className="tabular-nums whitespace-nowrap">Stok: {Number(prod.stock_qty)} {prod.unit}</span>
                             </div>
                           </div>
                           <div className="flex items-center gap-2 shrink-0">
@@ -981,9 +981,12 @@ export default function ProductManagementTab({
                 {products.map((prod, idx) => (
                   <div key={prod.id} className={`${idx >= DEFERRED_ROW_THRESHOLD ? 'fahinex-deferred-row ' : ''}p-3.5 flex flex-col gap-2.5 bg-surface-container-low/40`}>
                     <div className="flex justify-between items-start gap-2">
-                      <div className="flex flex-col min-w-0">
-                        <span className="font-semibold text-sm text-on-surface leading-tight">{prod.name}</span>
-                        <span className="font-mono text-[0.6875rem] text-on-surface-variant mt-0.5">
+                      <div className="flex flex-col min-w-0 flex-1">
+                        <span className="font-semibold text-sm text-on-surface leading-tight line-clamp-2 break-words" title={prod.name}>{prod.name}</span>
+                        <span
+                          className="font-mono text-[0.6875rem] text-on-surface-variant mt-0.5 truncate"
+                          title={`${prod.barcode} · ${normalizeCategoryDisplay(prod.category)}`}
+                        >
                           {prod.barcode} · <span className="font-medium">{normalizeCategoryDisplay(prod.category)}</span>
                         </span>
                       </div>
@@ -1084,12 +1087,17 @@ export default function ProductManagementTab({
                           />
                         </td>
 
-                    <td className="p-3 font-mono text-xs text-on-surface-variant">{prod.barcode}</td>
+                    <td className="p-3 font-mono text-xs text-on-surface-variant">
+                      <div className="max-w-[9rem] truncate" title={prod.barcode}>{prod.barcode}</div>
+                    </td>
                     <td className="p-3 font-medium">
-                      <div className="flex flex-col gap-1 text-left">
-                        <span className="font-semibold text-on-surface">{prod.name}</span>
+                      <div className="flex flex-col gap-1 text-left max-w-[16rem]">
+                        <span className="font-semibold text-on-surface line-clamp-2 break-words" title={prod.name}>{prod.name}</span>
                         {prod.is_consignment && (
-                          <span className="text-[0.6875rem] bg-warning-container text-on-warning-container border border-warning/25 px-1.5 py-0.5 rounded w-fit leading-tight font-medium">
+                          <span
+                            className="text-[0.6875rem] bg-warning-container text-on-warning-container border border-warning/25 px-1.5 py-0.5 rounded w-fit max-w-[14rem] truncate leading-tight font-medium"
+                            title={`Titipan: ${prod.consignment_supplier_name}`}
+                          >
                             Titipan: {prod.consignment_supplier_name}
                           </span>
                         )}
@@ -1126,13 +1134,17 @@ export default function ProductManagementTab({
                         })()}
                       </div>
                     </td>
-                    <td className="p-3 text-xs text-on-surface-variant">{normalizeCategoryDisplay(prod.category)}</td>
-                    <td className="p-3 text-right font-mono text-xs text-on-surface-variant tabular-nums">
+                    <td className="p-3 text-xs text-on-surface-variant">
+                      <div className="max-w-[9rem] truncate" title={normalizeCategoryDisplay(prod.category)}>
+                        {normalizeCategoryDisplay(prod.category)}
+                      </div>
+                    </td>
+                    <td className="p-3 text-right font-mono text-xs text-on-surface-variant tabular-nums whitespace-nowrap">
                       Rp {Number(prod.cost_price || 0).toLocaleString('id-ID')}
                     </td>
-                    <td className="p-3 text-right font-mono tabular-nums">
+                    <td className="p-3 text-right font-mono tabular-nums whitespace-nowrap">
                       <div className="flex flex-col items-end">
-                        <span className="font-semibold text-sm text-on-surface">Rp {Number(prod.sell_price).toLocaleString('id-ID')}</span>
+                        <span className="font-semibold text-sm text-on-surface whitespace-nowrap">Rp {Number(prod.sell_price).toLocaleString('id-ID')}</span>
                         {prod.latest_price_change && (() => {
                           const lpc = prod.latest_price_change;
                           const diff = lpc.new_sell_price - lpc.old_sell_price;
@@ -1162,19 +1174,24 @@ export default function ProductManagementTab({
                           );
                         })()}
                         {prod.pricing_tiers && prod.pricing_tiers.length > 0 && (
-                          <div className="flex flex-col items-end gap-0.5 mt-1 max-w-[160px]">
+                          <div className="flex flex-col items-end gap-0.5 mt-1">
                             {prod.pricing_tiers.map((t) => (
-                              <span key={t.id} className="text-[0.6875rem] bg-success-container text-on-success-container border border-success/25 px-1.5 py-0.5 rounded leading-tight shrink-0" title={`${t.name} (Min Qty: ${Number(t.min_qty)})`}>
-                                {t.name}: Rp {Number(t.tier_price).toLocaleString('id-ID')} (≥{Number(t.min_qty)})
+                              <span
+                                key={t.id}
+                                className="inline-flex items-center gap-1 text-[0.6875rem] bg-success-container text-on-success-container border border-success/25 px-1.5 py-0.5 rounded leading-tight whitespace-nowrap"
+                                title={`${t.name}: Rp ${Number(t.tier_price).toLocaleString('id-ID')} (Min Qty: ${Number(t.min_qty)})`}
+                              >
+                                <span className="max-w-[5rem] truncate">{t.name}:</span>
+                                <span className="shrink-0">Rp {Number(t.tier_price).toLocaleString('id-ID')} (≥{Number(t.min_qty)})</span>
                               </span>
                             ))}
                           </div>
                         )}
                       </div>
                     </td>
-                    <td className="p-3 text-center">
+                    <td className="p-3 text-center whitespace-nowrap">
                       <div className="flex flex-col items-center gap-1.5">
-                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border tabular-nums ${
+                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border tabular-nums whitespace-nowrap ${
                           Number(prod.stock_qty) <= Number(prod.reorder_threshold || 5)
                             ? 'bg-error-container text-on-error-container border-error/30'
                             : 'bg-surface-container-high text-on-surface border-outline-variant'
@@ -1188,7 +1205,7 @@ export default function ProductManagementTab({
                           type="button"
                           onClick={() => handleOpenQuickRestock(prod)}
                           aria-label={`Tambah stok cepat ${prod.name}`}
-                          className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md bg-surface-container-low hover:bg-primary-container/70 hover:text-on-primary-container border border-outline-variant hover:border-signal-teal/35 text-xs font-semibold text-on-surface transition-colors cursor-pointer"
+                          className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md bg-surface-container-low hover:bg-primary-container/70 hover:text-on-primary-container border border-outline-variant hover:border-signal-teal/35 text-xs font-semibold text-on-surface transition-colors cursor-pointer whitespace-nowrap"
                           title="Tambah stok masuk cepat dengan keterangan & konfirmasi"
                         >
                           <Plus size={12} aria-hidden="true" />
@@ -1348,7 +1365,7 @@ export default function ProductManagementTab({
                 <div role="alert" className="mt-1 rounded-lg border border-error/30 bg-error-container text-on-error-container px-2.5 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5 min-w-0">
                     <AlertCircle size={13} className="shrink-0" aria-hidden="true" />
-                    <span className="truncate">Sudah dipakai oleh <strong>{duplicateBarcodeProduct.name}</strong></span>
+                    <span className="leading-snug break-words">Sudah dipakai oleh <strong>{duplicateBarcodeProduct.name}</strong></span>
                   </span>
                   <button
                     type="button"
@@ -1705,8 +1722,9 @@ export default function ProductManagementTab({
               <span>{parsingImportFile ? 'Membaca file...' : 'Pilih File Excel / CSV'}</span>
             </button>
             {csvFileName && (
-              <span className="text-xs font-mono text-on-surface-variant truncate max-w-[260px]">
-                {csvFileName} ({csvRows.length} baris valid)
+              <span className="text-xs font-mono text-on-surface-variant inline-flex items-center gap-1 min-w-0 max-w-full">
+                <span className="truncate max-w-[180px]" title={csvFileName}>{csvFileName}</span>
+                <span className="shrink-0">({csvRows.length} baris valid)</span>
               </span>
             )}
           </div>
@@ -1739,7 +1757,9 @@ export default function ProductManagementTab({
                   {csvRows.slice(0, 15).map((r, idx) => (
                     <tr key={`${r.barcode}-${idx}`}>
                       <td className="p-2 pl-3 font-mono text-[0.6875rem] text-on-surface-variant">{r.barcode}</td>
-                      <td className="p-2 font-semibold text-on-surface">{r.name}</td>
+                      <td className="p-2 font-semibold text-on-surface">
+                        <div className="max-w-[14rem] truncate" title={r.name}>{r.name}</div>
+                      </td>
                       <td className="p-2 text-right font-mono tabular-nums">Rp {r.cost_price.toLocaleString('id-ID')}</td>
                       <td className="p-2 text-right font-mono font-semibold text-on-surface tabular-nums">Rp {r.sell_price.toLocaleString('id-ID')}</td>
                       <td className="p-2 text-center font-mono pr-3 tabular-nums">{r.stock_qty} {r.unit}</td>

@@ -194,7 +194,7 @@ export default function LoyaltyCustomerPicker({
         <div className="flex items-center justify-between gap-2 min-w-0">
           <div className="flex items-center gap-1.5 min-w-0">
             <Award size={14} className="text-signal-teal shrink-0" aria-hidden="true" />
-            <span className="text-xs font-semibold text-on-surface truncate">
+            <span className="text-xs font-semibold text-on-surface truncate" title={selectedCustomer.name}>
               {selectedCustomer.name}
             </span>
             <span className="text-[0.6875rem] font-mono text-on-surface-variant shrink-0">
@@ -225,7 +225,7 @@ export default function LoyaltyCustomerPicker({
               )}
             </span>
             {evaluation.shortfallForStamp > 0 && !redeemReward && (
-              <span className="text-on-surface-variant truncate">
+              <span className="text-on-surface-variant text-right leading-snug">
                 +Rp {evaluation.shortfallForStamp.toLocaleString('id-ID')} lagi untuk +1 stempel
               </span>
             )}
@@ -272,9 +272,9 @@ export default function LoyaltyCustomerPicker({
                 : 'bg-surface-container-low hover:bg-surface-container-high text-on-surface border-outline-variant'
             }`}
           >
-            <span className="inline-flex items-center gap-1.5 truncate">
-              <Gift size={13} aria-hidden="true" />
-              <span>
+            <span className="inline-flex items-center gap-1.5 min-w-0 text-left leading-snug">
+              <Gift size={13} className="shrink-0" aria-hidden="true" />
+              <span className="min-w-0">
                 {redeemReward
                   ? `Hadiah dipakai (-Rp ${evaluation.rewardDiscount.toLocaleString('id-ID')})`
                   : `Tukar ${target} stempel (-Rp ${program.reward_discount_amount.toLocaleString('id-ID')})`}
@@ -301,9 +301,9 @@ export default function LoyaltyCustomerPicker({
         className="pos-payment-group pos-discount w-full flex items-center justify-between gap-2 text-xs font-medium text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer shrink-0 disabled:opacity-55 disabled:cursor-not-allowed"
         title={isOffline ? 'Member hanya tersedia saat online' : 'Cari atau daftar member stempel (Alt+M)'}
       >
-        <span className="inline-flex items-center gap-1.5 truncate">
+        <span className="inline-flex items-center gap-1.5 min-w-0">
           <Award size={13} className="shrink-0" aria-hidden="true" />
-          <span>{isOffline ? 'Member stempel (offline)' : 'Member stempel'}</span>
+          <span className="truncate">{isOffline ? 'Member stempel (offline)' : 'Member stempel'}</span>
         </span>
         <span className="inline-flex items-center gap-2 shrink-0">
           {!isOffline && (
@@ -416,7 +416,7 @@ export default function LoyaltyCustomerPicker({
                 className="w-full px-3 py-2 text-left hover:bg-surface-container-highest transition-colors flex items-center justify-between gap-2 border-b border-outline-variant/50 last:border-b-0 cursor-pointer"
               >
                 <div className="min-w-0 flex flex-col">
-                  <span className="text-xs font-semibold text-on-surface truncate">{cust.name}</span>
+                  <span className="text-xs font-semibold text-on-surface truncate" title={cust.name}>{cust.name}</span>
                   <span className="text-[0.6875rem] font-mono text-on-surface-variant">
                     {formatPhoneDisplay(cust.phone_normalized || cust.phone)}
                   </span>

@@ -339,9 +339,12 @@ export default function OperationalExpensesTab({ onToast }: OperationalExpensesT
           </span>
         </div>
 
-        <div className="p-4 flex flex-col gap-1">
+        <div className="p-4 flex flex-col gap-1 min-w-0">
           <span className="text-xs font-medium text-on-surface-variant">Pos biaya terbesar</span>
-          <span className="text-base font-semibold text-on-surface truncate">
+          <span
+            className="text-base font-semibold text-on-surface truncate"
+            title={topCategory ? formatOpexCategoryLabel(topCategory.category) : undefined}
+          >
             {topCategory ? formatOpexCategoryLabel(topCategory.category) : 'Belum ada data'}
           </span>
           <span className="font-mono text-xs text-on-surface-variant tabular-nums">
@@ -399,8 +402,13 @@ export default function OperationalExpensesTab({ onToast }: OperationalExpensesT
                       </span>
                     </td>
                     <td className="p-3 text-on-surface font-medium">
-                      <div>{item.description}</div>
-                      <div className="text-[0.6875rem] text-on-surface-variant">
+                      <div className="max-w-[18rem] line-clamp-2 break-words" title={item.description}>
+                        {item.description}
+                      </div>
+                      <div
+                        className="max-w-[16rem] truncate text-[0.6875rem] text-on-surface-variant"
+                        title={`Dicatat oleh ${item.created_by_name}`}
+                      >
                         Dicatat oleh {item.created_by_name}
                       </div>
                     </td>

@@ -95,8 +95,8 @@ export function ConsignmentTab({ onToast }: TabProps) {
           <div className="flex flex-col gap-3">
             {consignmentSummary.map(s => (
               <div key={s.supplier_name} className="bg-surface-container-low rounded-xl border border-outline-variant p-4 flex flex-col gap-3">
-                <div>
-                  <div className="font-semibold text-on-surface text-sm">{s.supplier_name}</div>
+                <div className="min-w-0">
+                  <div className="font-semibold text-on-surface text-sm truncate" title={s.supplier_name}>{s.supplier_name}</div>
                   <div className="text-xs text-on-surface-variant mt-0.5 tabular-nums">Total terjual: {Number(s.total_sold_qty)} unit</div>
                 </div>
 
@@ -173,15 +173,19 @@ export function ConsignmentTab({ onToast }: TabProps) {
                       <div>{new Date(log.created_at).toLocaleDateString('id-ID')}</div>
                       <div>{new Date(log.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</div>
                     </td>
-                    <td className="p-3 font-semibold text-on-surface">{log.product_name}</td>
-                    <td className="p-3 text-on-surface-variant">{log.supplier_name}</td>
-                    <td className="p-3 text-center font-mono text-on-surface tabular-nums">
+                    <td className="p-3 font-semibold text-on-surface">
+                      <div className="max-w-[15rem] truncate" title={log.product_name}>{log.product_name}</div>
+                    </td>
+                    <td className="p-3 text-on-surface-variant">
+                      <div className="max-w-[11rem] truncate" title={log.supplier_name}>{log.supplier_name}</div>
+                    </td>
+                    <td className="p-3 text-center font-mono text-on-surface tabular-nums whitespace-nowrap">
                       {Number(log.qty_sold)} {log.product_unit || 'pcs'}
                     </td>
-                    <td className="p-3 text-right font-mono text-on-surface-variant tabular-nums">
+                    <td className="p-3 text-right font-mono text-on-surface-variant tabular-nums whitespace-nowrap">
                       Rp {Number(log.cost_share).toLocaleString('id-ID')}
                     </td>
-                    <td className="p-3 text-right font-mono font-semibold text-on-surface tabular-nums">
+                    <td className="p-3 text-right font-mono font-semibold text-on-surface tabular-nums whitespace-nowrap">
                       Rp {Number(log.total_owed).toLocaleString('id-ID')}
                     </td>
                     <td className="p-3 text-center">
@@ -328,22 +332,24 @@ export function ProcurementTab({ onToast }: TabProps) {
                 {procurementItems.map(p => (
                   <tr key={p.id} className="hover:bg-surface-container-high/50 transition-colors">
                     <td className="p-3 pl-4 font-mono text-[0.6875rem] text-on-surface-variant">{p.barcode}</td>
-                    <td className="p-3 font-semibold text-on-surface">{p.name}</td>
-                    <td className="p-3 text-center">
+                    <td className="p-3 font-semibold text-on-surface">
+                      <div className="max-w-[16rem] truncate" title={p.name}>{p.name}</div>
+                    </td>
+                    <td className="p-3 text-center whitespace-nowrap">
                       <span className="bg-error-container text-on-error-container px-2 py-0.5 rounded text-[0.6875rem] font-medium tabular-nums">
                         {Number(p.stock_qty)} {p.unit}
                       </span>
                     </td>
-                    <td className="p-3 text-center font-mono text-on-surface-variant tabular-nums">
+                    <td className="p-3 text-center font-mono text-on-surface-variant tabular-nums whitespace-nowrap">
                       {Number(p.reorder_threshold)} {p.unit}
                     </td>
-                    <td className="p-3 text-center font-mono font-semibold text-on-surface tabular-nums">
+                    <td className="p-3 text-center font-mono font-semibold text-on-surface tabular-nums whitespace-nowrap">
                       {Number(p.suggested_qty)} {p.unit}
                     </td>
-                    <td className="p-3 text-right font-mono text-on-surface-variant tabular-nums">
+                    <td className="p-3 text-right font-mono text-on-surface-variant tabular-nums whitespace-nowrap">
                       Rp {Number(p.cost_price).toLocaleString('id-ID')}
                     </td>
-                    <td className="p-3 text-right font-mono font-semibold text-on-surface tabular-nums">
+                    <td className="p-3 text-right font-mono font-semibold text-on-surface tabular-nums whitespace-nowrap">
                       Rp {Number(p.estimated_cost).toLocaleString('id-ID')}
                     </td>
                   </tr>

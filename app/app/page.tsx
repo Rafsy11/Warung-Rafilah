@@ -1756,7 +1756,7 @@ export default function PosDashboard() {
           >
             <div className="flex items-center gap-2 min-w-0">
               <CloudOff size={15} className="shrink-0" aria-hidden="true" />
-              <span className="font-medium truncate">
+              <span className="font-medium leading-snug">
                 {isOffline
                   ? `Mode offline aktif.${offlineOutbox.length > 0 ? ` ${offlineOutbox.length} transaksi tunai menunggu sinkronisasi.` : ' Transaksi Tunai akan disimpan lokal.'}`
                   : offlineOutbox.some(e => e.status === 'conflict')
@@ -1922,10 +1922,13 @@ export default function PosDashboard() {
                   <div className="max-h-36 overflow-y-auto divide-y divide-outline-variant/40 border border-outline-variant rounded-lg bg-surface-dim text-xs">
                     {cashMovements.map(m => (
                       <div key={m.id} className="flex items-center justify-between gap-2 px-2.5 py-1.5">
-                        <div className="min-w-0">
-                          <div className="text-on-surface truncate">{m.reason}</div>
-                          <div className="text-[0.625rem] text-on-surface-variant font-mono">
-                            {new Date(m.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} · {m.created_by_name}
+                        <div className="min-w-0 flex-1">
+                          <div className="text-on-surface truncate" title={m.reason}>{m.reason}</div>
+                          <div className="text-[0.625rem] text-on-surface-variant font-mono flex items-center gap-1 min-w-0">
+                            <span className="shrink-0">
+                              {new Date(m.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} ·
+                            </span>
+                            <span className="truncate" title={m.created_by_name}>{m.created_by_name}</span>
                           </div>
                         </div>
                         <span className={`font-mono font-semibold tabular-nums shrink-0 ${m.movement_type === 'cash_in' ? 'text-success' : 'text-error'}`}>
@@ -2032,7 +2035,7 @@ export default function PosDashboard() {
                 <span className="text-xs font-medium text-on-surface-variant">
                   {cart.reduce((s, i) => s + i.qty, 0)} item di keranjang
                 </span>
-                <span className="font-mono font-bold text-base text-on-surface truncate tabular-nums">
+                <span className="font-mono font-bold text-base text-on-surface whitespace-nowrap shrink-0 tabular-nums">
                   Rp {grandTotal.toLocaleString('id-ID')}
                 </span>
               </div>
@@ -2264,7 +2267,10 @@ export default function PosDashboard() {
                           {isConflict ? 'Konflik Stok / Harga' : 'Menunggu Sinkron'}
                         </span>
                       </div>
-                      <p className="text-[0.6875rem] text-on-surface-variant mt-0.5">
+                      <p
+                        className="text-[0.6875rem] text-on-surface-variant mt-0.5 line-clamp-2 break-words"
+                        title={entry.receipt_snapshot.items.map(i => `${i.name} (${i.qty}x)`).join(', ')}
+                      >
                         {entry.receipt_snapshot.items.map(i => `${i.name} (${i.qty}x)`).join(', ')}
                       </p>
                     </div>
@@ -2360,7 +2366,10 @@ export default function PosDashboard() {
             {typeof pendingPrintReceipt.receipt.loyalty_stamp_balance === 'number' &&
               typeof pendingPrintReceipt.receipt.loyalty_stamps_target === 'number' && (
                 <div className="rounded-lg border border-success/30 bg-success-container/40 px-3 py-2 text-xs flex items-center justify-between gap-2">
-                  <span className="font-medium text-on-surface">
+                  <span
+                    className="font-medium text-on-surface min-w-0 truncate"
+                    title={`Stempel ${pendingPrintReceipt.receipt.customer_name || 'Member'}`}
+                  >
                     Stempel {pendingPrintReceipt.receipt.customer_name || 'Member'}
                   </span>
                   <span className="font-mono font-bold text-success tabular-nums">

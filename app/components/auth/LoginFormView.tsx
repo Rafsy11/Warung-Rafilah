@@ -261,7 +261,10 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
             >
               Selamat datang kembali
             </h1>
-            <p className="text-sm sm:text-base text-on-surface-variant mt-2.5">
+            <p
+              title={`${initialBranding.store_name} · Masuk ke akun Anda`}
+              className="text-sm sm:text-base text-on-surface-variant mt-2.5 break-words line-clamp-2"
+            >
               {initialBranding.store_name} · Masuk ke akun Anda
             </p>
 

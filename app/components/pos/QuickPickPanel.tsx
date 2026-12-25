@@ -92,9 +92,10 @@ export default function QuickPickPanel({
             <button
               key={cat}
               type="button"
+              title={cat}
               aria-pressed={category === cat}
               onClick={() => setCategory(cat)}
-              className={`px-2.5 py-1 rounded-lg text-[0.6875rem] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
+              className={`chip-ellipsis-expand px-2.5 py-1 rounded-lg text-[0.6875rem] font-medium transition-colors cursor-pointer shrink-0 border ${
                 category === cat
                   ? 'bg-surface-container-highest text-on-surface border-outline font-semibold'
                   : 'bg-surface-container-low text-on-surface-variant border-outline-variant hover:text-on-surface'

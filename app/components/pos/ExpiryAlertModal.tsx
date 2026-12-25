@@ -178,13 +178,15 @@ export default function ExpiryAlertModal({
                   className="px-3.5 py-3 flex items-start justify-between gap-3 bg-surface-container-lowest/60"
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="font-semibold text-sm text-on-surface truncate">
+                    <div className="font-semibold text-sm text-on-surface truncate" title={item.name}>
                       {item.name}
                     </div>
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 text-xs text-on-surface-variant">
                       <span className="font-mono">{item.barcode}</span>
                       <span aria-hidden="true">·</span>
-                      <span>{normalizeCategoryDisplay(item.category)}</span>
+                      <span className="max-w-[10rem] truncate inline-block align-bottom" title={normalizeCategoryDisplay(item.category)}>
+                        {normalizeCategoryDisplay(item.category)}
+                      </span>
                       <span aria-hidden="true">·</span>
                       <span className="tabular-nums font-medium text-on-surface">
                         Stok: {item.stockNum} {item.unit || 'pcs'}

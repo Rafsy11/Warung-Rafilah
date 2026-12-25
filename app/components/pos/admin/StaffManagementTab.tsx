@@ -313,17 +313,17 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
                 return (
                   <tr key={member.id} className="hover:bg-surface-container-high/50 transition-colors">
                     <td className="p-3 pl-4 font-semibold text-on-surface">
-                      <div className="flex items-center gap-2">
-                        <span>{member.full_name}</span>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="max-w-[15rem] line-clamp-2 break-words" title={member.full_name}>{member.full_name}</span>
                         {isSelf && (
-                          <span className="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant text-on-surface-variant text-[0.6875rem] font-medium">
+                          <span className="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant text-on-surface-variant text-[0.6875rem] font-medium shrink-0">
                             Anda
                           </span>
                         )}
                       </div>
                     </td>
                     <td className="p-3 font-mono text-xs text-on-surface-variant">
-                      {member.username}
+                      <div className="max-w-[10rem] truncate" title={member.username}>{member.username}</div>
                     </td>
                     <td className="p-3">
                       <span
@@ -337,7 +337,10 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
                     <td className="p-3">
                       <span className="inline-flex items-center gap-1.5 text-xs text-on-surface">
                         <Building2 size={12} className="text-on-surface-variant shrink-0" aria-hidden="true" />
-                        <span className="truncate max-w-[12rem]">
+                        <span
+                          className="truncate max-w-[12rem]"
+                          title={member.outlet_name || (member.role === 'owner' ? 'Semua Cabang' : 'Cabang Utama')}
+                        >
                           {member.outlet_name || (member.role === 'owner' ? 'Semua Cabang' : 'Cabang Utama')}
                         </span>
                       </span>
@@ -358,7 +361,7 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
                         <button
                           type="button"
                           onClick={() => openEditModal(member)}
-                          className="px-2.5 py-1.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-xs font-semibold text-on-surface inline-flex items-center gap-1 cursor-pointer transition-colors"
+                          className="px-2.5 py-1.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-xs font-semibold text-on-surface inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0"
                           title="Edit profil atau reset PIN"
                         >
                           <Edit2 size={12} aria-hidden="true" />
@@ -368,7 +371,7 @@ export default function StaffManagementTab({ onToast }: StaffManagementTabProps)
                           <button
                             type="button"
                             onClick={() => setToggleTarget(member)}
-                            className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                            className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
                               member.is_active
                                 ? 'bg-error-container/50 hover:bg-error-container text-on-error-container border-error/25'
                                 : 'bg-success-container/60 hover:bg-success-container text-on-success-container border-success/25'

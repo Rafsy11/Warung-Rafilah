@@ -445,9 +445,12 @@ export default function AIAssistant({ userRole, isOpen = false, onClose }: AIAss
                           msg.id
                         )
                       }
-                      className="w-full text-left bg-surface-container-lowest hover:bg-primary-container hover:text-on-primary-container border border-outline-variant hover:border-signal-teal text-xs font-semibold py-2 px-3 rounded-lg transition-colors cursor-pointer"
+                      className="w-full text-left bg-surface-container-lowest hover:bg-primary-container hover:text-on-primary-container border border-outline-variant hover:border-signal-teal text-xs font-semibold py-2 px-3 rounded-lg transition-colors cursor-pointer flex items-center justify-between gap-2"
                     >
-                      {match.name} — Stok: <span className="font-mono">{match.stock}</span> {match.unit}
+                      <span className="min-w-0 truncate" title={match.name}>{match.name}</span>
+                      <span className="shrink-0 font-mono text-[0.6875rem]">
+                        Stok: {match.stock} {match.unit}
+                      </span>
                     </button>
                   ))}
                 </div>

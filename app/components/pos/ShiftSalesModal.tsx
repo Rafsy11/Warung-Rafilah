@@ -350,7 +350,7 @@ export default function ShiftSalesModal({
               >
                 <div className="flex flex-col min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className={`font-mono text-xs font-semibold truncate ${isVoided ? 'line-through text-on-surface-variant' : 'text-on-surface'}`}>
+                    <span className={`font-mono text-xs font-semibold break-all ${isVoided ? 'line-through text-on-surface-variant' : 'text-on-surface'}`} title={row.transaction_code}>
                       {row.transaction_code}
                     </span>
                     <span className="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant text-[0.6875rem] font-medium text-on-surface-variant shrink-0">
@@ -362,10 +362,16 @@ export default function ShiftSalesModal({
                       </span>
                     )}
                   </div>
-                  <span className="font-mono text-[0.6875rem] text-on-surface-variant mt-0.5 tabular-nums truncate" title={row.void_reason || ''}>
-                    {new Date(row.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
-                    {isVoided && row.void_reason ? ` · ${row.void_reason}` : ''}
-                  </span>
+                  <div className="font-mono text-[0.6875rem] text-on-surface-variant mt-0.5 tabular-nums flex items-center gap-1 min-w-0">
+                    <span className="shrink-0">
+                      {new Date(row.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                    {isVoided && row.void_reason && (
+                      <span className="min-w-0 truncate" title={row.void_reason}>
+                        · {row.void_reason}
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">

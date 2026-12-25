@@ -409,8 +409,11 @@ export default function PaymentPanel({
                         : 'bg-surface-container-low border-outline-variant text-on-surface-variant/50 cursor-not-allowed'
                     }`}
                   >
-                    <Tag size={11} aria-hidden="true" />
-                    <span>{d.name} ({d.value_type === 'percentage' ? `${d.discount_value}%` : `Rp ${Number(d.discount_value).toLocaleString('id-ID')}`})</span>
+                    <Tag size={11} className="shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 truncate max-w-[9rem]" title={d.name}>{d.name}</span>
+                    <span className="shrink-0 font-mono">
+                      ({d.value_type === 'percentage' ? `${d.discount_value}%` : `Rp ${Number(d.discount_value).toLocaleString('id-ID')}`})
+                    </span>
                   </button>
                 );
               })}
@@ -437,11 +440,11 @@ export default function PaymentPanel({
                   type="button"
                   disabled={disabledOffline}
                   aria-pressed={method === item.id}
-                  title={disabledOffline ? 'Memerlukan koneksi internet' : undefined}
+                  title={disabledOffline ? 'Memerlukan koneksi internet' : item.label}
                   onClick={() => {
                     if (!disabledOffline) setMethod(item.id);
                   }}
-                  className={`border rounded-lg py-1.5 px-2 flex items-center justify-center gap-1.5 text-xs transition-colors ${
+                  className={`border rounded-lg py-1.5 px-1.5 xl:px-2.5 flex items-center justify-center gap-1 xl:gap-1.5 text-[11px] xl:text-xs min-w-0 transition-colors ${
                     disabledOffline
                       ? 'bg-surface-dim border-outline-variant/60 text-on-surface-variant/45 opacity-55 cursor-not-allowed'
                       : method === item.id
@@ -449,8 +452,8 @@ export default function PaymentPanel({
                       : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface font-medium cursor-pointer'
                   }`}
                 >
-                  {item.icon}
-                  <span className="truncate">{item.label}</span>
+                  <span className="shrink-0 inline-flex">{item.icon}</span>
+                  <span className="whitespace-nowrap">{item.label}</span>
                 </button>
               );
             })}

@@ -175,8 +175,8 @@ function StatCard({
   tone?: 'default' | 'success';
 }) {
   return (
-    <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-4 flex flex-col gap-1 print-surface">
-      <div className="text-xs font-medium text-on-surface-variant truncate">{label}</div>
+    <div className="rounded-xl border border-outline-variant bg-surface-container-lowest p-4 flex flex-col gap-1 min-w-0 print-surface">
+      <div className="text-xs font-medium text-on-surface-variant truncate" title={label}>{label}</div>
       <div className={`font-mono text-lg sm:text-xl font-bold leading-tight tabular-nums mt-0.5 ${tone === 'success' ? 'text-success' : 'text-on-surface'}`}>
         {value}
       </div>
@@ -449,7 +449,7 @@ export default function ReportsPage() {
             </button>
             <FahinexLogo variant="mark" tone="auto" size="xs" />
             <div className="h-5 w-px bg-outline-variant shrink-0" aria-hidden="true" />
-            <h1 className="font-heading text-sm sm:text-lg font-semibold text-on-surface truncate">
+            <h1 className="font-heading text-sm sm:text-lg font-semibold text-on-surface truncate" title={`Laporan · ${storeSettings.store_name}`}>
               Laporan · {storeSettings.store_name}
             </h1>
           </div>
@@ -664,7 +664,7 @@ export default function ReportsPage() {
                               <tr key={tx.id} className={isVoided ? 'bg-surface-container-low/50 opacity-80' : 'hover:bg-surface-container-high/50 transition-colors'}>
                                 <td className="p-3 pl-4 font-mono text-[0.6875rem] text-on-surface-variant">
                                   <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span className={isVoided ? 'line-through' : ''}>{tx.transaction_code}</span>
+                                    <span className={isVoided ? 'line-through' : ''} title={tx.transaction_code}>{tx.transaction_code}</span>
                                     {isVoided && (
                                       <span className="px-1.5 py-0.5 rounded bg-error-container text-on-error-container border border-error/30 text-[0.625rem] font-semibold">
                                         Void
@@ -672,16 +672,16 @@ export default function ReportsPage() {
                                     )}
                                   </div>
                                   {isVoided && tx.void_reason && (
-                                    <div className="font-sans text-[0.6875rem] text-on-surface-variant mt-0.5">{tx.void_reason}</div>
+                                    <div className="font-sans text-[0.6875rem] text-on-surface-variant mt-0.5 max-w-[16rem] line-clamp-2 break-words" title={tx.void_reason}>{tx.void_reason}</div>
                                   )}
                                 </td>
-                                <td className={`p-3 text-right font-mono font-semibold tabular-nums ${isVoided ? 'line-through text-on-surface-variant' : ''}`}>{formatRp(tx.total_amount)}</td>
-                                <td className="p-3 text-center">
+                                <td className={`p-3 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${isVoided ? 'line-through text-on-surface-variant' : ''}`}>{formatRp(tx.total_amount)}</td>
+                                <td className="p-3 text-center whitespace-nowrap">
                                   <span className="px-2 py-0.5 rounded-full text-[0.6875rem] font-medium bg-surface-container-high text-on-surface border border-outline-variant">
                                     {formatPaymentMethod(tx.payment_method)}
                                   </span>
                                 </td>
-                                <td className="p-3 text-right text-on-surface-variant text-[0.6875rem] font-mono tabular-nums">
+                                <td className="p-3 text-right text-on-surface-variant text-[0.6875rem] font-mono tabular-nums whitespace-nowrap">
                                   {new Date(tx.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
                                 </td>
                                 {userRole === 'owner' && (
@@ -727,15 +727,15 @@ export default function ReportsPage() {
                 <div className="bg-error-container/20 border border-error/20 rounded-xl p-4">
                   <div className="flex flex-col gap-2">
                     {expiringProducts.map(p => (
-                      <div key={p.id} className="flex items-center justify-between bg-surface-dim border border-outline-variant/20 rounded-lg px-3 py-2">
-                        <div className="flex items-center gap-3">
+                      <div key={p.id} className="flex items-center justify-between gap-2 bg-surface-dim border border-outline-variant/20 rounded-lg px-3 py-2">
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
                           <ShieldAlert size={16} className={`shrink-0 ${p.days_until_expiry <= 0 ? 'text-error' : 'text-warning'}`} />
-                          <div>
-                            <span className="font-semibold text-on-surface text-sm">{p.name}</span>
-                            <span className="text-on-surface-variant text-xs ml-2">({Number(p.stock_qty)} {p.unit})</span>
+                          <div className="flex items-baseline gap-2 min-w-0 flex-1">
+                            <span className="font-semibold text-on-surface text-sm min-w-0 truncate" title={p.name}>{p.name}</span>
+                            <span className="text-on-surface-variant text-xs shrink-0 whitespace-nowrap">({Number(p.stock_qty)} {p.unit})</span>
                           </div>
                         </div>
-                        <span className={`px-2 py-0.5 rounded text-[0.6875rem] font-medium border ${
+                        <span className={`px-2 py-0.5 rounded text-[0.6875rem] font-medium border shrink-0 whitespace-nowrap ${
                           p.days_until_expiry <= 0
                             ? 'bg-error-container text-on-error-container border-error/25'
                             : 'bg-warning-container text-on-warning-container border-warning/25'
@@ -786,12 +786,16 @@ export default function ReportsPage() {
                       const marginPct = omzet > 0 ? ((untung / omzet) * 100).toFixed(1) : '0.0';
                       return (
                         <tr key={p.barcode} className="hover:bg-surface-container-high/40 transition-colors">
-                          <td className="p-3 pl-4 font-mono text-[0.6875rem] text-on-surface-variant">{p.barcode}</td>
-                          <td className="p-3 font-semibold text-on-surface">{p.name}</td>
-                          <td className="p-3 capitalize text-on-surface-variant">{p.category}</td>
-                          <td className="p-3 text-center font-mono font-bold">{Number(p.total_qty)} {p.unit}</td>
-                          <td className="p-3 text-right font-semibold font-mono">{formatRp(p.total_revenue)}</td>
-                          <td className="p-3 text-right font-bold text-success font-mono">{formatRp(p.total_margin)}</td>
+                          <td className="p-3 pl-4 font-mono text-[0.6875rem] text-on-surface-variant whitespace-nowrap">{p.barcode}</td>
+                          <td className="p-3 font-semibold text-on-surface">
+                            <div className="min-w-[140px] max-w-[240px] line-clamp-2 break-words" title={p.name}>{p.name}</div>
+                          </td>
+                          <td className="p-3 capitalize text-on-surface-variant">
+                            <div className="max-w-[9rem] truncate" title={p.category}>{p.category}</div>
+                          </td>
+                          <td className="p-3 text-center font-mono font-bold whitespace-nowrap">{Number(p.total_qty)} {p.unit}</td>
+                          <td className="p-3 text-right font-semibold font-mono whitespace-nowrap">{formatRp(p.total_revenue)}</td>
+                          <td className="p-3 text-right font-bold text-success font-mono whitespace-nowrap">{formatRp(p.total_margin)}</td>
                           <td className="p-3">
                             <div className="flex flex-col items-center gap-1 min-w-20">
                               <span className="bg-success-container text-on-success-container border border-success/25 px-2 py-0.5 rounded text-[0.6875rem] font-bold font-mono">
@@ -916,17 +920,17 @@ export default function ReportsPage() {
                     </div>
                     <div className="flex flex-col gap-1.5">
                       {netProfit.shrinkage_details.map((d, i) => (
-                        <div key={i} className="flex items-center justify-between bg-surface-dim border border-outline-variant/60 rounded-lg px-3 py-2 text-sm">
-                          <div className="flex items-center gap-2">
-                            <span className={`px-1.5 py-0.5 rounded text-[0.6875rem] font-medium border ${
+                        <div key={i} className="flex items-center justify-between gap-2 bg-surface-dim border border-outline-variant/60 rounded-lg px-3 py-2 text-sm">
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
+                            <span className={`px-1.5 py-0.5 rounded text-[0.6875rem] font-medium border shrink-0 whitespace-nowrap ${
                               d.type === 'expired' ? 'bg-warning-container text-on-warning-container border-warning/25'
                               : d.type === 'stolen' ? 'bg-error-container text-on-error-container border-error/25'
                               : 'bg-warning-container text-on-warning-container border-warning/25'
                             }`}>{formatShrinkageType(d.type)}</span>
-                            <span className="text-on-surface font-medium">{d.product_name}</span>
-                            <span className="text-on-surface-variant text-xs">({d.qty} unit)</span>
+                            <span className="text-on-surface font-medium min-w-0 truncate" title={d.product_name}>{d.product_name}</span>
+                            <span className="text-on-surface-variant text-xs shrink-0 whitespace-nowrap">({d.qty} unit)</span>
                           </div>
-                          <span className="text-error font-semibold font-mono text-xs tabular-nums">−{formatRp(d.loss)}</span>
+                          <span className="text-error font-semibold font-mono text-xs tabular-nums shrink-0 whitespace-nowrap">−{formatRp(d.loss)}</span>
                         </div>
                       ))}
                     </div>

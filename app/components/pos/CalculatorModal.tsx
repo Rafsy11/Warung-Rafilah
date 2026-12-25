@@ -221,11 +221,11 @@ export default function CalculatorModal({ isOpen, onClose }: CalculatorModalProp
           {/* Screen Display */}
           <output id="calculator-display-output" className="p-4 flex flex-col justify-end items-end bg-surface-dim border-b border-outline-variant min-h-24 select-all font-mono block">
             {equation && (
-              <span id="calculator-equation-text" className="text-xs text-on-surface-variant tracking-tight font-medium break-all max-w-full truncate block">
+              <span id="calculator-equation-text" className="text-xs text-on-surface-variant tracking-tight font-medium break-all max-w-full block text-right">
                 {equation}
               </span>
             )}
-            <span id="calculator-result-text" className="text-3xl font-bold text-on-surface tracking-tight tabular-nums mt-1 truncate max-w-full block">
+            <span id="calculator-result-text" className="text-3xl font-bold text-on-surface tracking-tight tabular-nums mt-1 max-w-full overflow-x-auto whitespace-nowrap block text-right">
               {display.toLocaleString()}
             </span>
           </output>

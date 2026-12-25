@@ -511,10 +511,10 @@ export default function AppShell({
     <div id="pos-main-layout" role="application" className="bg-background text-on-background h-[100dvh] w-[100dvw] overflow-hidden flex flex-col select-none">
 
       {/* Top Navigation Header */}
-      <header id="pos-header" role="banner" className="print-hidden bg-surface-container flex justify-between items-center w-full px-3 sm:px-5 border-b border-outline-variant shrink-0 z-50 transition-colors duration-150">
-        <div className="flex items-center flex-wrap gap-2.5 sm:gap-4 max-w-full">
+      <header id="pos-header" role="banner" className="print-hidden bg-surface-container flex justify-between items-center gap-2 w-full px-3 sm:px-4 lg:px-5 border-b border-outline-variant shrink-0 z-50 transition-colors duration-150 overflow-x-clip">
+        <div className="flex items-center gap-2 sm:gap-3 lg:gap-4 min-w-0 flex-1">
           {/* Fahinex Brand Lockup + Merchant Context */}
-          <div id="brand-identity" className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
+          <div id="brand-identity" className="flex items-center gap-2 sm:gap-3 min-w-0">
             <span className="pos-desktop-only inline-flex">
               <FahinexLogo variant="horizontal" tone="auto" size="sm" />
             </span>
@@ -524,7 +524,11 @@ export default function AppShell({
 
             <div className="h-5 w-px bg-outline-variant shrink-0" aria-hidden="true" />
 
-            <h1 id="brand-title" className="font-heading text-xs sm:text-[0.8125rem] font-semibold tracking-[-0.01em] text-on-surface leading-snug whitespace-nowrap truncate max-w-[140px] sm:max-w-[180px]">
+            <h1
+              id="brand-title"
+              title={storeSettings.store_name}
+              className="font-heading text-xs sm:text-[0.8125rem] font-semibold tracking-[-0.01em] text-on-surface leading-snug truncate max-w-[11rem] sm:max-w-[14rem] lg:max-w-[180px]"
+            >
               {storeSettings.store_name}
             </h1>
           </div>
@@ -582,7 +586,7 @@ export default function AppShell({
         <div
           id="header-tools-actions"
           data-header-menu-open={showUtilityMenu || showUserDropdown ? 'true' : undefined}
-          className="flex items-center flex-wrap gap-1.5 sm:gap-2 shrink-0 max-w-full"
+          className="flex items-center gap-1 sm:gap-1.5 lg:gap-2 shrink-0"
         >
           <time id="pos-header-clock" className="hidden xl:block font-mono text-on-surface-variant text-xs font-medium tabular-nums pr-2">
             {time}
@@ -892,23 +896,35 @@ export default function AppShell({
                 onKeyDown={(e) => handleMenuKeyDown(e, 'user')}
                 className="fahinex-popover-menu w-60 z-50"
               >
-                <div className="px-3.5 py-2.5 border-b border-outline-variant">
-                  <div className="text-xs font-semibold text-on-surface truncate">
+                <div className="px-3.5 py-2.5 border-b border-outline-variant min-w-0">
+                  <div
+                    className="text-xs font-semibold text-on-surface truncate"
+                    title={userProfile?.full_name || (userRole === 'owner' ? 'Pemilik' : userRole === 'warehouse' ? 'Gudang' : 'Kasir')}
+                  >
                     {userProfile?.full_name || (userRole === 'owner' ? 'Pemilik' : userRole === 'warehouse' ? 'Gudang' : 'Kasir')}
                   </div>
                   {userProfile?.username && (
-                    <div className="text-[0.6875rem] font-mono text-on-surface-variant truncate mt-0.5">
+                    <div
+                      className="text-[0.6875rem] font-mono text-on-surface-variant truncate mt-0.5"
+                      title={`@${userProfile.username}`}
+                    >
                       @{userProfile.username}
                     </div>
                   )}
                   {userProfile?.email && (
-                    <div className="text-[0.6875rem] text-on-surface-variant truncate">
+                    <div
+                      className="text-[0.6875rem] text-on-surface-variant truncate"
+                      title={userProfile.email}
+                    >
                       {userProfile.email}
                     </div>
                   )}
                   {resolvedSubscription?.plan_label && (
-                    <div className="mt-1.5 inline-flex items-center px-1.5 py-0.5 rounded border border-outline-variant bg-surface-container-high text-[0.6875rem] font-medium text-on-surface">
-                      Paket {resolvedSubscription.plan_label}
+                    <div
+                      className="mt-1.5 inline-flex max-w-full items-center px-1.5 py-0.5 rounded border border-outline-variant bg-surface-container-high text-[0.6875rem] font-medium text-on-surface"
+                      title={`Paket ${resolvedSubscription.plan_label}`}
+                    >
+                      <span className="truncate">Paket {resolvedSubscription.plan_label}</span>
                     </div>
                   )}
                 </div>
@@ -937,7 +953,7 @@ export default function AppShell({
                               : 'text-on-surface hover:bg-surface-container-low font-medium'
                           }`}
                         >
-                          <span className="truncate">{outlet.name}</span>
+                          <span className="min-w-0 truncate" title={outlet.name}>{outlet.name}</span>
                           {isCurrent && <Check size={14} className="text-signal-teal shrink-0" aria-hidden="true" />}
                         </button>
                       );

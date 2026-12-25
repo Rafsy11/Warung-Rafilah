@@ -135,7 +135,9 @@
     el.serialFields.classList.toggle('hidden', transport !== 'serial');
     if (el.summaryPrinterMeta) {
       var labelMap = { spooler: 'OS Spooler', tcp: 'LAN TCP/IP', serial: 'Serial / COM' };
-      el.summaryPrinterMeta.textContent = labelMap[transport] || 'Spooler / LAN / Serial';
+      var metaLabel = labelMap[transport] || 'Spooler / LAN / Serial';
+      el.summaryPrinterMeta.textContent = metaLabel;
+      el.summaryPrinterMeta.setAttribute('title', metaLabel);
     }
   }
 
@@ -244,7 +246,9 @@
     el.kioskShortcutGuard.checked = kiosk.kiosk_shortcut_guard !== false;
     el.btnToggleKiosk.textContent = kiosk.kiosk_mode ? 'Keluar Kiosk' : 'Aktifkan Kiosk';
     if (el.kioskPinStatus) {
-      el.kioskPinStatus.textContent = kioskPinConfigured ? 'PIN aktif' : 'PIN belum diatur';
+      var pinLabel = kioskPinConfigured ? 'PIN aktif' : 'PIN belum diatur';
+      el.kioskPinStatus.textContent = pinLabel;
+      el.kioskPinStatus.setAttribute('title', pinLabel);
     }
   }
 

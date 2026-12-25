@@ -176,6 +176,10 @@
       font-weight: 700;
       line-height: 1.2;
       word-break: break-word;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
     }
 
     .cd-line2 {
@@ -233,6 +237,19 @@
       gap: 12px;
       font-size: 12px;
       color: var(--muted);
+      min-width: 0;
+    }
+
+    #cd-footer-store {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    #cd-footer-state {
+      flex-shrink: 0;
+      white-space: nowrap;
     }
   </style>
 </head>
@@ -333,7 +350,9 @@
         if (!cleaned) return;
         currentStoreName = cleaned;
         storeNameEl.textContent = cleaned;
+        storeNameEl.setAttribute('title', cleaned);
         footerStoreEl.textContent = cleaned;
+        footerStoreEl.setAttribute('title', cleaned);
         document.title = cleaned + ' — Layar Pelanggan';
       }
 
@@ -349,6 +368,7 @@
         statusEl.dataset.state = statusText === 'TERPUTUS' ? 'disconnected' : 'standby';
         contextEl.textContent = 'Selamat Datang';
         line1El.textContent = 'Silakan serahkan barang ke kasir';
+        line1El.removeAttribute('title');
         line2El.textContent = 'Total belanja akan tampil di layar ini';
         connHintEl.textContent = hintText || 'Menunggu pemindaian dari terminal kasir...';
         footerStateEl.textContent = statusText === 'TERPUTUS' ? 'Terputus dari kasir' : 'Siaga · Menunggu transaksi';
@@ -376,14 +396,18 @@
 
         if (p.line1 || p.line2) {
           contextEl.textContent = isPaid ? 'Terima Kasih' : 'Informasi Transaksi';
-          line1El.textContent = p.line1 ? String(p.line1) : ' ';
+          var l1 = p.line1 ? String(p.line1) : ' ';
+          line1El.textContent = l1;
+          line1El.setAttribute('title', l1.trim());
           line2El.textContent = p.line2 ? String(p.line2) : ' ';
           connHintEl.textContent = isPaid
             ? 'Terima kasih telah berbelanja di ' + currentStoreName + '.'
             : '';
         } else if (p.item_name) {
           contextEl.textContent = 'Item Dipindai';
-          line1El.textContent = String(p.item_name);
+          var itemStr = String(p.item_name);
+          line1El.textContent = itemStr;
+          line1El.setAttribute('title', itemStr);
           line2El.textContent = p.item_price !== null && p.item_price !== undefined
             ? formatRp(p.item_price)
             : '';

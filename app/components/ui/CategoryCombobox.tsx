@@ -242,11 +242,14 @@ export default function CategoryCombobox({
                     : 'text-on-surface hover:bg-surface-container-low'
                 }`}
               >
-                <span className="flex items-center gap-2 min-w-0 truncate">
+                <span className="flex items-center gap-2 min-w-0">
                   {entry.kind === 'create' && (
                     <Plus size={14} className="text-primary shrink-0" aria-hidden="true" />
                   )}
-                  <span className={`truncate ${entry.kind === 'create' ? 'font-medium text-primary' : ''}`}>
+                  <span
+                    className={`min-w-0 truncate ${entry.kind === 'create' ? 'font-medium text-primary' : ''}`}
+                    title={entry.label}
+                  >
                     {entry.label}
                   </span>
                 </span>

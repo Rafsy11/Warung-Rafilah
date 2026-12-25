@@ -234,7 +234,7 @@ export default function BottomNav({
                             : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:text-on-surface'
                         }`}
                       >
-                        <span className="truncate max-w-[11rem]">{outlet.name}</span>
+                        <span className="min-w-0 truncate max-w-[11rem]" title={outlet.name}>{outlet.name}</span>
                         {isCurrent && <Check size={13} className="text-signal-teal shrink-0" aria-hidden="true" />}
                       </button>
                     );

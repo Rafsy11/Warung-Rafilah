@@ -2092,9 +2092,9 @@ export default function StoreSettingsTab({
                       key={branch.id}
                       className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-lg bg-surface-dim border border-outline-variant"
                     >
-                      <div className="flex flex-col min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-xs font-semibold text-on-surface truncate">
+                      <div className="flex flex-col flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                          <span className="text-xs font-semibold text-on-surface min-w-0 max-w-full truncate" title={branch.name}>
                             {branch.name}
                           </span>
                           {branch.is_default && (
@@ -2114,7 +2114,10 @@ export default function StoreSettingsTab({
                           )}
                         </div>
                         {(branch.address || branch.phone) && (
-                          <span className="text-[0.6875rem] text-on-surface-variant mt-0.5 truncate">
+                          <span
+                            className="text-[0.6875rem] text-on-surface-variant mt-0.5 truncate"
+                            title={[branch.address, branch.phone].filter(Boolean).join(' · ')}
+                          >
                             {[branch.address, branch.phone].filter(Boolean).join(' · ')}
                           </span>
                         )}

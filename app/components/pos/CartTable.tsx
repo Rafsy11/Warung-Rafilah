@@ -556,21 +556,24 @@ export default function CartTable({
                             : 'hover:bg-surface-container-high text-on-surface'
                         } ${unavailable && !isSelected ? 'opacity-65' : ''}`}
                       >
-                        <div className="flex flex-col min-w-0">
-                          <span className="font-semibold text-xs truncate">{p.name}</span>
-                          <span className={`font-mono text-[0.6875rem] ${
+                        <div className="flex flex-col min-w-0 flex-1">
+                          <span className="font-semibold text-xs truncate" title={p.name}>{p.name}</span>
+                          <span className={`font-mono text-[0.6875rem] flex items-center gap-1 min-w-0 ${
                             isSelected
                               ? 'text-on-primary/90'
                               : unavailable
                               ? 'text-error font-medium'
                               : 'text-on-surface-variant'
                           }`}>
-                            {p.barcode} ·{' '}
-                            {stockInfo.maxStock <= 0
-                              ? 'Stok habis'
-                              : remaining <= 0
-                              ? `Maks di keranjang (${stockInfo.maxStock})`
-                              : `Sisa: ${remaining}${stockInfo.autoConvertStock > 0 ? ` (+${stockInfo.autoConvertStock} pecah)` : ''}`}
+                            <span className="truncate" title={p.barcode}>{p.barcode}</span>
+                            <span className="shrink-0">
+                              ·{' '}
+                              {stockInfo.maxStock <= 0
+                                ? 'Stok habis'
+                                : remaining <= 0
+                                ? `Maks di keranjang (${stockInfo.maxStock})`
+                                : `Sisa: ${remaining}${stockInfo.autoConvertStock > 0 ? ` (+${stockInfo.autoConvertStock} pecah)` : ''}`}
+                            </span>
                           </span>
                         </div>
                         <span className={`font-mono font-semibold text-xs shrink-0 tabular-nums ${isSelected ? 'text-on-primary' : 'text-on-surface'}`}>
@@ -589,13 +592,15 @@ export default function CartTable({
                     resetCustomModal(inputValue.trim());
                     setShowCustomModal(true);
                   }}
-                  className="w-full text-left px-3 py-2 bg-surface-container-low hover:bg-surface-container-high text-on-surface rounded-md transition-colors flex items-center justify-between cursor-pointer"
+                  className="w-full text-left px-3 py-2 bg-surface-container-low hover:bg-surface-container-high text-on-surface rounded-md transition-colors flex items-center justify-between gap-2 cursor-pointer"
                 >
-                  <div className="flex flex-col">
-                    <span className="font-semibold text-xs">Produk &quot;{inputValue.trim()}&quot; tidak ditemukan</span>
+                  <div className="flex flex-col min-w-0 flex-1">
+                    <span className="font-semibold text-xs truncate" title={inputValue.trim()}>
+                      Produk &quot;{inputValue.trim()}&quot; tidak ditemukan
+                    </span>
                     <span className="text-[0.6875rem] text-on-surface-variant">Klik untuk tambah sebagai item manual</span>
                   </div>
-                  <Plus size={15} className="text-on-surface-variant" aria-hidden="true" />
+                  <Plus size={15} className="text-on-surface-variant shrink-0" aria-hidden="true" />
                 </button>
               </div>
             ) : null}
@@ -792,22 +797,26 @@ export default function CartTable({
                 <article className={`cart-card-view flex-col p-3 px-4 gap-2 border-b border-outline-variant/40 transition-colors ${
                   isSelected ? 'bg-surface-container-high' : 'bg-surface-container-low/40'
                 }`}>
-                  <div className="flex justify-between items-start">
-                    <div className="flex flex-col min-w-0 pr-2">
+                  <div className="flex justify-between items-start gap-2">
+                    <div className="flex flex-col min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="font-semibold text-sm text-on-surface leading-snug">{item.name}</span>
+                        <span className="font-semibold text-sm text-on-surface leading-snug line-clamp-2 break-words" title={item.name}>
+                          {item.name}
+                        </span>
                         {item.appliedTierName && (
-                          <span className="inline-flex items-center gap-1 text-xs text-success font-medium">
-                            <Tag size={11} aria-hidden="true" />
-                            <span>{item.appliedTierName}</span>
+                          <span className="inline-flex items-center gap-1 text-xs text-success font-medium max-w-[9rem]" title={item.appliedTierName}>
+                            <Tag size={11} className="shrink-0" aria-hidden="true" />
+                            <span className="truncate">{item.appliedTierName}</span>
                           </span>
                         )}
                       </div>
-                      <div className="flex items-center gap-2 flex-wrap mt-0.5">
-                        <span className="font-mono text-xs text-on-surface-variant">{item.barcode}</span>
+                      <div className="flex items-center gap-1.5 flex-wrap mt-0.5 min-w-0">
+                        <span className="font-mono text-xs text-on-surface-variant truncate max-w-[11rem]" title={item.barcode}>
+                          {item.barcode}
+                        </span>
                         {stockHintText && (
                           <span
-                            className={`font-mono text-[0.6875rem] font-medium ${
+                            className={`font-mono text-[0.6875rem] font-medium shrink-0 ${
                               isOutOfStock
                                 ? 'text-error'
                                 : isAtMax
@@ -830,13 +839,13 @@ export default function CartTable({
                       <Trash2 size={15} />
                     </button>
                   </div>
-                  <div className="flex justify-between items-center mt-1 pt-1.5 border-t border-outline-variant/30">
-                    <span className="font-mono text-xs text-on-surface-variant font-medium tabular-nums">
+                  <div className="flex flex-wrap justify-between items-center gap-2 mt-1 pt-1.5 border-t border-outline-variant/30">
+                    <span className="font-mono text-xs text-on-surface-variant font-medium tabular-nums whitespace-nowrap shrink-0">
                       Rp {item.price.toLocaleString('id-ID')}
                     </span>
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2.5 ml-auto">
                       {onChangeQty ? (
-                        <div className="flex items-center bg-surface-container border border-outline-variant rounded-lg p-0.5">
+                        <div className="flex items-center bg-surface-container border border-outline-variant rounded-lg p-0.5 shrink-0">
                           <button
                             type="button"
                             aria-disabled={isAtMin}
@@ -875,9 +884,9 @@ export default function CartTable({
                           </button>
                         </div>
                       ) : (
-                        <span className="font-mono font-semibold text-on-surface bg-surface-container-high px-2 py-0.5 rounded-md text-xs tabular-nums">{item.qty}</span>
+                        <span className="font-mono font-semibold text-on-surface bg-surface-container-high px-2 py-0.5 rounded-md text-xs tabular-nums shrink-0">{item.qty}</span>
                       )}
-                      <span className="font-mono font-bold text-sm text-on-surface min-w-[74px] text-right tabular-nums">
+                      <span className="font-mono font-bold text-sm text-on-surface text-right tabular-nums whitespace-nowrap shrink-0">
                         Rp {item.subtotal.toLocaleString('id-ID')}
                       </span>
                     </div>
@@ -907,16 +916,16 @@ export default function CartTable({
                       />
                     )}
                   </div>
-                  <div className="min-w-0 font-mono text-xs text-on-surface-variant truncate flex items-center gap-1.5">
-                    <span className="truncate">{item.barcode}</span>
+                  <div className="min-w-0 font-mono text-xs text-on-surface-variant flex items-center gap-1.5">
+                    <span className="truncate" title={item.barcode}>{item.barcode}</span>
                   </div>
                   <div className="min-w-0 text-on-surface flex flex-col">
-                    <span className="truncate font-semibold text-xs sm:text-sm">{item.name}</span>
+                    <span className="truncate font-semibold text-xs sm:text-sm" title={item.name}>{item.name}</span>
                     <div className="flex items-center gap-2 flex-wrap">
                       {item.appliedTierName && (
-                        <span className="inline-flex items-center gap-1 text-xs text-success font-medium">
-                          <Tag size={11} aria-hidden="true" />
-                          <span>{item.appliedTierName}</span>
+                        <span className="inline-flex items-center gap-1 text-xs text-success font-medium max-w-[9rem]" title={item.appliedTierName}>
+                          <Tag size={11} className="shrink-0" aria-hidden="true" />
+                          <span className="truncate">{item.appliedTierName}</span>
                         </span>
                       )}
                       {stockHintText && (
@@ -993,7 +1002,7 @@ export default function CartTable({
                     Rp {item.price.toLocaleString('id-ID')}
                   </div>
                   <div className="text-right font-mono font-semibold text-xs sm:text-sm text-on-surface flex items-center justify-end gap-2 tabular-nums">
-                    <span className="truncate">Rp {item.subtotal.toLocaleString('id-ID')}</span>
+                    <span className="whitespace-nowrap shrink-0">Rp {item.subtotal.toLocaleString('id-ID')}</span>
                     <button
                       id={`btn-remove-item-${item.id}`}
                       type="button"
@@ -1239,11 +1248,11 @@ export default function CartTable({
                           } ${remaining <= 0 ? 'opacity-60' : ''}`}
                         >
                           <div className="min-w-0 flex-1">
-                            <div className="text-xs font-semibold truncate">{prod.name}</div>
-                            <div className="text-[11px] font-mono text-on-surface-variant truncate">
-                              {prod.barcode} ·{' '}
-                              <span className={remaining <= 0 ? 'text-error font-semibold' : ''}>
-                                {remaining <= 0 ? 'Stok habis' : `Sisa: ${remaining} ${prod.unit || 'pcs'}`}
+                            <div className="text-xs font-semibold truncate" title={prod.name}>{prod.name}</div>
+                            <div className="text-[11px] font-mono text-on-surface-variant flex items-center gap-1 min-w-0">
+                              <span className="truncate" title={prod.barcode}>{prod.barcode}</span>
+                              <span className={`shrink-0 ${remaining <= 0 ? 'text-error font-semibold' : ''}`}>
+                                · {remaining <= 0 ? 'Stok habis' : `Sisa: ${remaining} ${prod.unit || 'pcs'}`}
                               </span>
                             </div>
                           </div>
@@ -1260,13 +1269,16 @@ export default function CartTable({
 
             {selectedCatalogProduct && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-primary/10 border border-primary/25 px-2.5 py-1.5 text-[11px] text-on-surface">
-                <span className="inline-flex items-center gap-1.5 min-w-0">
+                <span className="inline-flex items-center gap-1.5 min-w-0 flex-wrap leading-snug">
                   <PackageCheck size={13} className="text-primary shrink-0" aria-hidden="true" />
-                  <span className="truncate">
-                    Terhubung ke katalog (<span className="font-mono">{selectedCatalogProduct.barcode}</span>) · Sisa{' '}
-                    <strong className="tabular-nums">
-                      {selectedCatalogRemainingStock ?? 0} {selectedCatalogProduct.unit || 'pcs'}
-                    </strong>
+                  <span className="min-w-0">
+                    Terhubung ke katalog (<span className="font-mono break-all">{selectedCatalogProduct.barcode}</span>) ·{' '}
+                    <span className="whitespace-nowrap">
+                      Sisa{' '}
+                      <strong className="tabular-nums">
+                        {selectedCatalogRemainingStock ?? 0} {selectedCatalogProduct.unit || 'pcs'}
+                      </strong>
+                    </span>
                   </span>
                 </span>
                 <button

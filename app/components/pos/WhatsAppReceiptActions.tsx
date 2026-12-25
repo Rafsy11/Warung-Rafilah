@@ -156,12 +156,12 @@ export default function WhatsAppReceiptActions({
       } flex flex-col gap-2.5 text-left`}
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-on-surface">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-on-surface shrink-0">
           <MessageSquare size={14} className="text-success shrink-0" aria-hidden="true" />
           <span>Kirim Struk Digital via WhatsApp</span>
         </div>
         {receipt.customer_name && (
-          <span className="text-[0.6875rem] font-medium text-on-surface-variant truncate">
+          <span className="text-[0.6875rem] font-medium text-on-surface-variant min-w-0 truncate" title={`Member: ${receipt.customer_name}`}>
             Member: {receipt.customer_name}
           </span>
         )}

@@ -75,7 +75,7 @@ export default function OnboardingChecklist({
           <span className="px-2 py-0.5 rounded-md bg-primary-container text-on-primary-container text-[0.6875rem] font-mono font-bold shrink-0">
             {completedCount}/{steps.length}
           </span>
-          <h2 className="font-heading text-xs sm:text-sm font-bold text-on-surface truncate">
+          <h2 className="font-heading text-xs sm:text-sm font-bold text-on-surface truncate" title="Panduan Mulai Cepat — Siapkan Toko Anda">
             Panduan Mulai Cepat — Siapkan Toko Anda
           </h2>
         </div>
@@ -109,11 +109,11 @@ export default function OnboardingChecklist({
                   <Circle size={16} className="text-on-surface-variant/60 shrink-0 mt-0.5" aria-hidden="true" />
                 )}
                 <div className="min-w-0">
-                  <div className={`text-xs font-semibold flex items-center gap-1.5 ${step.done ? 'line-through opacity-75' : ''}`}>
+                  <div className={`text-xs font-semibold flex items-center gap-1.5 min-w-0 ${step.done ? 'line-through opacity-75' : ''}`}>
                     <StepIcon size={13} className="text-primary shrink-0" aria-hidden="true" />
-                    <span className="truncate">{step.label}</span>
+                    <span className="min-w-0 truncate" title={step.label}>{step.label}</span>
                   </div>
-                  <p className="text-[0.6875rem] text-on-surface-variant leading-snug mt-0.5 truncate">
+                  <p className="text-[0.6875rem] text-on-surface-variant leading-snug mt-0.5">
                     {step.hint}
                   </p>
                 </div>

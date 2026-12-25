@@ -465,7 +465,7 @@ export default function AdminWorkspace({
       <span className="shrink-0 flex items-center justify-center" aria-hidden="true">
         {item.icon}
       </span>
-      <span className={sidebarCollapsed ? 'lg:hidden' : 'truncate'}>
+      <span className={sidebarCollapsed ? 'lg:hidden' : 'min-w-0 truncate'} title={!sidebarCollapsed ? item.label : undefined}>
         {item.label}
       </span>
     </button>
@@ -478,7 +478,7 @@ export default function AdminWorkspace({
       className="flex-1 flex flex-col lg:flex-row gap-3.5 overflow-y-auto lg:overflow-hidden h-full w-full min-w-0"
     >
       {/* Collapsible Desktop Sidebar + Mobile Horizontal Scroller */}
-      <div className="relative flex flex-col lg:flex-row shrink-0 w-full lg:w-auto lg:h-full">
+      <div className="relative flex flex-col lg:flex-row shrink-0 min-w-0 w-full lg:w-auto lg:h-full">
         <nav
           id="admin-sidebar-nav"
           data-collapsed={sidebarCollapsed ? 'true' : 'false'}

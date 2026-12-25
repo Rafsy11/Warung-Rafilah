@@ -559,8 +559,14 @@
         'title',
         'Klik untuk pulihkan "' + entry.label + '" (' + itemCount + ' item · ' + formatRp(entry.total) + ')'
       );
-      restoreBtn.textContent =
-        entry.label + ' · ' + itemCount + ' item · ' + formatRp(entry.total);
+      var restoreLabel = document.createElement('span');
+      restoreLabel.className = 'held-cart-label';
+      restoreLabel.textContent = entry.label;
+      var restoreMeta = document.createElement('span');
+      restoreMeta.className = 'held-cart-meta';
+      restoreMeta.textContent = '· ' + itemCount + ' item · ' + formatRp(entry.total);
+      restoreBtn.appendChild(restoreLabel);
+      restoreBtn.appendChild(restoreMeta);
       restoreBtn.addEventListener('click', function () {
         if (state.cart.length > 0) {
           showToast('Selesaikan atau tahan keranjang aktif terlebih dahulu.', 'warning');
@@ -720,29 +726,54 @@
     renderCart();
   }
 
+  function setOfflineBadgeLabel(text) {
+    if (!el.offlineModeBadge) return;
+    var labelSpan =
+      typeof el.offlineModeBadge.querySelector === 'function'
+        ? el.offlineModeBadge.querySelector('.offline-label-long')
+        : null;
+    if (labelSpan) {
+      labelSpan.textContent = text;
+    } else {
+      el.offlineModeBadge.textContent = text;
+    }
+    el.offlineModeBadge.setAttribute('title', text);
+  }
+
   function renderHeader() {
     var storeName =
       (state.storeSettings && state.storeSettings.store_name) ||
       (state.activeScope && state.activeScope.tenant_name) ||
       'Fahinex POS';
     el.storeTitle.textContent = storeName;
+    if (typeof el.storeTitle.setAttribute === 'function') {
+      el.storeTitle.setAttribute('title', storeName);
+    }
 
     var userLabel = 'Kasir';
     var outletLabel = '';
     if (state.paired && state.activeScope) {
       outletLabel = state.activeScope.outlet_name || state.activeScope.outlet_id || '';
       userLabel = state.activeScope.full_name || state.activeScope.username || 'Kasir';
-      el.scopeSubtitle.textContent = outletLabel + ' · ' + userLabel;
-      if (el.userProfilePill) {
-        el.userProfilePill.setAttribute('title', outletLabel + ' · ' + userLabel);
+      var subtitleText = outletLabel + ' · ' + userLabel;
+      el.scopeSubtitle.textContent = subtitleText;
+      if (typeof el.scopeSubtitle.setAttribute === 'function') {
+        el.scopeSubtitle.setAttribute('title', subtitleText);
       }
-      el.offlineModeBadge.textContent = 'Offline · Tunai';
+      if (el.userProfilePill) {
+        el.userProfilePill.setAttribute('title', subtitleText);
+      }
+      setOfflineBadgeLabel('Offline · Tunai');
     } else {
-      el.scopeSubtitle.textContent = 'Belum dipasangkan · Mode manual';
+      var unpairSub = 'Belum dipasangkan · Mode manual';
+      el.scopeSubtitle.textContent = unpairSub;
+      if (typeof el.scopeSubtitle.setAttribute === 'function') {
+        el.scopeSubtitle.setAttribute('title', unpairSub);
+      }
       if (el.userProfilePill) {
         el.userProfilePill.setAttribute('title', 'Belum dipasangkan — klik untuk menu akun');
       }
-      el.offlineModeBadge.textContent = 'Offline · Tunai';
+      setOfflineBadgeLabel('Offline · Tunai');
     }
 
     var pendingTotal = getScopePendingCount();
@@ -753,24 +784,39 @@
       0;
 
     if (el.accountFullName) {
-      el.accountFullName.textContent = state.paired ? userLabel : 'Belum Login';
+      var fullNameText = state.paired ? userLabel : 'Belum Login';
+      el.accountFullName.textContent = fullNameText;
+      if (typeof el.accountFullName.setAttribute === 'function') {
+        el.accountFullName.setAttribute('title', fullNameText);
+      }
     }
     if (el.accountMetaLine) {
+      var metaText = '';
       if (state.paired && state.activeScope) {
         var uname = state.activeScope.username ? '@' + state.activeScope.username : '';
-        el.accountMetaLine.textContent = [uname, outletLabel].filter(Boolean).join(' · ');
+        metaText = [uname, outletLabel].filter(Boolean).join(' · ');
       } else {
-        el.accountMetaLine.textContent = 'Mode kasir offline lokal (manual)';
+        metaText = 'Mode kasir offline lokal (manual)';
+      }
+      el.accountMetaLine.textContent = metaText;
+      if (typeof el.accountMetaLine.setAttribute === 'function') {
+        el.accountMetaLine.setAttribute('title', metaText);
       }
     }
     if (el.accountEmailLine) {
       var email = state.activeScope && state.activeScope.user_email;
       el.accountEmailLine.textContent = email || '';
+      if (typeof el.accountEmailLine.setAttribute === 'function') {
+        el.accountEmailLine.setAttribute('title', email || '');
+      }
       el.accountEmailLine.classList.toggle('hidden', !email);
     }
     if (el.accountPlanBadge) {
       var planLabel = state.activeScope && state.activeScope.plan_label;
       el.accountPlanBadge.textContent = planLabel || '';
+      if (typeof el.accountPlanBadge.setAttribute === 'function') {
+        el.accountPlanBadge.setAttribute('title', planLabel || '');
+      }
       el.accountPlanBadge.classList.toggle('hidden', !planLabel);
     }
     if (el.accountPendingBadge) {
@@ -796,6 +842,9 @@
 
     if (el.userDisplayName) {
       el.userDisplayName.textContent = userLabel;
+      if (typeof el.userDisplayName.setAttribute === 'function') {
+        el.userDisplayName.setAttribute('title', userLabel);
+      }
     }
     if (el.userInitials) {
       var words = String(userLabel).trim().split(/\s+/);
@@ -837,8 +886,9 @@
     var pills = cats.map(function (cat) {
       var b = document.createElement('button');
       b.type = 'button';
-      b.className = 'cat-pill';
+      b.className = 'cat-pill chip-ellipsis-expand';
       b.setAttribute('aria-pressed', cat === state.catalogCategory ? 'true' : 'false');
+      b.setAttribute('title', cat);
       b.textContent = cat;
       b.addEventListener('click', function () {
         state.catalogCategory = cat;
@@ -909,6 +959,7 @@
       var title = document.createElement('span');
       title.className = 'quick-pick-name';
       title.textContent = prod.name;
+      title.setAttribute('title', prod.name);
       top.appendChild(title);
 
       if (inCartQty > 0) {
@@ -1003,9 +1054,11 @@
       missBtn.type = 'button';
       missBtn.className = 'search-option';
       var leftMiss = document.createElement('div');
+      leftMiss.className = 'search-option-left';
       var missTitle = document.createElement('div');
       missTitle.style.fontWeight = '600';
       missTitle.style.fontSize = '0.75rem';
+      missTitle.style.overflowWrap = 'anywhere';
       missTitle.textContent = 'Produk "' + query + '" tidak ditemukan';
       var missSub = document.createElement('div');
       missSub.className = 'search-option-meta';
@@ -1043,11 +1096,11 @@
       }
 
       var left = document.createElement('div');
-      left.style.minWidth = '0';
+      left.className = 'search-option-left';
       var nameEl = document.createElement('div');
-      nameEl.style.fontWeight = '600';
-      nameEl.style.fontSize = '0.75rem';
+      nameEl.className = 'search-option-name';
       nameEl.textContent = prod.name;
+      nameEl.setAttribute('title', prod.name);
       var metaEl = document.createElement('div');
       metaEl.className = 'search-option-meta';
       metaEl.textContent =
@@ -1058,9 +1111,7 @@
       left.appendChild(metaEl);
 
       var priceEl = document.createElement('span');
-      priceEl.className = 'mono';
-      priceEl.style.fontSize = '0.75rem';
-      priceEl.style.fontWeight = '600';
+      priceEl.className = 'mono search-option-price';
       priceEl.textContent = formatRp(Number(prod.sell_price || 0));
 
       opt.appendChild(left);
@@ -1289,13 +1340,16 @@
 
       var barcodeCol = document.createElement('div');
       barcodeCol.className = 'cart-row-barcode';
-      barcodeCol.textContent = item.is_manual ? 'MANUAL' : item.barcode || '—';
+      var barcodeText = item.is_manual ? 'MANUAL' : item.barcode || '—';
+      barcodeCol.textContent = barcodeText;
+      barcodeCol.setAttribute('title', barcodeText);
 
       var nameCol = document.createElement('div');
       nameCol.className = 'cart-row-name-wrap';
       var nameEl = document.createElement('span');
       nameEl.className = 'cart-row-name';
       nameEl.textContent = item.name;
+      nameEl.setAttribute('title', item.name);
       nameCol.appendChild(nameEl);
 
       var badges = document.createElement('div');
@@ -1304,12 +1358,15 @@
         var tierSpan = document.createElement('span');
         tierSpan.className = 'cart-tier-tag';
         tierSpan.textContent = item.appliedTierName;
+        tierSpan.setAttribute('title', item.appliedTierName);
         badges.appendChild(tierSpan);
       }
       if (item.activeDiscount) {
         var promoSpan = document.createElement('span');
         promoSpan.className = 'cart-tier-tag';
-        promoSpan.textContent = 'Promo: ' + item.activeDiscount.name;
+        var promoText = 'Promo: ' + item.activeDiscount.name;
+        promoSpan.textContent = promoText;
+        promoSpan.setAttribute('title', promoText);
         badges.appendChild(promoSpan);
       }
       if (hasCap) {
@@ -1410,6 +1467,7 @@
       var mName = document.createElement('div');
       mName.className = 'cart-row-name';
       mName.textContent = item.name;
+      mName.setAttribute('title', item.name);
       var mDel = document.createElement('button');
       mDel.type = 'button';
       mDel.className = 'cart-del-btn';
@@ -1953,7 +2011,7 @@
         card.appendChild(head);
 
         var itemsSummary = document.createElement('div');
-        itemsSummary.className = 'hint';
+        itemsSummary.className = 'hint outbox-items-summary';
         var itemNames =
           entry.receipt_snapshot && Array.isArray(entry.receipt_snapshot.items)
             ? entry.receipt_snapshot.items
@@ -1963,6 +2021,7 @@
                 .join(', ')
             : '';
         itemsSummary.textContent = itemNames;
+        itemsSummary.setAttribute('title', itemNames);
         card.appendChild(itemsSummary);
 
         if (entry.last_error) {

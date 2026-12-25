@@ -183,8 +183,15 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
               Hanya Lihat
             </span>
           </div>
-          <p className="text-xs text-on-surface-variant mt-0.5 truncate">
-            {outletName ? `Cabang: ${outletName} · ` : ''}
+          <p className="text-xs text-on-surface-variant mt-0.5 leading-snug" title={outletName ? `Cabang: ${outletName}` : undefined}>
+            {outletName ? (
+              <>
+                <span className="inline-block max-w-[14rem] truncate align-bottom" title={outletName}>
+                  Cabang: {outletName}
+                </span>{' '}
+                ·{' '}
+              </>
+            ) : null}
             Pantau jumlah stok, barang menipis, habis, dan mendekati kedaluwarsa secara real-time.
           </p>
         </div>
@@ -361,9 +368,9 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
                 return (
                   <div key={prod.id} className="p-3.5 flex flex-col gap-2">
                     <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-on-surface break-words">{prod.name}</p>
-                        <p className="text-[0.6875rem] font-mono text-on-surface-variant">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-on-surface break-words line-clamp-2" title={prod.name}>{prod.name}</p>
+                        <p className="text-[0.6875rem] font-mono text-on-surface-variant truncate" title={`${prod.barcode} · ${prod.category || 'Umum'}`}>
                           {prod.barcode} · {prod.category || 'Umum'}
                         </p>
                       </div>
@@ -409,9 +416,15 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
                     const daysExp = getDaysUntilExpiry(prod.nearest_expiry_date);
                     return (
                       <tr key={prod.id} className="fahinex-deferred-row hover:bg-surface-container-high/50 transition-colors">
-                        <td className="p-3 pl-4 font-mono text-xs text-on-surface-variant">{prod.barcode}</td>
-                        <td className="p-3 font-semibold">{prod.name}</td>
-                        <td className="p-3 text-xs text-on-surface-variant">{prod.category || 'Umum'}</td>
+                        <td className="p-3 pl-4 font-mono text-xs text-on-surface-variant">
+                          <div className="max-w-[9rem] truncate" title={prod.barcode}>{prod.barcode}</div>
+                        </td>
+                        <td className="p-3 font-semibold">
+                          <div className="max-w-[16rem] truncate" title={prod.name}>{prod.name}</div>
+                        </td>
+                        <td className="p-3 text-xs text-on-surface-variant">
+                          <div className="max-w-[9rem] truncate" title={prod.category || 'Umum'}>{prod.category || 'Umum'}</div>
+                        </td>
                         <td className="p-3 text-right font-mono font-semibold tabular-nums">
                           {Number(prod.stock_qty)} {prod.unit}
                         </td>
