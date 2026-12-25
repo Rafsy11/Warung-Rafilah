@@ -8,6 +8,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { uuid_ossp } from '@electric-sql/pglite/contrib/uuid_ossp';
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
+import NativePg from 'pg';
 import { NextRequest } from 'next/server';
 import { migrate } from '../scripts/migrate.mjs';
 import { verifyUpgrade } from '../scripts/verify-upgrade.mjs';
@@ -30,7 +31,28 @@ import { GET as dailySummary } from '../app/api/sales/daily-summary/route';
 import { jakartaDate } from '../lib/date';
 
 test('P0 remediation: shift cash, OPEX drawer linkage, transfer summary, void/retur, schema assertion, and >1000 SKU pagination', async (t) => {
-  const pg = new PGlite({ extensions: { uuid_ossp, pgcrypto, pg_trgm } });
+  const nativeUrl = process.env.POS_TEST_DATABASE_URL;
+  if (nativeUrl && !/^\/pos_test_[a-z0-9_]+$/.test(new URL(nativeUrl).pathname)) {
+    throw new Error('Use an empty pos_test_* database only.');
+  }
+  const nativePool = nativeUrl ? new NativePg.Pool({ connectionString: nativeUrl, max: 12 }) : null;
+  const nativeClient = nativePool ? await nativePool.connect() : null;
+  const pg = nativeClient
+    ? {
+        async query(sql: string, params?: unknown[]) {
+          const r = await nativeClient.query(sql, params);
+          return { rows: r.rows, affectedRows: r.rowCount };
+        },
+        async exec(sql: string) {
+          const r = await nativeClient.query(sql);
+          return (Array.isArray(r) ? r : [r]).map(item => ({ rows: item.rows, affectedRows: item.rowCount }));
+        },
+        async close() {
+          nativeClient.release();
+          await nativePool!.end();
+        },
+      }
+    : new PGlite({ extensions: { uuid_ossp, pgcrypto, pg_trgm } });
   const client = {
     async query(sql: string, params?: unknown[]) {
       const result = params?.length ? await pg.query(sql, params) : (await pg.exec(sql)).at(-1)!;
@@ -44,11 +66,16 @@ test('P0 remediation: shift cash, OPEX drawer linkage, transfer summary, void/re
 
   const originalQuery = db.query;
   const originalConnect = db.connect;
-  db.query = client.query as typeof db.query;
-  db.connect = (async () => client) as unknown as typeof db.connect;
+  db.query = nativePool ? nativePool.query.bind(nativePool) : (client.query as typeof db.query);
+  db.connect = nativePool ? nativePool.connect.bind(nativePool) : ((async () => client) as unknown as typeof db.connect);
 
   const oldDir = await mkdtemp(path.join(tmpdir(), 'pos-p0-upgrade-'));
   try {
+    assert.equal(
+      (await client.query("SELECT to_regclass('warung.products') AS name")).rows[0].name,
+      null,
+      'Test database must be empty'
+    );
     await pg.exec("DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='pos_admin') THEN CREATE ROLE pos_admin; END IF; END $$;");
     await pg.exec(await readFile('../db/init/001_schema.sql', 'utf8'));
     await pg.exec(await readFile('../db/init/002_local_master_products.sql', 'utf8'));
@@ -485,10 +512,115 @@ test('P0 remediation: shift cash, OPEX drawer linkage, transfer summary, void/re
       assert.equal(pages, 3);
       assert.equal(collectedIds.size, count);
     });
+
+    await t.test(
+      'P0 concurrency: simultaneous void and cash_out serialize cleanly on PostgreSQL',
+      { skip: !nativePool },
+      async () => {
+        const stockBeforeRes = await client.query('SELECT stock_qty FROM warung.products WHERE id=$1', [prodId]);
+        const stockBefore = Number(stockBeforeRes.rows[0].stock_qty);
+
+        // Create one completed cash sale on cashierA's open shift
+        const saleRes = await checkout(
+          mkReq(
+            'http://localhost/api/sales',
+            'POST',
+            {
+              checkout_key: randomUUID(),
+              total_amount: 20000,
+              discount: 0,
+              payment_method: 'CASH',
+              payment_received: 20000,
+              change_given: 0,
+              items: [{ product_id: prodId, quantity: 2, unit_price: 10000, subtotal: 20000 }],
+            },
+            cashierA
+          )
+        );
+        assert.equal(saleRes.status, 201, await saleRes.clone().text());
+        const raceSaleId = (await saleRes.json()).saleId as string;
+
+        // 5 simultaneous void requests -> exactly 1 succeeds (200), 4 return 409, stock restores exactly +2
+        const voidResults = await Promise.all(
+          Array.from({ length: 5 }, (_, idx) =>
+            voidSale(
+              mkReq(
+                `http://localhost/api/sales/${raceSaleId}/void`,
+                'POST',
+                { reason: `Tes void paralel #${idx + 1}` },
+                ownerA
+              ),
+              { params: Promise.resolve({ id: raceSaleId }) }
+            )
+          )
+        );
+        const voidStatuses = voidResults.map(r => r.status);
+        assert.equal(voidStatuses.filter(s => s === 200).length, 1, `Expected 1x200, got ${voidStatuses}`);
+        assert.equal(voidStatuses.filter(s => s === 409).length, 4, `Expected 4x409, got ${voidStatuses}`);
+
+        const stockAfterRes = await client.query('SELECT stock_qty FROM warung.products WHERE id=$1', [prodId]);
+        assert.equal(Number(stockAfterRes.rows[0].stock_qty), stockBefore);
+
+        // Fresh cashier with dedicated open shift (startingCash = 50,000)
+        const raceStaffRes = await postStaff(
+          mkReq(
+            'http://localhost/api/staff',
+            'POST',
+            {
+              username: 'kasir_race',
+              full_name: 'Kasir Race',
+              role: 'cashier',
+              pin: '654321',
+              outlet_id: ownerA.outletId,
+            },
+            ownerA
+          )
+        );
+        assert.equal(raceStaffRes.status, 201, await raceStaffRes.clone().text());
+        const raceCashierId =
+          (await raceStaffRes.json()).user?.id ??
+          ((await client.query("SELECT id FROM core.users WHERE username='kasir_race'")).rows[0].id as string);
+        const raceCashier = {
+          userId: raceCashierId,
+          role: 'cashier',
+          tenantId: ownerA.tenantId,
+          outletId: ownerA.outletId,
+        };
+
+        const openRaceRes = await openShift(
+          mkReq('http://localhost/api/cashier-sessions/open', 'POST', { startingCash: 50000 }, raceCashier)
+        );
+        assert.equal(openRaceRes.status, 201, await openRaceRes.clone().text());
+
+        // 4 simultaneous cash_out requests of 30,000 against 50,000 drawer -> 1x201, 3x400, balance=20,000
+        const outResults = await Promise.all(
+          Array.from({ length: 4 }, () =>
+            postCashMovement(
+              mkReq(
+                'http://localhost/api/cashier-sessions/cash-movements',
+                'POST',
+                { movement_type: 'cash_out', amount: 30000, reason: 'Tes race cash out' },
+                raceCashier
+              )
+            )
+          )
+        );
+        const outStatuses = outResults.map(r => r.status);
+        assert.equal(outStatuses.filter(s => s === 201).length, 1, `Expected 1x201, got ${outStatuses}`);
+        assert.equal(outStatuses.filter(s => s === 400).length, 3, `Expected 3x400, got ${outStatuses}`);
+
+        const raceStatus = await (
+          await cashStatus(mkReq('http://localhost/api/cashier-sessions/cash-status', 'GET', undefined, raceCashier))
+        ).json();
+        assert.equal(raceStatus.current_cash, 20000);
+        assert.equal(raceStatus.total_cash_out, 30000);
+      }
+    );
   } finally {
     db.query = originalQuery;
     db.connect = originalConnect;
     await pg.close();
     await rm(oldDir, { recursive: true, force: true });
+    await db.end();
   }
 });
