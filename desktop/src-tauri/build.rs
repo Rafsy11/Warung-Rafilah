@@ -1,4 +1,16 @@
 fn main() {
+    for path in [
+        "../ui",
+        "../ui/pos.html",
+        "../ui/pos.css",
+        "../ui/pos-app.js",
+        "../ui/toast-engine.js",
+        "../ui/index.html",
+        "../ui/launcher.js",
+    ] {
+        println!("cargo:rerun-if-changed={path}");
+    }
+
     tauri_build::try_build(
         tauri_build::Attributes::new().app_manifest(
             tauri_build::AppManifest::new().commands(&[
