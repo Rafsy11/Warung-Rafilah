@@ -511,6 +511,7 @@ export default function SignupFormView() {
               Sudah punya akun?{' '}
               <Link
                 href="/login"
+                prefetch={true}
                 className="inline-flex items-center min-h-[max(2rem,var(--target-size))] px-1.5 -mx-1 rounded-md font-medium text-primary dark:text-signal-teal hover:underline underline-offset-4"
               >
                 Masuk

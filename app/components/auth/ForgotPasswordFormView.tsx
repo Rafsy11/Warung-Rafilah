@@ -273,6 +273,7 @@ export default function ForgotPasswordFormView() {
             <p className="text-center text-sm text-on-surface-variant pt-1">
               <Link
                 href="/login"
+                prefetch={true}
                 className="inline-flex items-center gap-1.5 min-h-[max(2rem,var(--target-size))] px-2 rounded-md font-medium text-primary dark:text-signal-teal hover:underline underline-offset-4"
               >
                 <ArrowLeft size={15} aria-hidden="true" />

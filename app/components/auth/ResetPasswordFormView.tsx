@@ -4,6 +4,7 @@ import React, { Suspense, useState, useCallback, useRef, useEffect } from 'react
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Eye, EyeOff, AlertCircle, ArrowLeft } from 'lucide-react';
+import { ResetPasswordSkeleton } from '@/components/auth/AuthSkeletons';
 
 const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 64;
@@ -179,6 +180,7 @@ function ResetPasswordFormInner() {
               <p className="text-center text-sm text-on-surface-variant">
                 <Link
                   href="/login"
+                  prefetch={true}
                   className="inline-flex items-center gap-1.5 min-h-[max(2rem,var(--target-size))] px-2 rounded-md font-medium text-primary dark:text-signal-teal hover:underline underline-offset-4"
                 >
                   <ArrowLeft size={15} aria-hidden="true" />
@@ -291,6 +293,7 @@ function ResetPasswordFormInner() {
               <p className="text-center text-sm text-on-surface-variant pt-1">
                 <Link
                   href="/login"
+                  prefetch={true}
                   className="inline-flex items-center gap-1.5 min-h-[max(2rem,var(--target-size))] px-2 rounded-md font-medium text-primary dark:text-signal-teal hover:underline underline-offset-4"
                 >
                   <ArrowLeft size={15} aria-hidden="true" />
@@ -318,16 +321,7 @@ function ResetPasswordFormInner() {
  */
 export default function ResetPasswordFormView() {
   return (
-    <Suspense
-      fallback={
-        <div className="login-form-stage auth-form-stage--login">
-          <div className="login-form-inner auth-skeleton" aria-busy="true">
-            <h1>Memuat formulir</h1>
-            <p className="mt-2.5">Menyiapkan halaman reset password</p>
-          </div>
-        </div>
-      }
-    >
+    <Suspense fallback={<ResetPasswordSkeleton />}>
       <ResetPasswordFormInner />
     </Suspense>
   );
