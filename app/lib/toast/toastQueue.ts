@@ -1,4 +1,4 @@
-export type ToastType = 'success' | 'error' | 'info' | 'warning';
+export type ToastType = 'success' | 'error' | 'info' | 'warning' | 'loading';
 
 export interface ToastAction {
   label: string;
@@ -7,6 +7,7 @@ export interface ToastAction {
 
 export interface ToastItem {
   id: string;
+  title?: string;
   msg: string;
   type: ToastType;
   createdAt: number;
@@ -21,6 +22,7 @@ export interface ToastQueueState {
 
 export interface EnqueueToastInput {
   id?: string;
+  title?: string;
   msg: string;
   type?: ToastType;
   durationMs?: number | null;
@@ -48,16 +50,17 @@ export function createInitialToastState(): ToastQueueState {
 
 /**
  * Returns the default auto-dismiss duration for a given toast severity.
- * `'error'` and `'warning'` return `null` so they persist until explicitly dismissed.
+ * `'error'`, `'warning'`, and `'loading'` return `null` so they persist until explicitly dismissed or resolved.
  *
  * @param type - Toast severity type.
  * @returns Duration in milliseconds or `null` for persistent toasts.
  * @example
  * getDefaultToastDuration('error'); // null
+ * getDefaultToastDuration('loading'); // null
  * getDefaultToastDuration('success'); // 5000
  */
 export function getDefaultToastDuration(type: ToastType): number | null {
-  if (type === 'error' || type === 'warning') {
+  if (type === 'error' || type === 'warning' || type === 'loading') {
     return null;
   }
   return DEFAULT_TOAST_DURATION_MS;
@@ -85,6 +88,7 @@ function normalizeToastItem(input: EnqueueToastInput): ToastItem | null {
   const msg = input.msg.trim();
   if (!msg) return null;
 
+  const title = input.title?.trim() || undefined;
   const type: ToastType = input.type ?? 'info';
   const createdAt = typeof input.now === 'number' ? input.now : Date.now();
   const durationMs =
@@ -93,6 +97,7 @@ function normalizeToastItem(input: EnqueueToastInput): ToastItem | null {
 
   return {
     id,
+    ...(title ? { title } : {}),
     msg,
     type,
     createdAt,
@@ -109,6 +114,7 @@ function appendWithDedupeAndCap(
   const last = list[list.length - 1];
   if (
     last &&
+    (last.title ?? '') === (item.title ?? '') &&
     last.msg === item.msg &&
     last.type === item.type &&
     item.createdAt - last.createdAt <= TOAST_DEDUPE_WINDOW_MS

@@ -464,7 +464,16 @@
     </footer>
   </div>
 
-  <div id="toast-bar" class="toast-bar hidden" role="status" aria-live="polite"></div>
+  <div
+    id="toast-viewport"
+    data-slot="toast-viewport"
+    role="region"
+    tabindex="-1"
+    aria-live="polite"
+    aria-atomic="false"
+    aria-relevant="additions text"
+    aria-label="Notifikasi"
+  ></div>
 
   <!-- Manual Item Modal -->
   <dialog id="manual-item-dialog" aria-labelledby="manual-dialog-title">
@@ -564,6 +573,7 @@
   </dialog>
 
   <script src="escpos-lite.js"></script>
+  <script src="toast-engine.js"></script>
   <script src="pos-app.js"></script>
 </body>
 </html>

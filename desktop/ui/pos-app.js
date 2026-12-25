@@ -54,7 +54,6 @@
 
   var searchTimer = null;
   var dropdownTimer = null;
-  var toastTimer = null;
   var clockTimer = null;
 
   var el = {
@@ -137,7 +136,6 @@
     btnFooterAltn: document.getElementById('btn-footer-altn'),
     btnFooterF10: document.getElementById('btn-footer-f10'),
     btnFooterEsc: document.getElementById('btn-footer-esc'),
-    toastBar: document.getElementById('toast-bar'),
     manualDialog: document.getElementById('manual-item-dialog'),
     manualForm: document.getElementById('manual-item-form'),
     manualName: document.getElementById('manual-name'),
@@ -306,17 +304,11 @@
     return opts.slice(0, 6);
   }
 
-  function showToast(message, tone) {
-    if (toastTimer) {
-      clearTimeout(toastTimer);
-      toastTimer = null;
+  function showToast(message, tone, options) {
+    if (window.FahinexToast && typeof window.FahinexToast.show === 'function') {
+      return window.FahinexToast.show(message, tone || 'info', options);
     }
-    el.toastBar.dataset.tone = tone || 'info';
-    el.toastBar.textContent = message;
-    el.toastBar.classList.remove('hidden');
-    toastTimer = setTimeout(function () {
-      el.toastBar.classList.add('hidden');
-    }, 4200);
+    return '';
   }
 
   function generateUuid() {

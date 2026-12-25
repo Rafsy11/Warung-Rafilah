@@ -538,7 +538,7 @@ test('desktop/ui/pos-app.js keeps #sync-login-form visible after auth_required e
   const getEl = (id: string) => {
     let el = elements.get(id);
     if (!el) {
-      const initial = id === 'sync-login-form' || id === 'open-shift-form' || id === 'toast-bar' ? ['hidden'] : [];
+      const initial = id === 'sync-login-form' || id === 'open-shift-form' ? ['hidden'] : [];
       el = new MockElement(id, initial);
       elements.set(id, el);
     }
@@ -811,6 +811,9 @@ test('desktop/ui/pos-app.js runs single-screen cash register, blocks logout with
   for (const forbidden of [/kasbon/i, /\bbon\b/i, /amarthafin/i, /agentpos/i]) {
     assert.equal(forbidden.test(posHtml), false, `Forbidden domain term matched ${forbidden}`);
   }
+  assert.equal(posHtml.includes('data-slot="toast-viewport"'), true, 'pos.html must mount shadcn toast viewport');
+  assert.equal(posHtml.includes('src="toast-engine.js"'), true, 'pos.html must load zero-dep toast-engine.js');
+  assert.equal(posHtml.includes('id="toast-bar"'), false, 'Legacy #toast-bar must be removed from pos.html');
   // Trimmed unnecessary offline UI elements check
   for (const removedId of [
     'pos-mode-navigation',

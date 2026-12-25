@@ -72,6 +72,7 @@ test('getDefaultToastDuration and enqueueToast apply expected severity durations
   const durationCases: Array<{ type: ToastType; expected: number | null }> = [
     { type: 'error', expected: null },
     { type: 'warning', expected: null },
+    { type: 'loading', expected: null },
     { type: 'success', expected: DEFAULT_TOAST_DURATION_MS },
     { type: 'info', expected: DEFAULT_TOAST_DURATION_MS },
   ];
@@ -82,12 +83,18 @@ test('getDefaultToastDuration and enqueueToast apply expected severity durations
     assert.equal(getDefaultToastDuration(type), expected, `default duration for ${type}`);
     const state = enqueueToast(createInitialToastState(), {
       id: `t-${type}`,
+      title: type === 'loading' ? 'Menyimpan…' : undefined,
       msg: `Pesan ${type}`,
       type,
       now: 1000,
     });
     assert.equal(state.visible.length, 1);
     assert.equal(state.visible[0].durationMs, expected);
+    if (type === 'loading') {
+      assert.equal(state.visible[0].title, 'Menyimpan…');
+    } else {
+      assert.equal(state.visible[0].title, undefined);
+    }
   }
 
   const overridden = enqueueToast(createInitialToastState(), {
