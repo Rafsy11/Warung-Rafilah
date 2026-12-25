@@ -18,13 +18,17 @@ export async function GET(req: NextRequest) {
     const query =
       userRole === 'owner'
         ? `SELECT s.id, s.opened_at, s.closed_at, s.starting_cash, s.expected_cash, s.actual_cash, s.cash_difference,
-                  s.total_cash_sales, s.total_qris_sales, s.status, s.notes, u.username as cashier_name
+                  s.total_cash_sales, s.total_qris_sales, s.total_transfer_sales,
+                  s.total_cash_in, s.total_cash_out, s.total_cash_opex, s.total_voided_sales,
+                  s.status, s.notes, u.username as cashier_name
            FROM warung.cashier_sessions s
            JOIN core.users u ON s.cashier_id = u.id
            ORDER BY s.opened_at DESC
            LIMIT 100`
         : `SELECT s.id, s.opened_at, s.closed_at, s.starting_cash, s.expected_cash, s.actual_cash, s.cash_difference,
-                  s.total_cash_sales, s.total_qris_sales, s.status, s.notes, u.username as cashier_name
+                  s.total_cash_sales, s.total_qris_sales, s.total_transfer_sales,
+                  s.total_cash_in, s.total_cash_out, s.total_cash_opex, s.total_voided_sales,
+                  s.status, s.notes, u.username as cashier_name
            FROM warung.cashier_sessions s
            JOIN core.users u ON s.cashier_id = u.id
            WHERE s.cashier_id = $1

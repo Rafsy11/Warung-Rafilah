@@ -328,6 +328,8 @@ export interface LocalScopeInput {
   plan_tier?: string | null;
   plan_label?: string | null;
   subscription_state?: string | null;
+  catalog_expected_total?: number | null;
+  catalog_incomplete?: boolean;
 }
 
 export type LocalScopeRecord = LocalScopeInput;
@@ -413,6 +415,8 @@ export interface OfflineSyncLoginResult {
   scope: LocalScopeRecord;
   products_synced: number;
   discounts_synced: number;
+  catalog_expected_total?: number | null;
+  catalog_incomplete?: boolean;
   message: string;
 }
 
@@ -430,6 +434,9 @@ export interface OfflineSyncReport {
   conflict_count: number;
   retried_count: number;
   catalog_refreshed: boolean;
+  catalog_synced_count?: number;
+  catalog_expected_total?: number | null;
+  catalog_incomplete?: boolean;
   message: string;
 }
 

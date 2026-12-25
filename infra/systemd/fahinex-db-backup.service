@@ -1,0 +1,10 @@
+[Unit]
+Description=Fahinex POS Verified PostgreSQL Backup
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/fahinex-pos
+EnvironmentFile=-/opt/fahinex-pos/.env
+ExecStart=/usr/bin/env bash /opt/fahinex-pos/scripts/backup-db-scheduled.sh

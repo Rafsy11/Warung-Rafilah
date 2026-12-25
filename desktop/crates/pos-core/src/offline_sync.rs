@@ -23,6 +23,8 @@ const IO_TIMEOUT: Duration = Duration::from_secs(15);
 const OVERALL_TIMEOUT: Duration = Duration::from_secs(20);
 const LOGOUT_TIMEOUT: Duration = Duration::from_secs(2);
 pub const BACKGROUND_SYNC_INTERVAL_SECS: u64 = 45;
+const CATALOG_SYNC_PAGE_SIZE: usize = 500;
+const MAX_CATALOG_SYNC_PAGES: usize = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -72,6 +74,10 @@ pub struct OfflineSyncLoginResult {
     pub scope: LocalScopeInput,
     pub products_synced: usize,
     pub discounts_synced: usize,
+    #[serde(default)]
+    pub catalog_expected_total: Option<usize>,
+    #[serde(default)]
+    pub catalog_incomplete: bool,
     pub message: String,
 }
 
@@ -82,7 +88,42 @@ pub struct OfflineSyncReport {
     pub conflict_count: usize,
     pub retried_count: usize,
     pub catalog_refreshed: bool,
+    #[serde(default)]
+    pub catalog_synced_count: usize,
+    #[serde(default)]
+    pub catalog_expected_total: Option<usize>,
+    #[serde(default)]
+    pub catalog_incomplete: bool,
     pub message: String,
+}
+
+impl OfflineSyncReport {
+    fn early(
+        status: OfflineSyncStatus,
+        synced_count: usize,
+        conflict_count: usize,
+        retried_count: usize,
+        message: String,
+    ) -> Self {
+        Self {
+            status,
+            synced_count,
+            conflict_count,
+            retried_count,
+            catalog_refreshed: false,
+            catalog_synced_count: 0,
+            catalog_expected_total: None,
+            catalog_incomplete: false,
+            message,
+        }
+    }
+}
+
+struct PullSnapshotOutcome {
+    products_synced: usize,
+    discounts_synced: usize,
+    expected_total: Option<usize>,
+    incomplete: bool,
 }
 
 /// Authoritative Rust offline sync engine backed by `ureq`, OS Credential Vault (`SessionVault`),
@@ -230,17 +271,36 @@ impl OfflineSyncEngine {
         self.store_session(&token, &base_url, &scope)?;
         let _ = secure_delete_legacy_file(&self.legacy_session_path);
 
-        let (products_synced, discounts_synced) =
-            self.pull_snapshot_with_token(&agent, &base_url, &token, &scope)?;
+        let pull = self.pull_snapshot_with_token(&agent, &base_url, &token, &scope)?;
+        scope.catalog_expected_total = pull.expected_total.map(|v| v as i64);
+        scope.catalog_incomplete = pull.incomplete;
+
+        let message = if pull.incomplete {
+            match pull.expected_total {
+                Some(total) => format!(
+                    "Login berhasil, namun katalog offline belum lengkap ({}/{total} produk). Sinkronkan ulang.",
+                    pull.products_synced
+                ),
+                None => format!(
+                    "Login berhasil, namun katalog offline belum lengkap ({} produk). Sinkronkan ulang.",
+                    pull.products_synced
+                ),
+            }
+        } else {
+            format!(
+                "Login berhasil. {} produk dan {} diskon disinkronkan.",
+                pull.products_synced, pull.discounts_synced
+            )
+        };
 
         Ok(OfflineSyncLoginResult {
             ok: true,
             scope,
-            products_synced,
-            discounts_synced,
-            message: format!(
-                "Login berhasil. {products_synced} produk dan {discounts_synced} diskon disinkronkan."
-            ),
+            products_synced: pull.products_synced,
+            discounts_synced: pull.discounts_synced,
+            catalog_expected_total: pull.expected_total,
+            catalog_incomplete: pull.incomplete,
+            message,
         })
     }
 
@@ -299,15 +359,36 @@ impl OfflineSyncEngine {
         let _ = secure_delete_legacy_file(&self.legacy_session_path);
 
         match self.pull_snapshot_with_token(&agent, &base_url, &token, &scope) {
-            Ok((products_synced, discounts_synced)) => Ok(OfflineSyncLoginResult {
-                ok: true,
-                scope,
-                products_synced,
-                discounts_synced,
-                message: format!(
-                    "Sesi desktop tersambung. {products_synced} produk dan {discounts_synced} diskon disinkronkan."
-                ),
-            }),
+            Ok(pull) => {
+                scope.catalog_expected_total = pull.expected_total.map(|v| v as i64);
+                scope.catalog_incomplete = pull.incomplete;
+                let message = if pull.incomplete {
+                    match pull.expected_total {
+                        Some(total) => format!(
+                            "Sesi desktop tersambung, namun katalog offline belum lengkap ({}/{total} produk). Sinkronkan ulang.",
+                            pull.products_synced
+                        ),
+                        None => format!(
+                            "Sesi desktop tersambung, namun katalog offline belum lengkap ({} produk). Sinkronkan ulang.",
+                            pull.products_synced
+                        ),
+                    }
+                } else {
+                    format!(
+                        "Sesi desktop tersambung. {} produk dan {} diskon disinkronkan.",
+                        pull.products_synced, pull.discounts_synced
+                    )
+                };
+                Ok(OfflineSyncLoginResult {
+                    ok: true,
+                    scope,
+                    products_synced: pull.products_synced,
+                    discounts_synced: pull.discounts_synced,
+                    catalog_expected_total: pull.expected_total,
+                    catalog_incomplete: pull.incomplete,
+                    message,
+                })
+            }
             Err(err) if err.starts_with("SUBSCRIPTION_EXPIRED:") => {
                 // Restricted owner login when tenant subscription has expired: persist active scope without catalog
                 scope.subscription_state = Some("expired".to_string());
@@ -317,6 +398,8 @@ impl OfflineSyncEngine {
                     scope,
                     products_synced: 0,
                     discounts_synced: 0,
+                    catalog_expected_total: None,
+                    catalog_incomplete: false,
                     message: err
                         .trim_start_matches("SUBSCRIPTION_EXPIRED:")
                         .trim()
@@ -525,62 +608,57 @@ impl OfflineSyncEngine {
         let token = match self.vault.get_secret(VAULT_KEY_POS_SESSION) {
             Ok(Some(t)) if !t.trim().is_empty() => t,
             Ok(_) => {
-                return Ok(OfflineSyncReport {
-                    status: OfflineSyncStatus::AuthRequired,
-                    synced_count: 0,
-                    conflict_count: 0,
-                    retried_count: 0,
-                    catalog_refreshed: false,
-                    message: "Sesi sinkronisasi belum login.".to_string(),
-                });
+                return Ok(OfflineSyncReport::early(
+                    OfflineSyncStatus::AuthRequired,
+                    0,
+                    0,
+                    0,
+                    "Sesi sinkronisasi belum login.".to_string(),
+                ));
             }
             Err(err) => {
-                return Ok(OfflineSyncReport {
-                    status: OfflineSyncStatus::Error,
-                    synced_count: 0,
-                    conflict_count: 0,
-                    retried_count: 0,
-                    catalog_refreshed: false,
-                    message: err,
-                });
+                return Ok(OfflineSyncReport::early(
+                    OfflineSyncStatus::Error,
+                    0,
+                    0,
+                    0,
+                    err,
+                ));
             }
         };
 
         let vault_meta = match self.get_session_metadata() {
             Ok(Some(meta)) if meta.has_complete_scope() => meta,
             Ok(_) => {
-                return Ok(OfflineSyncReport {
-                    status: OfflineSyncStatus::AuthRequired,
-                    synced_count: 0,
-                    conflict_count: 0,
-                    retried_count: 0,
-                    catalog_refreshed: false,
-                    message: "Metadata sesi vault tidak lengkap. Silakan login ulang.".to_string(),
-                });
+                return Ok(OfflineSyncReport::early(
+                    OfflineSyncStatus::AuthRequired,
+                    0,
+                    0,
+                    0,
+                    "Metadata sesi vault tidak lengkap. Silakan login ulang.".to_string(),
+                ));
             }
             Err(err) => {
-                return Ok(OfflineSyncReport {
-                    status: OfflineSyncStatus::AuthRequired,
-                    synced_count: 0,
-                    conflict_count: 0,
-                    retried_count: 0,
-                    catalog_refreshed: false,
-                    message: err,
-                });
+                return Ok(OfflineSyncReport::early(
+                    OfflineSyncStatus::AuthRequired,
+                    0,
+                    0,
+                    0,
+                    err,
+                ));
             }
         };
 
         let meta_base_url = validate_and_normalize_server_url(&vault_meta.server_url).unwrap_or_default();
         if meta_base_url != base_url {
-            return Ok(OfflineSyncReport {
-                status: OfflineSyncStatus::AuthRequired,
-                synced_count: 0,
-                conflict_count: 0,
-                retried_count: 0,
-                catalog_refreshed: false,
-                message: "URL server tidak cocok dengan sesi vault tersimpan. Silakan login ulang."
+            return Ok(OfflineSyncReport::early(
+                OfflineSyncStatus::AuthRequired,
+                0,
+                0,
+                0,
+                "URL server tidak cocok dengan sesi vault tersimpan. Silakan login ulang."
                     .to_string(),
-            });
+            ));
         }
 
         let agent = build_http_agent();
@@ -589,37 +667,27 @@ impl OfflineSyncEngine {
         let mut active_scope = match fetch_me_scope(&agent, &base_url, &token) {
             Ok(s) => s,
             Err(err) if err.starts_with("SUBSCRIPTION_EXPIRED:") => {
-                return Ok(OfflineSyncReport {
-                    status: OfflineSyncStatus::SubscriptionExpired,
-                    synced_count: 0,
-                    conflict_count: 0,
-                    retried_count: 0,
-                    catalog_refreshed: false,
-                    message: err
-                        .trim_start_matches("SUBSCRIPTION_EXPIRED:")
+                return Ok(OfflineSyncReport::early(
+                    OfflineSyncStatus::SubscriptionExpired,
+                    0,
+                    0,
+                    0,
+                    err.trim_start_matches("SUBSCRIPTION_EXPIRED:")
                         .trim()
                         .to_string(),
-                });
+                ));
             }
             Err(err) if err.starts_with("AUTH:") => {
-                return Ok(OfflineSyncReport {
-                    status: OfflineSyncStatus::AuthRequired,
-                    synced_count: 0,
-                    conflict_count: 0,
-                    retried_count: 0,
-                    catalog_refreshed: false,
-                    message: err.trim_start_matches("AUTH:").trim().to_string(),
-                });
+                return Ok(OfflineSyncReport::early(
+                    OfflineSyncStatus::AuthRequired,
+                    0,
+                    0,
+                    0,
+                    err.trim_start_matches("AUTH:").trim().to_string(),
+                ));
             }
             Err(err) => {
-                return Ok(OfflineSyncReport {
-                    status: OfflineSyncStatus::Offline,
-                    synced_count: 0,
-                    conflict_count: 0,
-                    retried_count: 0,
-                    catalog_refreshed: false,
-                    message: err,
-                });
+                return Ok(OfflineSyncReport::early(OfflineSyncStatus::Offline, 0, 0, 0, err));
             }
         };
 
@@ -628,15 +696,14 @@ impl OfflineSyncEngine {
             || (!active_scope.user_id.trim().is_empty()
                 && active_scope.user_id.trim() != vault_meta.user_id.trim())
         {
-            return Ok(OfflineSyncReport {
-                status: OfflineSyncStatus::AuthRequired,
-                synced_count: 0,
-                conflict_count: 0,
-                retried_count: 0,
-                catalog_refreshed: false,
-                message: "Sesi server tidak cocok dengan scope vault (cross-outlet/akun). Silakan login ulang."
+            return Ok(OfflineSyncReport::early(
+                OfflineSyncStatus::AuthRequired,
+                0,
+                0,
+                0,
+                "Sesi server tidak cocok dengan scope vault (cross-outlet/akun). Silakan login ulang."
                     .to_string(),
-            });
+            ));
         }
 
         let requested = requested_scope_key
@@ -644,27 +711,25 @@ impl OfflineSyncEngine {
             .filter(|s| !s.is_empty() && *s != DEFAULT_SCOPE_KEY);
         if let Some(req_key) = requested {
             if active_scope.scope_key != req_key {
-                return Ok(OfflineSyncReport {
-                    status: OfflineSyncStatus::AuthRequired,
-                    synced_count: 0,
-                    conflict_count: 0,
-                    retried_count: 0,
-                    catalog_refreshed: false,
-                    message: "Scope sesi server berbeda dengan outlet yang diminta. Silakan login ulang."
+                return Ok(OfflineSyncReport::early(
+                    OfflineSyncStatus::AuthRequired,
+                    0,
+                    0,
+                    0,
+                    "Scope sesi server berbeda dengan outlet yang diminta. Silakan login ulang."
                         .to_string(),
-                });
+                ));
             }
         } else if let Some(local_active) = self.catalog.get_active_scope()? {
             if active_scope.scope_key != local_active.scope_key {
-                return Ok(OfflineSyncReport {
-                    status: OfflineSyncStatus::AuthRequired,
-                    synced_count: 0,
-                    conflict_count: 0,
-                    retried_count: 0,
-                    catalog_refreshed: false,
-                    message: "Scope sesi server berbeda dengan outlet aktif lokal. Silakan login ulang."
+                return Ok(OfflineSyncReport::early(
+                    OfflineSyncStatus::AuthRequired,
+                    0,
+                    0,
+                    0,
+                    "Scope sesi server berbeda dengan outlet aktif lokal. Silakan login ulang."
                         .to_string(),
-                });
+                ));
             }
         }
 
@@ -682,45 +747,35 @@ impl OfflineSyncEngine {
             match check_active_shift(&agent, &base_url, &token) {
                 ShiftCheckOutcome::Open => {}
                 ShiftCheckOutcome::ShiftRequired => {
-                    return Ok(OfflineSyncReport {
-                        status: OfflineSyncStatus::ShiftRequired,
-                        synced_count: 0,
-                        conflict_count: 0,
-                        retried_count: 0,
-                        catalog_refreshed: false,
-                        message: "Kasir wajib membuka shift aktif di server sebelum sinkronisasi penjualan."
+                    return Ok(OfflineSyncReport::early(
+                        OfflineSyncStatus::ShiftRequired,
+                        0,
+                        0,
+                        0,
+                        "Kasir wajib membuka shift aktif di server sebelum sinkronisasi penjualan."
                             .to_string(),
-                    });
+                    ));
                 }
                 ShiftCheckOutcome::SubscriptionExpired(msg) => {
-                    return Ok(OfflineSyncReport {
-                        status: OfflineSyncStatus::SubscriptionExpired,
-                        synced_count: 0,
-                        conflict_count: 0,
-                        retried_count: 0,
-                        catalog_refreshed: false,
-                        message: msg,
-                    });
+                    return Ok(OfflineSyncReport::early(
+                        OfflineSyncStatus::SubscriptionExpired,
+                        0,
+                        0,
+                        0,
+                        msg,
+                    ));
                 }
                 ShiftCheckOutcome::AuthRequired(msg) => {
-                    return Ok(OfflineSyncReport {
-                        status: OfflineSyncStatus::AuthRequired,
-                        synced_count: 0,
-                        conflict_count: 0,
-                        retried_count: 0,
-                        catalog_refreshed: false,
-                        message: msg,
-                    });
+                    return Ok(OfflineSyncReport::early(
+                        OfflineSyncStatus::AuthRequired,
+                        0,
+                        0,
+                        0,
+                        msg,
+                    ));
                 }
                 ShiftCheckOutcome::Offline(msg) => {
-                    return Ok(OfflineSyncReport {
-                        status: OfflineSyncStatus::Offline,
-                        synced_count: 0,
-                        conflict_count: 0,
-                        retried_count: 0,
-                        catalog_refreshed: false,
-                        message: msg,
-                    });
+                    return Ok(OfflineSyncReport::early(OfflineSyncStatus::Offline, 0, 0, 0, msg));
                 }
             }
 
@@ -740,36 +795,33 @@ impl OfflineSyncEngine {
                     }
                     SalePushOutcome::SubscriptionExpired(msg) => {
                         outbox.pause_without_penalty(&candidate.checkout_key, &msg)?;
-                        return Ok(OfflineSyncReport {
-                            status: OfflineSyncStatus::SubscriptionExpired,
+                        return Ok(OfflineSyncReport::early(
+                            OfflineSyncStatus::SubscriptionExpired,
                             synced_count,
                             conflict_count,
                             retried_count,
-                            catalog_refreshed: false,
-                            message: msg,
-                        });
+                            msg,
+                        ));
                     }
                     SalePushOutcome::AuthRequired(msg) => {
                         outbox.pause_without_penalty(&candidate.checkout_key, &msg)?;
-                        return Ok(OfflineSyncReport {
-                            status: OfflineSyncStatus::AuthRequired,
+                        return Ok(OfflineSyncReport::early(
+                            OfflineSyncStatus::AuthRequired,
                             synced_count,
                             conflict_count,
                             retried_count,
-                            catalog_refreshed: false,
-                            message: msg,
-                        });
+                            msg,
+                        ));
                     }
                     SalePushOutcome::ShiftRequired(msg) => {
                         outbox.pause_without_penalty(&candidate.checkout_key, &msg)?;
-                        return Ok(OfflineSyncReport {
-                            status: OfflineSyncStatus::ShiftRequired,
+                        return Ok(OfflineSyncReport::early(
+                            OfflineSyncStatus::ShiftRequired,
                             synced_count,
                             conflict_count,
                             retried_count,
-                            catalog_refreshed: false,
-                            message: msg,
-                        });
+                            msg,
+                        ));
                     }
                     SalePushOutcome::Retry(msg) => {
                         outbox.mark_retry(&candidate.checkout_key, &msg)?;
@@ -788,33 +840,37 @@ impl OfflineSyncEngine {
         }
 
         let pull_res = self.pull_snapshot_with_token(&agent, &base_url, &token, &active_scope);
-        let (catalog_refreshed, pull_error) = match pull_res {
-            Ok((_prod_count, _disc_count)) => (true, None),
-            Err(err) if err.starts_with("SUBSCRIPTION_EXPIRED:") => {
-                return Ok(OfflineSyncReport {
-                    status: OfflineSyncStatus::SubscriptionExpired,
-                    synced_count,
-                    conflict_count,
-                    retried_count,
-                    catalog_refreshed: false,
-                    message: err
-                        .trim_start_matches("SUBSCRIPTION_EXPIRED:")
-                        .trim()
-                        .to_string(),
-                });
-            }
-            Err(err) if err.starts_with("AUTH:") => {
-                return Ok(OfflineSyncReport {
-                    status: OfflineSyncStatus::AuthRequired,
-                    synced_count,
-                    conflict_count,
-                    retried_count,
-                    catalog_refreshed: false,
-                    message: err.trim_start_matches("AUTH:").trim().to_string(),
-                });
-            }
-            Err(err) => (false, Some(err)),
-        };
+        let (catalog_refreshed, catalog_synced_count, catalog_expected_total, catalog_incomplete, pull_error) =
+            match pull_res {
+                Ok(pull) => (
+                    true,
+                    pull.products_synced,
+                    pull.expected_total,
+                    pull.incomplete,
+                    None,
+                ),
+                Err(err) if err.starts_with("SUBSCRIPTION_EXPIRED:") => {
+                    return Ok(OfflineSyncReport::early(
+                        OfflineSyncStatus::SubscriptionExpired,
+                        synced_count,
+                        conflict_count,
+                        retried_count,
+                        err.trim_start_matches("SUBSCRIPTION_EXPIRED:")
+                            .trim()
+                            .to_string(),
+                    ));
+                }
+                Err(err) if err.starts_with("AUTH:") => {
+                    return Ok(OfflineSyncReport::early(
+                        OfflineSyncStatus::AuthRequired,
+                        synced_count,
+                        conflict_count,
+                        retried_count,
+                        err.trim_start_matches("AUTH:").trim().to_string(),
+                    ));
+                }
+                Err(err) => (false, 0, None, false, Some(err)),
+            };
 
         let status = if retried_count > 0 || (!catalog_refreshed && pull_error.is_some()) {
             if synced_count > 0 {
@@ -822,7 +878,7 @@ impl OfflineSyncEngine {
             } else {
                 OfflineSyncStatus::Offline
             }
-        } else if conflict_count > 0 {
+        } else if conflict_count > 0 || catalog_incomplete {
             OfflineSyncStatus::Partial
         } else if synced_count > 0 || catalog_refreshed {
             OfflineSyncStatus::Synced
@@ -835,6 +891,15 @@ impl OfflineSyncEngine {
                 format!("{synced_count} transaksi tersinkron, namun gagal memperbarui katalog: {err}")
             } else {
                 err
+            }
+        } else if catalog_incomplete {
+            match catalog_expected_total {
+                Some(total) => format!(
+                    "Katalog offline belum lengkap ({catalog_synced_count}/{total} produk). Sinkronkan ulang."
+                ),
+                None => format!(
+                    "Katalog offline belum lengkap ({catalog_synced_count} produk). Sinkronkan ulang."
+                ),
             }
         } else if synced_count > 0 || conflict_count > 0 {
             format!(
@@ -852,6 +917,9 @@ impl OfflineSyncEngine {
             conflict_count,
             retried_count,
             catalog_refreshed,
+            catalog_synced_count,
+            catalog_expected_total,
+            catalog_incomplete,
             message,
         })
     }
@@ -862,24 +930,80 @@ impl OfflineSyncEngine {
         base_url: &str,
         token: &str,
         scope: &LocalScopeInput,
-    ) -> Result<(usize, usize), String> {
+    ) -> Result<PullSnapshotOutcome, String> {
         let cookie_hdr = format!("{SESSION_COOKIE_NAME}={token}");
 
-        let products_url = format!("{base_url}/api/products?limit=1000");
-        let prod_resp = agent
-            .get(&products_url)
-            .set("Cookie", &cookie_hdr)
-            .set("Accept", "application/json")
-            .call()
-            .map_err(|err| classify_pull_error("Gagal mengunduh katalog produk", err))?;
+        let mut local_products: Vec<LocalProductInput> = Vec::new();
+        let mut seen_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut cursor: Option<String> = None;
+        let mut expected_total: Option<usize> = None;
+        let mut catalog_incomplete = false;
 
-        let prod_payload: ProductsApiResponse =
-            parse_json_response(prod_resp, "Format respons katalog produk")?;
-        let local_products: Vec<LocalProductInput> = prod_payload
-            .items
-            .into_iter()
-            .map(ApiProductItem::into_local)
-            .collect();
+        for page in 0..MAX_CATALOG_SYNC_PAGES {
+            let products_url = match cursor.as_deref() {
+                Some(after_id) => format!(
+                    "{base_url}/api/products?sort=id&limit={CATALOG_SYNC_PAGE_SIZE}&after_id={}",
+                    url::form_urlencoded::byte_serialize(after_id.as_bytes()).collect::<String>()
+                ),
+                None => format!("{base_url}/api/products?sort=id&limit={CATALOG_SYNC_PAGE_SIZE}"),
+            };
+
+            let prod_resp = agent
+                .get(&products_url)
+                .set("Cookie", &cookie_hdr)
+                .set("Accept", "application/json")
+                .call()
+                .map_err(|err| {
+                    classify_pull_error(
+                        if page == 0 {
+                            "Gagal mengunduh katalog produk"
+                        } else {
+                            "Gagal mengunduh halaman katalog lanjutan (snapshot lama dipertahankan)"
+                        },
+                        err,
+                    )
+                })?;
+
+            let prod_payload: ProductsApiResponse =
+                parse_json_response(prod_resp, "Format respons katalog produk")?;
+            if expected_total.is_none() {
+                expected_total = prod_payload.total;
+            }
+
+            let page_len = prod_payload.items.len();
+            let last_page_item_id = prod_payload.items.last().map(|it| it.id.clone());
+            let mut newly_added = 0usize;
+            for item in prod_payload.items {
+                if seen_ids.insert(item.id.clone()) {
+                    local_products.push(item.into_local());
+                    newly_added += 1;
+                }
+            }
+
+            let has_more = prod_payload.has_more;
+            if !has_more || page_len == 0 {
+                break;
+            }
+
+            let next_cursor = prod_payload
+                .next_cursor
+                .filter(|s| !s.trim().is_empty())
+                .or(last_page_item_id);
+
+            // Detect legacy server ignoring `after_id` or stuck cursor to avoid infinite loops
+            if next_cursor.is_none() || next_cursor == cursor || newly_added == 0 {
+                catalog_incomplete = true;
+                break;
+            }
+            cursor = next_cursor;
+            if page == MAX_CATALOG_SYNC_PAGES - 1 {
+                catalog_incomplete = true;
+            }
+        }
+
+        if expected_total.is_some_and(|total| local_products.len() < total) {
+            catalog_incomplete = true;
+        }
 
         // Emergency cash register mode: never mirror customer PII, loyalty rules, or auto-promos
         // into local SQLite. Passing empty vectors clears any stale legacy rows atomically.
@@ -897,6 +1021,8 @@ impl OfflineSyncEngine {
 
         let mut scope_with_ts = scope.clone();
         scope_with_ts.last_synced_at = Some(Utc::now().to_rfc3339());
+        scope_with_ts.catalog_expected_total = expected_total.map(|v| v as i64);
+        scope_with_ts.catalog_incomplete = catalog_incomplete;
 
         let products_len = self.catalog.cache_snapshot_with_loyalty(
             scope_with_ts,
@@ -907,7 +1033,12 @@ impl OfflineSyncEngine {
             settings_json,
         )?;
 
-        Ok((products_len, 0))
+        Ok(PullSnapshotOutcome {
+            products_synced: products_len,
+            discounts_synced: 0,
+            expected_total,
+            incomplete: catalog_incomplete,
+        })
     }
 }
 
@@ -1083,6 +1214,8 @@ fn fetch_me_scope(
         plan_tier,
         plan_label,
         subscription_state,
+        catalog_expected_total: None,
+        catalog_incomplete: false,
     })
 }
 
@@ -1309,6 +1442,8 @@ fn user_info_to_scope(
         subscription_state: user
             .subscription_state
             .or_else(|| subscription.and_then(|s| s.state.clone())),
+        catalog_expected_total: None,
+        catalog_incomplete: false,
     })
 }
 
@@ -1479,6 +1614,12 @@ impl<'a> ApiSaleRequest<'a> {
 struct ProductsApiResponse {
     #[serde(default)]
     items: Vec<ApiProductItem>,
+    #[serde(default)]
+    total: Option<usize>,
+    #[serde(default)]
+    has_more: bool,
+    #[serde(default)]
+    next_cursor: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -2154,6 +2295,8 @@ mod tests {
             plan_tier: None,
             plan_label: None,
             subscription_state: None,
+            catalog_expected_total: None,
+            catalog_incomplete: false,
         };
         engine.store_session("tok-abc", &server.base_url, &sync_scope).unwrap();
         catalog
@@ -2266,6 +2409,8 @@ mod tests {
             plan_tier: None,
             plan_label: None,
             subscription_state: None,
+            catalog_expected_total: None,
+            catalog_incomplete: false,
         };
         engine.store_session("tok-net", &dead_url, &net_scope).unwrap();
 
@@ -2469,6 +2614,8 @@ mod tests {
                     plan_tier: Some("starter".to_string()),
                     plan_label: Some("Starter".to_string()),
                     subscription_state: Some("active".to_string()),
+                    catalog_expected_total: None,
+                    catalog_incomplete: false,
                 },
                 vec![],
                 vec![],
@@ -2579,6 +2726,8 @@ mod tests {
             plan_tier: None,
             plan_label: None,
             subscription_state: None,
+            catalog_expected_total: None,
+            catalog_incomplete: false,
         };
         engine
             .store_session("tok-cust", &server.base_url, &cust_scope)
@@ -2690,6 +2839,8 @@ mod tests {
             plan_tier: None,
             plan_label: None,
             subscription_state: None,
+            catalog_expected_total: None,
+            catalog_incomplete: false,
         };
         engine.store_session("tok-402", &server.base_url, &scope).unwrap();
         catalog.cache_snapshot(scope, vec![], vec![], None).unwrap();
@@ -2783,6 +2934,8 @@ mod tests {
             plan_tier: None,
             plan_label: None,
             subscription_state: None,
+            catalog_expected_total: None,
+            catalog_incomplete: false,
         };
         engine.store_session("tok-o1", &server.base_url, &scope).unwrap();
         catalog.cache_snapshot(scope, vec![], vec![], None).unwrap();
@@ -2872,6 +3025,298 @@ mod tests {
         assert_eq!(active.scope_key, "t-ex:o-ex");
         assert!(active.is_active);
         assert_eq!(active.plan_label.as_deref(), Some("Pro"));
+
+        drop(catalog);
+        drop(engine);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn make_mock_product_json(idx: usize) -> serde_json::Value {
+        let id = format!("00000000-0000-4000-8000-{idx:012}");
+        serde_json::json!({
+            "id": id,
+            "barcode": format!("899{:09}", idx),
+            "name": format!("Produk Uji {idx:04}"),
+            "category": "Umum",
+            "unit": "pcs",
+            "sell_price": "5000",
+            "stock_qty": "10",
+            "auto_convert_stock": 0,
+            "effective_stock": 10,
+            "pricing_tiers": [],
+            "active_discount": null
+        })
+    }
+
+    #[test]
+    fn pull_paginates_over_1000_products_completely() {
+        let dir = unique_temp_dir("paginate-1250");
+        let (catalog, engine, _vault) = setup_engine(&dir);
+
+        let all_total = 1250usize;
+        let server = MockServer::start(move |method, path, _headers, _body| {
+            if method == "GET" && path == "/api/auth/me" {
+                return MockResponse::json(
+                    200,
+                    serde_json::json!({
+                        "id": "u-pg",
+                        "username": "kasir_pg",
+                        "full_name": "Kasir Paginasi",
+                        "role": "cashier",
+                        "tenant_id": "t-pg",
+                        "outlet_id": "o-pg",
+                        "tenant_name": "Swalayan Besar",
+                        "outlet_name": "Pusat"
+                    }),
+                );
+            }
+            if method == "GET" && path.starts_with("/api/products") {
+                let start = if let Some(pos) = path.find("after_id=") {
+                    let raw = &path[pos + "after_id=".len()..];
+                    let id_part = raw.split('&').next().unwrap_or("");
+                    let tail = id_part.rsplit('-').next().unwrap_or("0");
+                    tail.parse::<usize>().unwrap_or(0) + 1
+                } else {
+                    0
+                };
+                let end = (start + 500).min(all_total);
+                let items: Vec<_> = (start..end).map(make_mock_product_json).collect();
+                let has_more = end < all_total;
+                let next_cursor = if has_more {
+                    Some(format!("00000000-0000-4000-8000-{:012}", end - 1))
+                } else {
+                    None
+                };
+                return MockResponse::json(
+                    200,
+                    serde_json::json!({
+                        "items": items,
+                        "total": all_total,
+                        "has_more": has_more,
+                        "next_cursor": next_cursor
+                    }),
+                );
+            }
+            if method == "GET" && path == "/api/store-settings" {
+                return MockResponse::json(200, serde_json::json!({"store_name": "Swalayan Besar"}));
+            }
+            MockResponse::json(404, serde_json::json!({}))
+        });
+
+        let scope = LocalScopeInput {
+            scope_key: "t-pg:o-pg".to_string(),
+            tenant_id: "t-pg".to_string(),
+            outlet_id: "o-pg".to_string(),
+            tenant_name: "Swalayan Besar".to_string(),
+            outlet_name: "Pusat".to_string(),
+            user_id: "u-pg".to_string(),
+            username: "kasir_pg".to_string(),
+            full_name: "Kasir Paginasi".to_string(),
+            user_role: "cashier".to_string(),
+            last_synced_at: None,
+            is_active: true,
+            user_email: None,
+            plan_tier: None,
+            plan_label: None,
+            subscription_state: None,
+            catalog_expected_total: None,
+            catalog_incomplete: false,
+        };
+        engine.store_session("tok-pg", &server.base_url, &scope).unwrap();
+
+        let report = engine
+            .sync_now(&server.base_url, Some("t-pg:o-pg"))
+            .expect("sync should succeed");
+        assert_eq!(report.status, OfflineSyncStatus::Synced);
+        assert!(report.catalog_refreshed);
+        assert!(!report.catalog_incomplete);
+        assert_eq!(report.catalog_synced_count, 1250);
+        assert_eq!(report.catalog_expected_total, Some(1250));
+
+        let last_item = catalog
+            .lookup_barcode("t-pg:o-pg", "899000001249")
+            .unwrap()
+            .expect("SKU #1249 must exist locally");
+        assert_eq!(last_item.name, "Produk Uji 1249");
+
+        let boot = catalog.get_bootstrap(Some("t-pg:o-pg"), true).unwrap();
+        assert_eq!(boot.products_count, 1250);
+        assert!(!boot.active_scope.unwrap().catalog_incomplete);
+
+        drop(catalog);
+        drop(engine);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mid_pagination_error_preserves_existing_catalog() {
+        let dir = unique_temp_dir("paginate-fail");
+        let (catalog, engine, _vault) = setup_engine(&dir);
+
+        let scope = LocalScopeInput {
+            scope_key: "t-pf:o-pf".to_string(),
+            tenant_id: "t-pf".to_string(),
+            outlet_id: "o-pf".to_string(),
+            tenant_name: "Toko Lama".to_string(),
+            outlet_name: "Utama".to_string(),
+            user_id: "u-pf".to_string(),
+            username: "kasir_pf".to_string(),
+            full_name: "Kasir".to_string(),
+            user_role: "cashier".to_string(),
+            last_synced_at: None,
+            is_active: true,
+            user_email: None,
+            plan_tier: None,
+            plan_label: None,
+            subscription_state: None,
+            catalog_expected_total: Some(1),
+            catalog_incomplete: false,
+        };
+        catalog
+            .cache_snapshot(
+                scope.clone(),
+                vec![LocalProductInput {
+                    id: "existing-1".to_string(),
+                    barcode: "899EXISTING".to_string(),
+                    name: "Produk Aman".to_string(),
+                    category: "Umum".to_string(),
+                    unit: "pcs".to_string(),
+                    sell_price: "4000".to_string(),
+                    stock_qty: "5".to_string(),
+                    auto_convert_stock: 0,
+                    effective_stock: 5,
+                    pricing_tiers: vec![],
+                    active_discount: None,
+                    updated_at: None,
+                }],
+                vec![],
+                None,
+            )
+            .unwrap();
+
+        let server = MockServer::start(move |method, path, _headers, _body| {
+            if method == "GET" && path == "/api/auth/me" {
+                return MockResponse::json(
+                    200,
+                    serde_json::json!({
+                        "id": "u-pf",
+                        "username": "kasir_pf",
+                        "role": "cashier",
+                        "tenant_id": "t-pf",
+                        "outlet_id": "o-pf"
+                    }),
+                );
+            }
+            if method == "GET" && path.starts_with("/api/products") {
+                if path.contains("after_id=") {
+                    return MockResponse::json(
+                        500,
+                        serde_json::json!({"error": {"message": "DB busy"}}),
+                    );
+                }
+                let items: Vec<_> = (0..500).map(make_mock_product_json).collect();
+                return MockResponse::json(
+                    200,
+                    serde_json::json!({
+                        "items": items,
+                        "total": 1000,
+                        "has_more": true,
+                        "next_cursor": "00000000-0000-4000-8000-000000000499"
+                    }),
+                );
+            }
+            MockResponse::json(404, serde_json::json!({}))
+        });
+
+        engine.store_session("tok-pf", &server.base_url, &scope).unwrap();
+        let report = engine
+            .sync_now(&server.base_url, Some("t-pf:o-pf"))
+            .expect("sync should return report");
+        assert!(!report.catalog_refreshed);
+        assert_eq!(report.status, OfflineSyncStatus::Offline);
+
+        let preserved = catalog
+            .lookup_barcode("t-pf:o-pf", "899EXISTING")
+            .unwrap()
+            .expect("existing catalog must stay intact after mid-pagination failure");
+        assert_eq!(preserved.name, "Produk Aman");
+
+        drop(catalog);
+        drop(engine);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stuck_cursor_marks_catalog_incomplete_without_infinite_loop() {
+        let dir = unique_temp_dir("paginate-stuck");
+        let (catalog, engine, _vault) = setup_engine(&dir);
+
+        let server = MockServer::start(move |method, path, _headers, _body| {
+            if method == "GET" && path == "/api/auth/me" {
+                return MockResponse::json(
+                    200,
+                    serde_json::json!({
+                        "id": "u-st",
+                        "username": "kasir_st",
+                        "role": "cashier",
+                        "tenant_id": "t-st",
+                        "outlet_id": "o-st"
+                    }),
+                );
+            }
+            if method == "GET" && path.starts_with("/api/products") {
+                // Legacy server ignores after_id and keeps returning same page + has_more=true
+                let items: Vec<_> = (0..5).map(make_mock_product_json).collect();
+                return MockResponse::json(
+                    200,
+                    serde_json::json!({
+                        "items": items,
+                        "total": 1200,
+                        "has_more": true,
+                        "next_cursor": "00000000-0000-4000-8000-000000000004"
+                    }),
+                );
+            }
+            if method == "GET" && path == "/api/store-settings" {
+                return MockResponse::json(200, serde_json::json!({"store_name": "Legacy"}));
+            }
+            MockResponse::json(404, serde_json::json!({}))
+        });
+
+        let scope = LocalScopeInput {
+            scope_key: "t-st:o-st".to_string(),
+            tenant_id: "t-st".to_string(),
+            outlet_id: "o-st".to_string(),
+            tenant_name: "Legacy".to_string(),
+            outlet_name: "Utama".to_string(),
+            user_id: "u-st".to_string(),
+            username: "kasir_st".to_string(),
+            full_name: "Kasir".to_string(),
+            user_role: "cashier".to_string(),
+            last_synced_at: None,
+            is_active: true,
+            user_email: None,
+            plan_tier: None,
+            plan_label: None,
+            subscription_state: None,
+            catalog_expected_total: None,
+            catalog_incomplete: false,
+        };
+        engine.store_session("tok-st", &server.base_url, &scope).unwrap();
+        let report = engine
+            .sync_now(&server.base_url, Some("t-st:o-st"))
+            .expect("sync should terminate cleanly");
+
+        assert_eq!(report.status, OfflineSyncStatus::Partial);
+        assert!(report.catalog_incomplete);
+        assert_eq!(report.catalog_synced_count, 5);
+        assert_eq!(report.catalog_expected_total, Some(1200));
+        assert!(report.message.contains("5/1200"));
+
+        let boot = catalog.get_bootstrap(Some("t-st:o-st"), true).unwrap();
+        let saved_scope = boot.active_scope.unwrap();
+        assert!(saved_scope.catalog_incomplete);
+        assert_eq!(saved_scope.catalog_expected_total, Some(1200));
 
         drop(catalog);
         drop(engine);

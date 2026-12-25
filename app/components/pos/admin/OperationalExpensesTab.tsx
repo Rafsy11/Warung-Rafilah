@@ -21,6 +21,7 @@ interface ExpenseRow {
   description: string;
   amount: number;
   payment_source: 'cash' | 'transfer' | 'qris';
+  session_id?: string | null;
   created_by_name: string;
 }
 
@@ -78,6 +79,8 @@ export default function OperationalExpensesTab({ onToast }: OperationalExpensesT
   const [description, setDescription] = useState('');
   const [amountRaw, setAmountRaw] = useState('');
   const [paymentSource, setPaymentSource] = useState<'cash' | 'transfer' | 'qris'>('cash');
+  const [deductFromDrawer, setDeductFromDrawer] = useState(false);
+  const [hasOpenShift, setHasOpenShift] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
 
@@ -160,6 +163,9 @@ export default function OperationalExpensesTab({ onToast }: OperationalExpensesT
           description: description.trim(),
           amount: amountNum,
           payment_source: paymentSource,
+          ...(paymentSource === 'cash' && expenseDate === todayStr
+            ? { deduct_from_drawer: deductFromDrawer }
+            : { deduct_from_drawer: false }),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -221,7 +227,19 @@ export default function OperationalExpensesTab({ onToast }: OperationalExpensesT
               setExpenseDate(todayStr);
               setDescription('');
               setAmountRaw('');
+              setDeductFromDrawer(false);
+              setHasOpenShift(false);
               setShowAddModal(true);
+              void fetch('/api/cashier-sessions', { cache: 'no-store' })
+                .then(r => (r.ok ? r.json() : null))
+                .then(d => {
+                  const openExists = Array.isArray(d?.items)
+                    ? d.items.some((s: { status?: string }) => s.status === 'open')
+                    : false;
+                  setHasOpenShift(openExists);
+                  setDeductFromDrawer(openExists);
+                })
+                .catch(() => {});
             }}
             className="px-3.5 py-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0"
           >
@@ -387,7 +405,14 @@ export default function OperationalExpensesTab({ onToast }: OperationalExpensesT
                       </div>
                     </td>
                     <td className="p-3 text-center text-xs text-on-surface-variant">
-                      {formatPaymentSource(item.payment_source)}
+                      <div className="flex flex-col items-center gap-1">
+                        <span>{formatPaymentSource(item.payment_source)}</span>
+                        {item.session_id && (
+                          <span className="px-1.5 py-0.5 rounded bg-warning-container text-on-warning-container text-[0.625rem] font-semibold border border-warning/30">
+                            Laci Shift
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="p-3 text-right font-mono font-semibold text-error tabular-nums whitespace-nowrap">
                       - {formatRp(item.amount)}
@@ -535,6 +560,27 @@ export default function OperationalExpensesTab({ onToast }: OperationalExpensesT
               className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-xs text-on-surface focus:border-primary outline-none"
             />
           </div>
+
+          {paymentSource === 'cash' && expenseDate === todayStr && (
+            <label className="flex items-start gap-2.5 p-2.5 rounded-lg bg-surface-container-low border border-outline-variant cursor-pointer">
+              <input
+                id="opex-deduct-drawer"
+                type="checkbox"
+                checked={deductFromDrawer}
+                disabled={!hasOpenShift}
+                onChange={e => setDeductFromDrawer(e.target.checked)}
+                className="mt-0.5 accent-primary"
+              />
+              <span className="text-xs leading-snug text-on-surface">
+                <span className="font-semibold block">Potong dari kas laci shift aktif</span>
+                <span className="text-[0.6875rem] text-on-surface-variant">
+                  {hasOpenShift
+                    ? 'Otomatis mengurangi Kas Seharusnya saat tutup shift hari ini.'
+                    : 'Tidak ada shift kasir terbuka saat ini. Pengeluaran tidak akan memotong laci kasir.'}
+                </span>
+              </span>
+            </label>
+          )}
 
           {formError && (
             <div role="alert" className="text-xs font-medium text-error">

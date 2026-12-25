@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireRole, resolveTenantContext } from '@/lib/rbac';
 import { withTenantRead } from '@/lib/transaction';
+import { queryShiftCashSummary } from '@/lib/cashier-session';
 import { apiError } from '@/lib/api/response';
 
 const MIN_CASH_CRITICAL_IDR = 100_000;
@@ -8,10 +9,10 @@ const MIN_CASH_CRITICAL_IDR = 100_000;
 /**
  * GET /api/cashier-sessions/cash-status
  * Computes physical cash drawer balance for the cashier's currently open retail shift
- * using the exact same formula as shift closing (`starting_cash + cash_sales - qris_change_given`).
+ * using the exact same formula as shift closing (`starting_cash + cash_sales - qris_change_given + cash_in - cash_out - cash_opex`).
  *
  * @param req Authenticated NextRequest with `x-user-id` header
- * @returns JSON payload with `{ active_session, current_cash, status, alerts, recommendations }`
+ * @returns JSON payload with `{ active_session, current_cash, status, alerts, recommendations, ...breakdown }`
  * @example GET /api/cashier-sessions/cash-status
  */
 export async function GET(req: NextRequest) {
@@ -28,8 +29,8 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const summary = await withTenantRead(tenantCtx, async client => {
-      const sessionRes = await client.query(
+    const result = await withTenantRead(tenantCtx, async client => {
+      const sessionRes = await client.query<{ id: string; starting_cash: string | number }>(
         `SELECT id, starting_cash::float as starting_cash
          FROM warung.cashier_sessions
          WHERE cashier_id = $1 AND status = 'open'
@@ -42,46 +43,24 @@ export async function GET(req: NextRequest) {
       }
 
       const session = sessionRes.rows[0];
-      const sessionId = session.id;
-      const startingCash = Number(session.starting_cash) || 0;
-
-      const salesRes = await client.query(
-        `SELECT payment_method,
-                SUM(total_amount)::float as total,
-                SUM(change_given)::float as change_given,
-                SUM(split_cash_amount)::float as split_cash
-         FROM warung.sales
-         WHERE session_id = $1 AND status = 'completed'
-         GROUP BY payment_method`,
-        [sessionId]
+      const summary = await queryShiftCashSummary(
+        client,
+        session.id,
+        Number(session.starting_cash) || 0
       );
 
-      return { startingCash, salesRows: salesRes.rows };
+      return { sessionId: session.id, summary };
     });
 
-    if (!summary) {
+    if (!result) {
       return NextResponse.json({
         active_session: false,
         message: 'Buka sesi kasir terlebih dahulu untuk memantau status kas.',
       });
     }
 
-    const { startingCash, salesRows } = summary;
-
-    let cashSales = 0;
-    let qrisCashChange = 0;
-
-    for (const row of salesRows) {
-      if (row.payment_method === 'cash') {
-        cashSales += Number(row.total) || 0;
-      } else if (row.payment_method === 'qris') {
-        qrisCashChange += Number(row.change_given) || 0;
-      } else if (row.payment_method === 'split') {
-        cashSales += Number(row.split_cash) || 0;
-      }
-    }
-
-    const currentCash = startingCash + cashSales - qrisCashChange;
+    const { sessionId, summary } = result;
+    const currentCash = summary.expectedCash;
 
     const alerts: string[] = [];
     const recommendations: string[] = [];
@@ -97,7 +76,17 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       active_session: true,
+      session_id: sessionId,
       current_cash: currentCash,
+      starting_cash: summary.startingCash,
+      cash_sales: summary.cashSales,
+      qris_sales: summary.qrisSales,
+      qris_cash_change: summary.qrisCashChange,
+      transfer_sales: summary.transferSales,
+      total_cash_in: summary.totalCashIn,
+      total_cash_out: summary.totalCashOut,
+      total_cash_opex: summary.totalCashOpex,
+      voided_sales_total: summary.voidedSalesTotal,
       status,
       alerts,
       recommendations,

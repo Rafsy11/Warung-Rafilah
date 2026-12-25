@@ -1,4 +1,5 @@
 import { beginTransaction } from '@/lib/transaction';
+import { queryShiftCashSummary } from '@/lib/cashier-session';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import { requireAuth, requireRole } from '@/lib/rbac';
@@ -55,44 +56,19 @@ export async function POST(req: NextRequest) {
         throw new Error('Selesaikan atau batalkan pembayaran QRIS tertunda sebelum menutup shift.');
       }
 
-      const salesRes = await client.query(
-        `SELECT payment_method,
-                SUM(total_amount) as total,
-                SUM(payment_received) as payment_received,
-                SUM(change_given) as change_given,
-                SUM(split_cash_amount) as split_cash,
-                SUM(split_qris_amount) as split_qris
-         FROM warung.sales
-         WHERE session_id = $1 AND status = 'completed'
-         GROUP BY payment_method`,
-        [sessionId]
-      );
-
-      let cashSales = 0;
-      let qrisSales = 0;
-      let qrisCashChange = 0;
-
-      for (const row of salesRes.rows) {
-        const method = row.payment_method;
-        const total = Number(row.total);
-        const paymentReceived = Number(row.payment_received || 0);
-        const changeGiven = Number(row.change_given || 0);
-        const splitCash = Number(row.split_cash || 0);
-        const splitQris = Number(row.split_qris || 0);
-
-        if (method === 'cash') {
-          cashSales += total;
-        } else if (method === 'qris') {
-          qrisSales += paymentReceived > 0 ? paymentReceived : total;
-          qrisCashChange += changeGiven;
-        } else if (method === 'split') {
-          cashSales += splitCash;
-          qrisSales += splitQris;
-        }
-      }
-
-      const expectedCash = startingCash + cashSales - qrisCashChange;
-      const cashDifference = actualCashNum - expectedCash;
+      const summary = await queryShiftCashSummary(client, sessionId, startingCash);
+      const {
+        cashSales,
+        qrisSales,
+        qrisCashChange,
+        transferSales,
+        totalCashIn,
+        totalCashOut,
+        totalCashOpex,
+        voidedSalesTotal,
+        expectedCash,
+      } = summary;
+      const cashDifference = Math.round((actualCashNum - expectedCash) * 100) / 100;
 
       const updateRes = await client.query(
         `UPDATE warung.cashier_sessions
@@ -103,16 +79,28 @@ export async function POST(req: NextRequest) {
              cash_difference = $3,
              total_cash_sales = $4,
              total_qris_sales = $5,
+             total_transfer_sales = $6,
+             total_cash_in = $7,
+             total_cash_out = $8,
+             total_cash_opex = $9,
+             total_voided_sales = $10,
              total_debt_sales = 0,
-             notes = $6
-         WHERE id = $7
-         RETURNING id, closed_at, expected_cash, actual_cash, cash_difference`,
+             notes = $11
+         WHERE id = $12
+         RETURNING id, closed_at, starting_cash, expected_cash, actual_cash, cash_difference,
+                   total_cash_sales, total_qris_sales, total_transfer_sales,
+                   total_cash_in, total_cash_out, total_cash_opex, total_voided_sales`,
         [
           expectedCash,
           actualCashNum,
           cashDifference,
           cashSales,
           qrisSales,
+          transferSales,
+          totalCashIn,
+          totalCashOut,
+          totalCashOpex,
+          voidedSalesTotal,
           typeof notes === 'string' && notes.trim() ? notes.trim() : null,
           sessionId,
         ]
@@ -130,7 +118,19 @@ export async function POST(req: NextRequest) {
         ip_address: getClientIp(req),
         user_agent: getUserAgent(req),
         status: 'success',
-        metadata: { expectedCash, actualCash: actualCashNum, cashDifference },
+        metadata: {
+          expectedCash,
+          actualCash: actualCashNum,
+          cashDifference,
+          cashSales,
+          qrisSales,
+          qrisCashChange,
+          transferSales,
+          totalCashIn,
+          totalCashOut,
+          totalCashOpex,
+          voidedSalesTotal,
+        },
       });
 
       const shiftWebhookUrl = process.env.N8N_SHIFT_ALERT_WEBHOOK_URL;

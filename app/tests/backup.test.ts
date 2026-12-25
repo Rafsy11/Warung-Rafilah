@@ -36,3 +36,75 @@ esac
     await rm(root,{recursive:true,force:true});
   }
 });
+
+test('scheduled backup enforces retention min-keep and restore drill verifies dump safely', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'pos-backup-sched-'));
+  const run = promisify(execFile);
+  const bash = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : '/bin/bash';
+  try {
+    const bin = path.join(root, 'bin');
+    const backup = path.join(root, 'backups');
+    const mirror = path.join(root, 'mirror');
+    await mkdir(bin);
+    await mkdir(backup);
+    await mkdir(mirror);
+    await writeFile(
+      path.join(bin, 'docker'),
+      `#!/usr/bin/env bash
+set -euo pipefail
+case "$*" in
+  *pg_dump*) printf 'scheduled-test-archive';;
+  *pg_restore*--list*) [[ "$(cat)" == scheduled-test-archive ]];;
+  *pg_restore*--exit-on-error*) [[ "$(cat)" == scheduled-test-archive ]];;
+  *psql*) echo 'tenants=1,products=10,sales=5';;
+  *) exit 0;;
+esac
+`,
+      { mode: 0o755 }
+    );
+
+    const oldDump = path.join(backup, 'pos_backup_20200101_000000_1.dump');
+    const oldSha = `${oldDump}.sha256`;
+    await writeFile(oldDump, 'old-dump');
+    await writeFile(oldSha, 'old-sha');
+    const pastDate = new Date('2020-01-01T00:00:00Z');
+    const { utimes } = await import('node:fs/promises');
+    await utimes(oldDump, pastDate, pastDate);
+
+    const schedCmd =
+      'export PATH="$(cd "$1" && pwd):$PATH"; export BACKUP_DIR="$2" BACKUP_MIRROR_DIR="$3" BACKUP_MIN_KEEP=1 BACKUP_RETENTION_DAYS=7 POS_DOCKER_CONTEXT=mock; bash "$4"';
+    const schedArgs = [
+      '-c',
+      schedCmd,
+      'sched-test',
+      bin.replaceAll('\\', '/'),
+      backup.replaceAll('\\', '/'),
+      mirror.replaceAll('\\', '/'),
+      path.resolve('../scripts/backup-db-scheduled.sh').replaceAll('\\', '/'),
+    ];
+    const schedRes = await run(bash, schedArgs);
+    const createdDump = schedRes.stdout.trim();
+    assert.ok(createdDump.endsWith('.dump'));
+
+    const remaining = (await readdir(backup)).filter(f => f.endsWith('.dump'));
+    assert.equal(remaining.length, 1, 'old dump beyond retention should be pruned while keeping BACKUP_MIN_KEEP=1');
+
+    const restoreCmd =
+      'export PATH="$(cd "$1" && pwd):$PATH"; export BACKUP_DIR="$2" POS_DOCKER_CONTEXT=mock; bash "$3" "$4"';
+    const restoreArgs = [
+      '-c',
+      restoreCmd,
+      'restore-test',
+      bin.replaceAll('\\', '/'),
+      backup.replaceAll('\\', '/'),
+      path.resolve('../scripts/restore-db-verify.sh').replaceAll('\\', '/'),
+      createdDump.replaceAll('\\', '/'),
+    ];
+    const restoreRes = await run(bash, restoreArgs);
+    assert.match(restoreRes.stdout, /Restore drill OK/);
+    assert.match(restoreRes.stdout, /tenants=1,products=10,sales=5/);
+  } finally {
+    assert.ok(path.resolve(root).startsWith(path.resolve(tmpdir()) + path.sep));
+    await rm(root, { recursive: true, force: true });
+  }
+});

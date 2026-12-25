@@ -6,7 +6,7 @@ import {
   RefreshCw, ChevronDown, ChevronUp,
   PackageSearch, FileSpreadsheet, Loader2,
   AlertTriangle, ShieldAlert,
-  Sun, Moon, Printer
+  Sun, Moon, Printer, RotateCcw
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import FahinexLogo from '@/components/brand/FahinexLogo';
@@ -18,6 +18,7 @@ import { extractApiError } from '@/lib/api/client';
 import { useToast } from '@/components/ui/ToastProvider';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import { SkeletonCardGrid, SkeletonTableRows } from '@/components/ui/Skeleton';
+import ModalDialog from '@/components/ui/ModalDialog';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -36,6 +37,8 @@ interface WarungTx {
   transaction_code: string;
   total_amount:     string;
   payment_method:   string;
+  status?:          string;
+  void_reason?:     string | null;
   created_at:       string;
 }
 
@@ -208,6 +211,11 @@ export default function ReportsPage() {
   const [netProfitError, setNetProfitError]         = useState<string | null>(null);
   
   const [showTxs, setShowTxs]               = useState(false);
+  const [voidTarget, setVoidTarget]         = useState<WarungTx | null>(null);
+  const [voidReason, setVoidReason]         = useState('');
+  const [voidRefundFromShift, setVoidRefundFromShift] = useState(false);
+  const [voiding, setVoiding]               = useState(false);
+  const [voidError, setVoidError]           = useState('');
   const [userRole, setUserRole]             = useState('');
   const [authChecked, setAuthChecked]       = useState(false);
   const [dark, setDark]                     = useState(true);
@@ -268,7 +276,7 @@ export default function ReportsPage() {
   const fetchTransactions = useCallback(async (d: string, signal?: AbortSignal) => {
     setLoadingTxs(true);
     try {
-      const res = await fetch(`/api/sales?date=${d}&limit=50`, { signal });
+      const res = await fetch(`/api/sales?date=${d}&limit=100&includeVoided=true`, { signal });
       if (res.ok) {
         const data = await res.json();
         setTransactions(data.items ?? []);
@@ -333,6 +341,41 @@ export default function ReportsPage() {
     if (activeTab === 'profit') void fetchPerformance(d);
     if (activeTab === 'net-profit') void fetchNetProfit(d);
   }, [fetchWarung, fetchTransactions, fetchPerformance, fetchNetProfit, fetchExpiringProducts, activeTab]);
+
+  const handleConfirmVoid = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!voidTarget || voiding) return;
+    if (voidReason.trim().length < 5) {
+      setVoidError('Alasan void / retur minimal 5 karakter.');
+      return;
+    }
+    setVoiding(true);
+    setVoidError('');
+    try {
+      const res = await fetch(`/api/sales/${voidTarget.id}/void`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          reason: voidReason.trim(),
+          refund_from_active_shift: voidRefundFromShift,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setVoidError(extractApiError(data, 'Gagal membatalkan transaksi.').message);
+        return;
+      }
+      showToast(`Transaksi ${voidTarget.transaction_code} berhasil di-void.`, 'success');
+      setVoidTarget(null);
+      setVoidReason('');
+      setVoidRefundFromShift(false);
+      reload(date);
+    } catch {
+      setVoidError('Koneksi bermasalah saat memproses void.');
+    } finally {
+      setVoiding(false);
+    }
+  };
 
   // Base date-bound fetches (only run after owner auth confirmed; NOT re-triggered by tab switches)
   useDeferredEffect(() => {
@@ -611,13 +654,28 @@ export default function ReportsPage() {
                               <th className="p-3 text-right">Total</th>
                               <th className="p-3 text-center">Metode</th>
                               <th className="p-3 text-right">Waktu</th>
+                              {userRole === 'owner' && <th className="p-3 text-center w-24">Aksi</th>}
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-outline-variant/40 bg-surface-dim">
-                            {transactions.map(tx => (
-                              <tr key={tx.id} className="hover:bg-surface-container-high/50 transition-colors">
-                                <td className="p-3 pl-4 font-mono text-[0.6875rem] text-on-surface-variant">{tx.transaction_code}</td>
-                                <td className="p-3 text-right font-mono font-semibold tabular-nums">{formatRp(tx.total_amount)}</td>
+                            {transactions.map(tx => {
+                              const isVoided = tx.status === 'voided';
+                              return (
+                              <tr key={tx.id} className={isVoided ? 'bg-surface-container-low/50 opacity-80' : 'hover:bg-surface-container-high/50 transition-colors'}>
+                                <td className="p-3 pl-4 font-mono text-[0.6875rem] text-on-surface-variant">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className={isVoided ? 'line-through' : ''}>{tx.transaction_code}</span>
+                                    {isVoided && (
+                                      <span className="px-1.5 py-0.5 rounded bg-error-container text-on-error-container border border-error/30 text-[0.625rem] font-semibold">
+                                        Void
+                                      </span>
+                                    )}
+                                  </div>
+                                  {isVoided && tx.void_reason && (
+                                    <div className="font-sans text-[0.6875rem] text-on-surface-variant mt-0.5">{tx.void_reason}</div>
+                                  )}
+                                </td>
+                                <td className={`p-3 text-right font-mono font-semibold tabular-nums ${isVoided ? 'line-through text-on-surface-variant' : ''}`}>{formatRp(tx.total_amount)}</td>
                                 <td className="p-3 text-center">
                                   <span className="px-2 py-0.5 rounded-full text-[0.6875rem] font-medium bg-surface-container-high text-on-surface border border-outline-variant">
                                     {formatPaymentMethod(tx.payment_method)}
@@ -626,8 +684,30 @@ export default function ReportsPage() {
                                 <td className="p-3 text-right text-on-surface-variant text-[0.6875rem] font-mono tabular-nums">
                                   {new Date(tx.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
                                 </td>
+                                {userRole === 'owner' && (
+                                  <td className="p-3 text-center">
+                                    {!isVoided ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setVoidTarget(tx);
+                                          setVoidReason('');
+                                          setVoidRefundFromShift(false);
+                                          setVoidError('');
+                                        }}
+                                        className="px-2 py-1 rounded-md bg-error-container/50 hover:bg-error-container text-on-error-container border border-error/30 text-[0.6875rem] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                      >
+                                        <RotateCcw size={11} aria-hidden="true" />
+                                        <span>Void</span>
+                                      </button>
+                                    ) : (
+                                      <span className="text-[0.6875rem] text-on-surface-variant">—</span>
+                                    )}
+                                  </td>
+                                )}
                               </tr>
-                            ))}
+                              );
+                            })}
                           </tbody>
                         </table>
                       )}
@@ -857,6 +937,85 @@ export default function ReportsPage() {
           </section>
         )}
       </main>
+
+      <ModalDialog
+        id="reports-void-dialog"
+        open={Boolean(voidTarget)}
+        onClose={() => {
+          if (!voiding) setVoidTarget(null);
+        }}
+        title="Void / Retur Transaksi Penuh"
+        subtitle={voidTarget ? `${voidTarget.transaction_code} · ${formatRp(voidTarget.total_amount)}` : undefined}
+        icon={<RotateCcw size={18} className="text-error" aria-hidden="true" />}
+        maxWidth="28rem"
+      >
+        {voidTarget && (
+          <form onSubmit={handleConfirmVoid} className="flex flex-col gap-3">
+            <p className="text-xs text-on-surface-variant leading-relaxed">
+              Seluruh item transaksi akan dibatalkan, stok dikembalikan ke SKU terjual, dan stempel loyalty (jika ada) dibalik. Void ditolak bila setoran konsinyasi sudah dibayar.
+            </p>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="reports-void-reason" className="text-xs font-medium text-on-surface-variant">
+                Alasan Void / Retur *
+              </label>
+              <input
+                id="reports-void-reason"
+                type="text"
+                required
+                minLength={5}
+                maxLength={250}
+                value={voidReason}
+                onChange={e => setVoidReason(e.target.value)}
+                placeholder="Contoh: pelanggan membatalkan belanja / salah input qty"
+                className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-xs text-on-surface focus:border-primary outline-none"
+                disabled={voiding}
+              />
+            </div>
+
+            {['cash', 'split'].includes(String(voidTarget.payment_method).toLowerCase()) && (
+              <label className="flex items-start gap-2.5 p-2.5 rounded-lg bg-surface-container-low border border-outline-variant cursor-pointer">
+                <input
+                  id="reports-void-refund-shift"
+                  type="checkbox"
+                  checked={voidRefundFromShift}
+                  onChange={e => setVoidRefundFromShift(e.target.checked)}
+                  className="mt-0.5 accent-primary"
+                  disabled={voiding}
+                />
+                <span className="text-xs leading-snug text-on-surface">
+                  <span className="font-semibold block">Potong refund tunai dari kas laci shift aktif</span>
+                  <span className="text-[0.6875rem] text-on-surface-variant">
+                    Hanya berlaku bila transaksi berasal dari shift yang sudah ditutup. Shift lama tidak diubah.
+                  </span>
+                </span>
+              </label>
+            )}
+
+            {voidError && (
+              <p role="alert" className="text-xs font-medium text-error">{voidError}</p>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-outline-variant">
+              <button
+                type="button"
+                onClick={() => setVoidTarget(null)}
+                disabled={voiding}
+                className="px-3.5 py-2 rounded-lg border border-outline-variant text-xs font-semibold text-on-surface-variant hover:text-on-surface cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={voiding}
+                className="px-4 py-2 rounded-lg bg-error hover:bg-error/90 text-on-error text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {voiding && <Loader2 size={12} className="animate-spin" aria-hidden="true" />}
+                <span>Konfirmasi Void</span>
+              </button>
+            </div>
+          </form>
+        )}
+      </ModalDialog>
     </div>
   );
 }

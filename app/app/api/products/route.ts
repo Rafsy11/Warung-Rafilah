@@ -5,10 +5,11 @@ import { db as pool } from '@/lib/db';
 import { requireRole, resolveTenantContext } from '@/lib/rbac';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
-import { apiError, escapeLikePattern, parseIntQueryParam } from '@/lib/api/response';
+import { apiError, escapeLikePattern, parseIntQueryParam, parseUuidParam } from '@/lib/api/response';
 
 const MAX_PRODUCTS_LIMIT = 1000;
 const DEFAULT_PRODUCTS_LIMIT = 500;
+const MAX_PRODUCTS_OFFSET = 500_000;
 const DEFAULT_REORDER_THRESHOLD = 5;
 
 export async function GET(req: Request) {
@@ -22,6 +23,14 @@ export async function GET(req: Request) {
   const isOwner = req.headers.get('x-user-role') === 'owner';
   const { searchParams } = new URL(req.url);
   const rawSearch = searchParams.get('search')?.trim() || '';
+  const rawSort = searchParams.get('sort')?.trim().toLowerCase() || '';
+  const rawAfterId = searchParams.get('after_id')?.trim() || '';
+  const afterId = rawAfterId ? parseUuidParam(rawAfterId) : null;
+  if (rawAfterId && !afterId) {
+    return apiError('invalid_uuid', 'Parameter after_id harus berupa UUID yang valid.', 400);
+  }
+  const useKeysetId = !rawSearch && (rawSort === 'id' || Boolean(afterId));
+
   const limitParsed = parseIntQueryParam(searchParams.get('limit'), {
     min: 1,
     max: MAX_PRODUCTS_LIMIT,
@@ -31,6 +40,16 @@ export async function GET(req: Request) {
     return apiError('bad_request', `Limit tidak valid: ${limitParsed.error}`, 400);
   }
   const limit = limitParsed.value;
+
+  const offsetParsed = parseIntQueryParam(searchParams.get('offset'), {
+    min: 0,
+    max: MAX_PRODUCTS_OFFSET,
+    fallback: 0,
+  });
+  if ('error' in offsetParsed) {
+    return apiError('bad_request', `Offset tidak valid: ${offsetParsed.error}`, 400);
+  }
+  const offset = offsetParsed.value;
 
   try {
     const escapedLike = rawSearch ? `%${escapeLikePattern(rawSearch)}%` : '';
@@ -99,23 +118,44 @@ export async function GET(req: Request) {
     if (rawSearch) {
       query += ` AND (p.name ILIKE $1 ESCAPE '\\' OR p.barcode ILIKE $1 ESCAPE '\\' OR similarity(p.name, $2) > 0.18)`;
       params.push(escapedLike, rawSearch);
-      query += ` ORDER BY CASE WHEN p.barcode = $2 THEN 0 WHEN p.name ILIKE $1 ESCAPE '\\' THEN 1 ELSE 2 END, similarity(p.name, $2) DESC, p.name ASC`;
+      query += ` ORDER BY CASE WHEN p.barcode = $2 THEN 0 WHEN p.name ILIKE $1 ESCAPE '\\' THEN 1 ELSE 2 END, similarity(p.name, $2) DESC, p.name ASC, p.id ASC`;
+    } else if (useKeysetId) {
+      if (afterId) {
+        params.push(afterId);
+        query += ` AND p.id > $${params.length}::uuid`;
+      }
+      query += ` ORDER BY p.id ASC`;
     } else {
-      query += ` ORDER BY p.name ASC`;
+      query += ` ORDER BY p.name ASC, p.id ASC`;
     }
-    query += ` LIMIT $${params.length + 1}`;
-    params.push(limit);
 
-    const { totalCount, items } = await withTenantRead(tenantCtx, async client => {
+    query += ` LIMIT $${params.length + 1}`;
+    params.push(limit + 1);
+    if (!useKeysetId && offset > 0) {
+      query += ` OFFSET $${params.length + 1}`;
+      params.push(offset);
+    }
+
+    const { totalCount, rows } = await withTenantRead(tenantCtx, async client => {
       const countRes = await client.query(countQuery, countParams);
       const listRes = await client.query(query, params);
       return {
         totalCount: parseInt(countRes.rows[0]?.total || '0', 10),
-        items: listRes.rows,
+        rows: listRes.rows,
       };
     });
 
-    return NextResponse.json({ items, total: totalCount });
+    const hasMore = rows.length > limit;
+    const items = hasMore ? rows.slice(0, limit) : rows;
+    const nextCursor =
+      useKeysetId && hasMore && items.length > 0 ? String(items[items.length - 1].id) : null;
+
+    return NextResponse.json({
+      items,
+      total: totalCount,
+      has_more: hasMore,
+      next_cursor: nextCursor,
+    });
   } catch (err) {
     console.error('Products GET Error:', err);
     return apiError('internal_error', 'Gagal memuat daftar produk.', 500);

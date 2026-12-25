@@ -24,6 +24,8 @@ const createExpenseSchema = z.object({
   description: z.string().trim().min(2, 'Keterangan biaya minimal 2 karakter.').max(200),
   amount: z.number().finite().positive('Nominal pengeluaran harus lebih dari 0.').max(1_000_000_000),
   payment_source: z.enum(['cash', 'transfer', 'qris']).optional().default('cash'),
+  deduct_from_drawer: z.boolean().optional(),
+  session_id: z.string().uuid().nullable().optional(),
 });
 
 /**
@@ -68,6 +70,7 @@ export async function GET(req: NextRequest) {
                 e.description,
                 e.amount::float AS amount,
                 e.payment_source,
+                e.session_id,
                 e.created_at,
                 COALESCE(u.full_name, u.username, 'Pemilik') AS created_by_name
          FROM warung.operational_expenses e
@@ -137,16 +140,70 @@ export async function POST(req: NextRequest) {
 
     const amount = Math.round(parsed.data.amount * 100) / 100;
 
-    const created = await withTenantTransaction(tenantContext, async client => {
+    const todayStr = jakartaDate();
+    const shouldConsiderDrawer =
+      parsed.data.payment_source === 'cash' &&
+      parsed.data.deduct_from_drawer !== false &&
+      expenseDate === todayStr;
+
+    const txResult = await withTenantTransaction(tenantContext, async client => {
+      let resolvedSessionId: string | null = null;
+
+      if (shouldConsiderDrawer) {
+        if (parsed.data.session_id) {
+          const specifiedRes = await client.query<{ id: string; status: string }>(
+            `SELECT id, status FROM warung.cashier_sessions WHERE id = $1 LIMIT 1 FOR UPDATE`,
+            [parsed.data.session_id]
+          );
+          if (specifiedRes.rows.length === 0 || specifiedRes.rows[0].status !== 'open') {
+            return { error: 'no_active_shift' as const };
+          }
+          resolvedSessionId = specifiedRes.rows[0].id;
+        } else {
+          const openRes = await client.query<{ id: string }>(
+            `SELECT id
+             FROM warung.cashier_sessions
+             WHERE status = 'open'
+             ORDER BY (cashier_id = $1) DESC, opened_at DESC
+             LIMIT 1
+             FOR UPDATE`,
+            [userId || null]
+          );
+          if (openRes.rows.length > 0) {
+            resolvedSessionId = openRes.rows[0].id;
+          } else if (parsed.data.deduct_from_drawer === true) {
+            return { error: 'no_active_shift' as const };
+          }
+        }
+      }
+
       const res = await client.query(
         `INSERT INTO warung.operational_expenses
-           (expense_date, category, description, amount, payment_source, created_by)
-         VALUES ($1::date, $2, $3, $4, $5, $6)
-         RETURNING id, TO_CHAR(expense_date, 'YYYY-MM-DD') AS expense_date, category, description, amount::float AS amount, payment_source, created_at`,
-        [expenseDate, parsed.data.category, parsed.data.description, amount, parsed.data.payment_source, userId || null]
+           (expense_date, category, description, amount, payment_source, session_id, created_by)
+         VALUES ($1::date, $2, $3, $4, $5, $6, $7)
+         RETURNING id, TO_CHAR(expense_date, 'YYYY-MM-DD') AS expense_date, category, description, amount::float AS amount, payment_source, session_id, created_at`,
+        [
+          expenseDate,
+          parsed.data.category,
+          parsed.data.description,
+          amount,
+          parsed.data.payment_source,
+          resolvedSessionId,
+          userId || null,
+        ]
       );
-      return res.rows[0];
+      return { error: null, expense: res.rows[0] };
     });
+
+    if (txResult.error === 'no_active_shift') {
+      return apiError(
+        'no_active_shift',
+        'Tidak ada shift kasir aktif untuk dipotong. Nonaktifkan opsi potong kas laci atau buka shift terlebih dahulu.',
+        400
+      );
+    }
+
+    const created = txResult.expense;
 
     void logAudit({
       tenant_id: tenantContext.tenantId,
@@ -157,7 +214,13 @@ export async function POST(req: NextRequest) {
       ip_address: getClientIp(req),
       user_agent: getUserAgent(req),
       status: 'success',
-      metadata: { expense_date: expenseDate, category: created.category, amount },
+      metadata: {
+        expense_date: expenseDate,
+        category: created.category,
+        amount,
+        payment_source: created.payment_source,
+        session_id: created.session_id ?? null,
+      },
     });
 
     return NextResponse.json({ expense: created }, { status: 201 });

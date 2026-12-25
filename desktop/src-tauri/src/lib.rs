@@ -1584,6 +1584,38 @@ pub fn run() {
                 logger.warn("sqlite", &format!("sqlite checkpoint warning: {err}"));
             }
 
+            {
+                let backup_db = db.clone();
+                let backup_dir = data_dir.join("backups");
+                let backup_logger = logger.clone();
+                std::thread::Builder::new()
+                    .name("fahinex-sqlite-backup".to_string())
+                    .spawn(move || {
+                        const BACKUP_MAX_AGE_SECS: u64 = 12 * 3600;
+                        const BACKUP_MAX_KEEP: usize = 5;
+                        match backup_db.backup_if_stale(
+                            &backup_dir,
+                            BACKUP_MAX_AGE_SECS,
+                            BACKUP_MAX_KEEP,
+                        ) {
+                            Ok(Some(path)) => {
+                                backup_logger.info(
+                                    "sqlite-backup",
+                                    &format!("backup lokal SQLite dibuat: {}", path.display()),
+                                );
+                            }
+                            Ok(None) => {}
+                            Err(err) => {
+                                backup_logger.warn(
+                                    "sqlite-backup",
+                                    &format!("gagal membuat backup lokal SQLite: {err}"),
+                                );
+                            }
+                        }
+                    })
+                    .ok();
+            }
+
             let catalog = OfflineCatalogStore::new(db.clone(), outbox.clone());
             let sync = OfflineSyncEngine::new(catalog.clone(), session_path);
             let kiosk_pin = KioskPinManager::new(sync.vault().clone());

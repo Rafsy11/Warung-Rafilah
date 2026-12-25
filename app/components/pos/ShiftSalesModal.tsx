@@ -1,11 +1,12 @@
 "use client";
 
 import React, { useState, useCallback } from 'react';
-import { ReceiptText, Printer, RefreshCw, Loader2, AlertCircle, MessageSquare } from 'lucide-react';
+import { ReceiptText, Printer, RefreshCw, Loader2, AlertCircle, MessageSquare, RotateCcw } from 'lucide-react';
 import ModalDialog from '@/components/ui/ModalDialog';
 import WhatsAppReceiptActions from '@/components/pos/WhatsAppReceiptActions';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
+import { extractApiError } from '@/lib/api/client';
 import { printReceipt, type WarungReceiptData } from '@/lib/print/receipt';
 import { readDevicePreferences, resolveEffectivePrintSettings } from '@/lib/device/device-preferences';
 
@@ -16,6 +17,8 @@ interface ShiftSaleRow {
   payment_method: string;
   status: string;
   created_at: string;
+  voided_at?: string | null;
+  void_reason?: string | null;
 }
 
 interface ShiftSalesModalProps {
@@ -24,6 +27,8 @@ interface ShiftSalesModalProps {
   onToast: (msg: string, type: 'success' | 'error' | 'info') => void;
   tenantId?: string;
   outletId?: string;
+  userRole?: string;
+  onSaleVoided?: () => void;
 }
 
 function formatPaymentMethodLabel(method: string): string {
@@ -46,13 +51,27 @@ function jakartaTodayISO(): string {
  * Modal displaying today's completed POS transactions so cashiers can reprint
  * any recent receipt without leaving the counter screen.
  */
-export default function ShiftSalesModal({ open, onClose, onToast, tenantId, outletId }: ShiftSalesModalProps) {
+export default function ShiftSalesModal({
+  open,
+  onClose,
+  onToast,
+  tenantId,
+  outletId,
+  userRole,
+  onSaleVoided,
+}: ShiftSalesModalProps) {
   const { settings: storeSettings } = useStoreSettings();
   const [sales, setSales] = useState<ShiftSaleRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [printingId, setPrintingId] = useState<string | null>(null);
   const [waLoadingId, setWaLoadingId] = useState<string | null>(null);
   const [selectedWaReceipt, setSelectedWaReceipt] = useState<WarungReceiptData | null>(null);
+  const [voidTarget, setVoidTarget] = useState<ShiftSaleRow | null>(null);
+  const [voidReason, setVoidReason] = useState('');
+  const [ownerUsername, setOwnerUsername] = useState('');
+  const [ownerPin, setOwnerPin] = useState('');
+  const [voiding, setVoiding] = useState(false);
+  const [voidError, setVoidError] = useState('');
   const [error, setError] = useState('');
 
   const fetchTodaySales = useCallback(async (signal?: AbortSignal) => {
@@ -60,7 +79,7 @@ export default function ShiftSalesModal({ open, onClose, onToast, tenantId, outl
     setError('');
     try {
       const date = jakartaTodayISO();
-      const res = await fetch(`/api/sales?date=${date}&limit=30`, { cache: 'no-store', signal });
+      const res = await fetch(`/api/sales?date=${date}&limit=50&includeVoided=true`, { cache: 'no-store', signal });
       if (!res.ok) {
         setError('Gagal memuat riwayat transaksi hari ini.');
         return;
@@ -78,12 +97,61 @@ export default function ShiftSalesModal({ open, onClose, onToast, tenantId, outl
   useDeferredEffect(() => {
     if (!open) {
       setSelectedWaReceipt(null);
+      setVoidTarget(null);
+      setVoidReason('');
+      setOwnerUsername('');
+      setOwnerPin('');
+      setVoidError('');
       return;
     }
     const controller = new AbortController();
     void fetchTodaySales(controller.signal);
     return () => controller.abort();
   }, [open, fetchTodaySales]);
+
+  const handleConfirmVoid = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!voidTarget || voiding) return;
+    if (voidReason.trim().length < 5) {
+      setVoidError('Alasan pembatalan/retur minimal 5 karakter.');
+      return;
+    }
+    if (userRole !== 'owner' && (!ownerUsername.trim() || !ownerPin)) {
+      setVoidError('Username dan PIN Owner wajib diisi untuk otorisasi void.');
+      return;
+    }
+
+    setVoiding(true);
+    setVoidError('');
+    try {
+      const res = await fetch(`/api/sales/${voidTarget.id}/void`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          reason: voidReason.trim(),
+          ...(userRole !== 'owner'
+            ? { owner_username: ownerUsername.trim(), owner_pin: ownerPin }
+            : {}),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setVoidError(extractApiError(data, 'Gagal membatalkan transaksi.').message);
+        return;
+      }
+      onToast(`Transaksi ${voidTarget.transaction_code} berhasil di-void & stok dikembalikan.`, 'success');
+      setVoidTarget(null);
+      setVoidReason('');
+      setOwnerUsername('');
+      setOwnerPin('');
+      void fetchTodaySales();
+      onSaleVoided?.();
+    } catch {
+      setVoidError('Koneksi bermasalah saat memproses void transaksi.');
+    } finally {
+      setVoiding(false);
+    }
+  };
 
   const handleOpenWhatsAppRow = async (saleId: string, code: string) => {
     setWaLoadingId(saleId);
@@ -169,6 +237,90 @@ export default function ShiftSalesModal({ open, onClose, onToast, tenantId, outl
           />
         )}
 
+        {voidTarget && (
+          <form
+            id="shift-void-form"
+            onSubmit={handleConfirmVoid}
+            className="flex flex-col gap-2.5 rounded-xl border border-error/40 bg-error-container/25 p-3.5"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-bold text-on-surface">
+                  Void / Retur Penuh: <span className="font-mono">{voidTarget.transaction_code}</span>
+                </h3>
+                <p className="text-[0.6875rem] text-on-surface-variant mt-0.5 leading-snug">
+                  Seluruh transaksi (Rp {Number(voidTarget.total_amount).toLocaleString('id-ID')}) akan dibatalkan dan stok dikembalikan ke SKU terjual.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setVoidTarget(null);
+                  setVoidError('');
+                }}
+                className="text-xs text-on-surface-variant hover:text-on-surface cursor-pointer"
+              >
+                Batal
+              </button>
+            </div>
+
+            <input
+              id="void-reason-input"
+              type="text"
+              required
+              minLength={5}
+              maxLength={250}
+              value={voidReason}
+              onChange={e => setVoidReason(e.target.value)}
+              placeholder="Alasan void / retur (min. 5 karakter, misal: salah input qty)"
+              className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-xs text-on-surface focus:border-primary outline-none"
+              disabled={voiding}
+            />
+
+            {userRole !== 'owner' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  id="void-owner-username"
+                  type="text"
+                  required
+                  value={ownerUsername}
+                  onChange={e => setOwnerUsername(e.target.value)}
+                  placeholder="Username / Email Owner"
+                  className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-xs text-on-surface focus:border-primary outline-none"
+                  disabled={voiding}
+                />
+                <input
+                  id="void-owner-pin"
+                  type="password"
+                  required
+                  value={ownerPin}
+                  onChange={e => setOwnerPin(e.target.value)}
+                  placeholder="PIN / Password Owner"
+                  className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-xs text-on-surface focus:border-primary outline-none"
+                  disabled={voiding}
+                />
+              </div>
+            )}
+
+            {voidError && (
+              <div role="alert" className="text-xs font-medium text-error">
+                {voidError}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="submit"
+                disabled={voiding}
+                className="px-3.5 py-1.5 rounded-lg bg-error hover:bg-error/90 text-on-error text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {voiding && <Loader2 size={12} className="animate-spin" aria-hidden="true" />}
+                <span>Konfirmasi Void</span>
+              </button>
+            </div>
+          </form>
+        )}
+
         {error && (
           <div role="alert" className="flex items-center gap-2 bg-error-container text-on-error-container border border-error/25 rounded-lg p-3 text-xs">
             <AlertCircle size={15} className="shrink-0" aria-hidden="true" />
@@ -187,34 +339,59 @@ export default function ShiftSalesModal({ open, onClose, onToast, tenantId, outl
           </div>
         ) : (
           <div className="divide-y divide-outline-variant border border-outline-variant rounded-xl overflow-hidden bg-surface-dim">
-            {sales.map(row => (
+            {sales.map(row => {
+              const isVoided = row.status === 'voided';
+              return (
               <div
                 key={row.id}
-                className="flex items-center justify-between gap-3 px-3.5 py-2.5 hover:bg-surface-container-high/50 transition-colors"
+                className={`flex items-center justify-between gap-3 px-3.5 py-2.5 transition-colors ${
+                  isVoided ? 'bg-surface-container-low/60 opacity-80' : 'hover:bg-surface-container-high/50'
+                }`}
               >
                 <div className="flex flex-col min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-semibold text-on-surface truncate">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className={`font-mono text-xs font-semibold truncate ${isVoided ? 'line-through text-on-surface-variant' : 'text-on-surface'}`}>
                       {row.transaction_code}
                     </span>
                     <span className="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant text-[0.6875rem] font-medium text-on-surface-variant shrink-0">
                       {formatPaymentMethodLabel(row.payment_method)}
                     </span>
+                    {isVoided && (
+                      <span className="px-1.5 py-0.5 rounded bg-error-container text-on-error-container border border-error/30 text-[0.6875rem] font-semibold shrink-0">
+                        Void
+                      </span>
+                    )}
                   </div>
-                  <span className="font-mono text-[0.6875rem] text-on-surface-variant mt-0.5 tabular-nums">
+                  <span className="font-mono text-[0.6875rem] text-on-surface-variant mt-0.5 tabular-nums truncate" title={row.void_reason || ''}>
                     {new Date(row.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+                    {isVoided && row.void_reason ? ` · ${row.void_reason}` : ''}
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2.5 shrink-0">
-                  <span className="font-mono text-xs sm:text-sm font-semibold text-on-surface tabular-nums">
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className={`font-mono text-xs sm:text-sm font-semibold tabular-nums ${isVoided ? 'line-through text-on-surface-variant' : 'text-on-surface'}`}>
                     Rp {Number(row.total_amount).toLocaleString('id-ID')}
                   </span>
+                  {!isVoided && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVoidTarget(row);
+                        setVoidReason('');
+                        setVoidError('');
+                      }}
+                      className="px-2 py-1.5 rounded-lg bg-error-container/50 hover:bg-error-container text-on-error-container border border-error/30 text-xs font-medium flex items-center gap-1 cursor-pointer transition-colors"
+                      title="Void / retur penuh transaksi ini"
+                    >
+                      <RotateCcw size={12} aria-hidden="true" />
+                      <span className="hidden sm:inline">Void</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={waLoadingId === row.id}
                     onClick={() => void handleOpenWhatsAppRow(row.id, row.transaction_code)}
-                    className="px-2.5 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container-high text-on-surface border border-outline-variant text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+                    className="px-2 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container-high text-on-surface border border-outline-variant text-xs font-medium flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
                     title="Kirim struk ini via WhatsApp"
                   >
                     {waLoadingId === row.id ? (
@@ -228,7 +405,7 @@ export default function ShiftSalesModal({ open, onClose, onToast, tenantId, outl
                     type="button"
                     disabled={printingId === row.id}
                     onClick={() => void handleReprintRow(row.id, row.transaction_code)}
-                    className="px-2.5 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container-high text-on-surface border border-outline-variant text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50"
+                    className="px-2 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container-high text-on-surface border border-outline-variant text-xs font-medium flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
                     title="Cetak ulang struk ini"
                   >
                     {printingId === row.id ? (
@@ -240,7 +417,8 @@ export default function ShiftSalesModal({ open, onClose, onToast, tenantId, outl
                   </button>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

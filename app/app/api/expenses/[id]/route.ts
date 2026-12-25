@@ -29,19 +29,52 @@ export async function DELETE(
   }
 
   try {
-    const deleted = await withTenantTransaction(tenantContext, async client => {
+    const outcome = await withTenantTransaction(tenantContext, async client => {
+      const existing = await client.query<{
+        id: string;
+        category: string;
+        description: string;
+        amount: number;
+        session_id: string | null;
+        session_status: string | null;
+      }>(
+        `SELECT e.id, e.category, e.description, e.amount::float AS amount,
+                e.session_id, cs.status AS session_status
+         FROM warung.operational_expenses e
+         LEFT JOIN warung.cashier_sessions cs ON cs.id = e.session_id
+         WHERE e.id = $1
+         FOR UPDATE OF e`,
+        [id]
+      );
+
+      if (existing.rows.length === 0) {
+        return { kind: 'not_found' as const };
+      }
+      if (existing.rows[0].session_status === 'closed') {
+        return { kind: 'shift_closed' as const };
+      }
+
       const res = await client.query(
         `DELETE FROM warung.operational_expenses
          WHERE id = $1
          RETURNING id, category, description, amount::float AS amount`,
         [id]
       );
-      return res.rows[0] ?? null;
+      return { kind: 'deleted' as const, deleted: res.rows[0] };
     });
 
-    if (!deleted) {
+    if (outcome.kind === 'not_found') {
       return apiError('not_found', 'Data pengeluaran tidak ditemukan.', 404);
     }
+    if (outcome.kind === 'shift_closed') {
+      return apiError(
+        'shift_already_closed',
+        'Pengeluaran tunai ini sudah masuk rekonsiliasi shift yang ditutup dan tidak dapat dihapus.',
+        409
+      );
+    }
+
+    const deleted = outcome.deleted;
 
     void logAudit({
       tenant_id: tenantContext.tenantId,

@@ -77,6 +77,8 @@ export function SessionsTab({ onToast }: TabProps) {
                 <th className="p-3">Kasir</th>
                 <th className="p-3">Modal awal</th>
                 <th className="p-3">Penjualan tunai</th>
+                <th className="p-3">QRIS / Transfer</th>
+                <th className="p-3">Kas +/- &amp; OPEX</th>
                 <th className="p-3">Kas seharusnya</th>
                 <th className="p-3">Uang fisik</th>
                 <th className="p-3">Selisih</th>
@@ -99,7 +101,22 @@ export function SessionsTab({ onToast }: TabProps) {
                   </td>
                   <td className="p-3 font-semibold text-on-surface">{s.cashier_name}</td>
                   <td className="p-3 font-mono text-xs text-on-surface tabular-nums">Rp {Number(s.starting_cash).toLocaleString('id-ID')}</td>
-                  <td className="p-3 font-mono text-xs font-medium text-success tabular-nums">Rp {Number(s.total_cash_sales).toLocaleString('id-ID')}</td>
+                  <td className="p-3 font-mono text-xs font-medium text-success tabular-nums">
+                    <div>Rp {Number(s.total_cash_sales).toLocaleString('id-ID')}</div>
+                    {Number(s.total_voided_sales || 0) > 0 && (
+                      <div className="text-[0.6875rem] text-error font-normal">
+                        Void: Rp {Number(s.total_voided_sales).toLocaleString('id-ID')}
+                      </div>
+                    )}
+                  </td>
+                  <td className="p-3 font-mono text-[0.6875rem] text-on-surface-variant tabular-nums whitespace-nowrap">
+                    <div>QRIS: <span className="text-on-surface">Rp {Number(s.total_qris_sales || 0).toLocaleString('id-ID')}</span></div>
+                    <div>Transfer: <span className="text-on-surface">Rp {Number(s.total_transfer_sales || 0).toLocaleString('id-ID')}</span></div>
+                  </td>
+                  <td className="p-3 font-mono text-[0.6875rem] tabular-nums whitespace-nowrap">
+                    <div className="text-success">+ Rp {Number(s.total_cash_in || 0).toLocaleString('id-ID')}</div>
+                    <div className="text-error">- Rp {(Number(s.total_cash_out || 0) + Number(s.total_cash_opex || 0)).toLocaleString('id-ID')}</div>
+                  </td>
                   <td className="p-3 font-mono text-xs text-on-surface tabular-nums">Rp {Number(s.expected_cash).toLocaleString('id-ID')}</td>
                   <td className="p-3 font-mono text-xs text-on-surface tabular-nums">
                     {s.status === 'open' ? '—' : `Rp ${Number(s.actual_cash).toLocaleString('id-ID')}`}

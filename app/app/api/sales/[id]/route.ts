@@ -53,10 +53,17 @@ export async function GET(
            COALESCE(s.split_cash_amount, 0)::float AS split_cash_amount,
            COALESCE(s.split_qris_amount, 0)::float AS split_qris_amount,
            s.status,
+           s.session_id,
+           cs.status AS session_status,
+           s.voided_at,
+           s.void_reason,
+           COALESCE(vu.full_name, vu.username) AS voided_by_name,
            s.created_at,
            COALESCE(u.full_name, u.username, 'Kasir') AS cashier_name
          FROM warung.sales s
          LEFT JOIN core.users u ON u.id = s.cashier_id
+         LEFT JOIN core.users vu ON vu.id = s.voided_by
+         LEFT JOIN warung.cashier_sessions cs ON cs.id = s.session_id
          LEFT JOIN warung.customers c ON c.id = s.customer_id
          WHERE s.id = $1${scopeClause}
          LIMIT 1`,

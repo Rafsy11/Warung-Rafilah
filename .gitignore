@@ -91,3 +91,4 @@ sync-session.dat
 *.key
 *.pfx
 *.p12
+docs/audits/mvp-readiness-report.md

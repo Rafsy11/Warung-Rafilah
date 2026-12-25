@@ -139,17 +139,20 @@ export async function GET(req: NextRequest) {
 
   try {
     const isOwner = userRole === 'owner';
+    const includeVoided = searchParams.get('includeVoided') === 'true';
+    const statusFilter = includeVoided ? "status IN ('completed', 'voided')" : "status = 'completed'";
+    const extraCols = includeVoided ? ', session_id, voided_at, void_reason' : '';
     const query = isOwner
-      ? `SELECT id, transaction_code, total_amount, payment_method, status, created_at
+      ? `SELECT id, transaction_code, total_amount, payment_method, status, created_at${extraCols}
          FROM warung.sales
          WHERE created_at >= $1::timestamptz AND created_at < $2::timestamptz
-           AND status = 'completed'
+           AND ${statusFilter}
          ORDER BY created_at DESC
          LIMIT $3`
-      : `SELECT id, transaction_code, total_amount, payment_method, status, created_at
+      : `SELECT id, transaction_code, total_amount, payment_method, status, created_at${extraCols}
          FROM warung.sales
          WHERE created_at >= $1::timestamptz AND created_at < $2::timestamptz
-           AND status = 'completed'
+           AND ${statusFilter}
            AND cashier_id = $4
          ORDER BY created_at DESC
          LIMIT $3`;

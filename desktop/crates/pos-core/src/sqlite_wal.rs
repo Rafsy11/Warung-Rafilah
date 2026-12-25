@@ -1,9 +1,13 @@
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use chrono::Utc;
+use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
 
-const LATEST_SCHEMA_VERSION: i64 = 4;
+const LATEST_SCHEMA_VERSION: i64 = 5;
+const BACKUP_FILE_PREFIX: &str = "fahinex-pos-";
+const BACKUP_FILE_SUFFIX: &str = ".db";
 
 const CONNECTION_PRAGMAS: &str = "
 PRAGMA journal_mode = WAL;
@@ -137,6 +141,15 @@ const MIGRATION_V4_SQL: &str = "
 PRAGMA user_version = 4;
 ";
 
+const MIGRATION_V5_COLUMNS: &[(&str, &str)] = &[
+    ("catalog_expected_total", "INTEGER"),
+    ("catalog_incomplete", "INTEGER NOT NULL DEFAULT 0"),
+];
+
+const MIGRATION_V5_SQL: &str = "
+PRAGMA user_version = 5;
+";
+
 /// Shared thread-safe SQLite WAL database handle configured for power-loss resilience
 /// and low-spec 2-4 GB RAM / HDD hardware.
 #[derive(Clone)]
@@ -240,6 +253,122 @@ impl SqliteWalDb {
             Ok(status.eq_ignore_ascii_case("ok"))
         })
     }
+
+    /// Creates a consistent point-in-time SQLite backup using `VACUUM INTO`, verifies it with
+    /// `PRAGMA quick_check`, atomically renames it into place, and prunes older snapshots beyond `max_keep`.
+    pub fn create_rotating_backup(
+        &self,
+        backup_dir: &Path,
+        max_keep: usize,
+    ) -> Result<PathBuf, String> {
+        fs::create_dir_all(backup_dir).map_err(|err| {
+            format!(
+                "Gagal membuat direktori backup SQLite '{}': {err}",
+                backup_dir.display()
+            )
+        })?;
+
+        let stamp = Utc::now().format("%Y%m%d-%H%M%S-%3f");
+        let final_name = format!("{BACKUP_FILE_PREFIX}{stamp}{BACKUP_FILE_SUFFIX}");
+        let partial_path = backup_dir.join(format!("{final_name}.partial"));
+        let final_path = backup_dir.join(&final_name);
+
+        if partial_path.exists() {
+            let _ = fs::remove_file(&partial_path);
+        }
+
+        let target_str = partial_path.to_string_lossy().replace('\'', "''");
+        let vacuum_sql = format!("VACUUM INTO '{target_str}';");
+        let vacuum_res = self.with_conn(|conn| conn.execute_batch(&vacuum_sql));
+        if let Err(err) = vacuum_res {
+            let _ = fs::remove_file(&partial_path);
+            return Err(format!("VACUUM INTO gagal: {err}"));
+        }
+
+        // Verify the snapshot before publishing
+        let check_conn = Connection::open_with_flags(
+            &partial_path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(|err| {
+            let _ = fs::remove_file(&partial_path);
+            format!("Gagal membuka snapshot backup untuk verifikasi: {err}")
+        })?;
+        let check_status: String = check_conn
+            .query_row("PRAGMA quick_check;", [], |row| row.get(0))
+            .map_err(|err| {
+                let _ = fs::remove_file(&partial_path);
+                format!("Gagal menjalankan quick_check pada backup SQLite: {err}")
+            })?;
+        drop(check_conn);
+
+        if !check_status.eq_ignore_ascii_case("ok") {
+            let _ = fs::remove_file(&partial_path);
+            return Err(format!("Snapshot backup gagal quick_check: {check_status}"));
+        }
+
+        fs::rename(&partial_path, &final_path).map_err(|err| {
+            let _ = fs::remove_file(&partial_path);
+            format!(
+                "Gagal memindahkan backup SQLite ke '{}': {err}",
+                final_path.display()
+            )
+        })?;
+
+        let keep = max_keep.max(1);
+        let mut backups = list_backup_files(backup_dir);
+        backups.sort();
+        if backups.len() > keep {
+            let to_remove = backups.len() - keep;
+            for old in backups.into_iter().take(to_remove) {
+                let _ = fs::remove_file(old);
+            }
+        }
+
+        Ok(final_path)
+    }
+
+    /// Triggers [`SqliteWalDb::create_rotating_backup`] only when no backup exists yet or
+    /// the newest backup is at least `max_age_secs` old.
+    pub fn backup_if_stale(
+        &self,
+        backup_dir: &Path,
+        max_age_secs: u64,
+        max_keep: usize,
+    ) -> Result<Option<PathBuf>, String> {
+        let mut backups = list_backup_files(backup_dir);
+        backups.sort();
+        if let Some(latest) = backups.last() {
+            if let Ok(meta) = fs::metadata(latest) {
+                if let Ok(modified) = meta.modified() {
+                    if let Ok(elapsed) = SystemTime::now().duration_since(modified) {
+                        if elapsed < Duration::from_secs(max_age_secs) {
+                            return Ok(None);
+                        }
+                    }
+                }
+            }
+        }
+        self.create_rotating_backup(backup_dir, max_keep).map(Some)
+    }
+}
+
+fn list_backup_files(backup_dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(backup_dir) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_file()
+                && p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|name| {
+                        name.starts_with(BACKUP_FILE_PREFIX) && name.ends_with(BACKUP_FILE_SUFFIX)
+                    })
+        })
+        .collect()
 }
 
 fn apply_migrations(conn: &mut Connection) -> Result<(), String> {
@@ -307,6 +436,38 @@ fn apply_migrations(conn: &mut Connection) -> Result<(), String> {
             .map_err(|err| format!("Gagal menjalankan migrasi SQLite v4: {err}"))?;
         tx.commit()
             .map_err(|err| format!("Gagal commit migrasi SQLite v4: {err}"))?;
+    }
+
+    if current_version < 5 {
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|err| format!("Gagal memulai migrasi SQLite v5: {err}"))?;
+        let mut existing_cols = std::collections::HashSet::new();
+        {
+            let mut stmt = tx
+                .prepare("PRAGMA table_info(local_scopes);")
+                .map_err(|err| format!("Gagal membaca skema local_scopes v5: {err}"))?;
+            let rows = stmt
+                .query_map([], |row| row.get::<_, String>(1))
+                .map_err(|err| format!("Gagal membaca kolom local_scopes v5: {err}"))?;
+            for row in rows {
+                let name =
+                    row.map_err(|err| format!("Gagal iterasi kolom local_scopes v5: {err}"))?;
+                existing_cols.insert(name);
+            }
+        }
+        for (col_name, col_def) in MIGRATION_V5_COLUMNS {
+            if !existing_cols.contains(*col_name) {
+                let sql = format!("ALTER TABLE local_scopes ADD COLUMN {col_name} {col_def};");
+                tx.execute_batch(&sql).map_err(|err| {
+                    format!("Gagal menambahkan kolom local_scopes.{col_name} pada migrasi v5: {err}")
+                })?;
+            }
+        }
+        tx.execute_batch(MIGRATION_V5_SQL)
+            .map_err(|err| format!("Gagal menjalankan migrasi SQLite v5: {err}"))?;
+        tx.commit()
+            .map_err(|err| format!("Gagal commit migrasi SQLite v5: {err}"))?;
     }
 
     let final_version: i64 = conn
@@ -452,7 +613,7 @@ mod tests {
             })
             .expect("verify v4 schema");
 
-        assert_eq!(uv, 4);
+        assert_eq!(uv, 5);
         assert_eq!(is_active, 0);
         assert!(user_email.is_none());
         assert!(plan_tier.is_none());
@@ -460,9 +621,56 @@ mod tests {
         assert!(sub_state.is_none());
 
         drop(db);
-        let reopened = SqliteWalDb::open(&db_path).expect("reopen v4");
+        let reopened = SqliteWalDb::open(&db_path).expect("reopen v5");
         assert!(reopened.integrity_check().unwrap());
         drop(reopened);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn create_rotating_backup_produces_valid_db_and_prunes_old_files() {
+        let (dir, db_path) = unique_temp_db("rotating-backup");
+        let backup_dir = dir.join("backups");
+        let db = SqliteWalDb::open(&db_path).expect("open db");
+        db.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO local_store_settings (scope_key, settings_json, updated_at) VALUES (?1, ?2, ?3)",
+                rusqlite::params!["t1:o1", r#"{"store_name":"Uji Backup"}"#, "2026-12-25T00:00:00Z"],
+            )?;
+            Ok(())
+        })
+        .expect("seed row");
+
+        let b1 = db.create_rotating_backup(&backup_dir, 2).expect("backup 1");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        let b2 = db.create_rotating_backup(&backup_dir, 2).expect("backup 2");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        let b3 = db.create_rotating_backup(&backup_dir, 2).expect("backup 3");
+
+        assert!(b3.exists());
+        assert!(b2.exists());
+        assert!(!b1.exists(), "oldest backup beyond max_keep=2 should be pruned");
+
+        // Fresh backup should cause backup_if_stale to return Ok(None)
+        let skipped = db
+            .backup_if_stale(&backup_dir, 3600, 2)
+            .expect("backup_if_stale");
+        assert!(skipped.is_none());
+
+        let restored = SqliteWalDb::open(&b3).expect("open snapshot");
+        let json: String = restored
+            .with_conn(|conn| {
+                conn.query_row(
+                    "SELECT settings_json FROM local_store_settings WHERE scope_key = 't1:o1'",
+                    [],
+                    |r| r.get(0),
+                )
+            })
+            .expect("read snapshot row");
+        assert!(json.contains("Uji Backup"));
+
+        drop(restored);
+        drop(db);
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -66,6 +66,8 @@ const MAX_CACHED_SCOPES = 6;
 const CACHE_TTL_MS = 3 * 60 * 1000; // 3 minutes TTL
 const BOOTSTRAP_PROMOTE_TTL_MS = 5_000; // Promote cold-start default fetch to first resolved tenant:outlet scope
 const FETCH_TIMEOUT_MS = 15_000;
+const CATALOG_PAGE_SIZE = 500;
+const MAX_WEB_CATALOG_PAGES = 20; // Up to 10,000 SKUs in browser memory
 
 let activeScopeKey = DEFAULT_SCOPE_KEY;
 let clearGeneration = 0;
@@ -127,8 +129,16 @@ function toLocalProducts(items: CachedProduct[]): LocalProductInput[] {
   });
 }
 
-async function mirrorDesktopSnapshot(scopeKey: string, products: CachedProduct[]): Promise<void> {
+async function mirrorDesktopSnapshot(
+  scopeKey: string,
+  products: CachedProduct[],
+  catalogMeta?: { expectedTotal: number | null; incomplete: boolean }
+): Promise<void> {
   if (!isTauriDesktop() || !scopeKey || scopeKey === DEFAULT_SCOPE_KEY) {
+    return;
+  }
+  if (catalogMeta?.incomplete) {
+    // Avoid overwriting a complete Rust SQLite catalog with a truncated browser snapshot
     return;
   }
   const [splitTenant, splitOutlet] = scopeKey.split(':');
@@ -144,6 +154,8 @@ async function mirrorDesktopSnapshot(scopeKey: string, products: CachedProduct[]
     full_name: meta?.fullName?.trim() || '',
     user_role: meta?.userRole?.trim() || 'cashier',
     last_synced_at: new Date().toISOString(),
+    catalog_expected_total: catalogMeta?.expectedTotal ?? products.length,
+    catalog_incomplete: false,
   };
 
   try {
@@ -354,13 +366,57 @@ export async function refreshProductCache(force = false): Promise<CachedProduct[
 
   entry.inflightRefresh = (async () => {
     try {
-      const res = await fetch('/api/products?limit=1000', {
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      });
-      if (!res.ok) return entry.products;
+      const items: CachedProduct[] = [];
+      const seenIds = new Set<string>();
+      let cursor: string | null = null;
+      let expectedTotal: number | null = null;
+      let catalogIncomplete = false;
 
-      const data = await res.json();
-      const items: CachedProduct[] = data.items || [];
+      for (let page = 0; page < MAX_WEB_CATALOG_PAGES; page += 1) {
+        const qs = new URLSearchParams({ sort: 'id', limit: String(CATALOG_PAGE_SIZE) });
+        if (cursor) qs.set('after_id', cursor);
+        const res = await fetch(`/api/products?${qs.toString()}`, {
+          signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        });
+        if (!res.ok) {
+          if (page === 0) return entry.products;
+          // Preserve previously cached complete snapshot if mid-pagination fails
+          console.warn(`Product catalog page ${page + 1} failed with HTTP ${res.status}`);
+          return entry.products;
+        }
+
+        const data = await res.json();
+        const pageItems: CachedProduct[] = Array.isArray(data?.items) ? data.items : [];
+        if (expectedTotal === null && typeof data?.total === 'number' && Number.isFinite(data.total)) {
+          expectedTotal = data.total;
+        }
+
+        let newlyAdded = 0;
+        for (const item of pageItems) {
+          if (!item?.id || seenIds.has(item.id)) continue;
+          seenIds.add(item.id);
+          items.push(item);
+          newlyAdded += 1;
+        }
+
+        const hasMore = Boolean(data?.has_more);
+        const nextCursor = typeof data?.next_cursor === 'string' && data.next_cursor ? data.next_cursor : null;
+        if (!hasMore || pageItems.length === 0) {
+          break;
+        }
+        if (!nextCursor || nextCursor === cursor || newlyAdded === 0) {
+          catalogIncomplete = true;
+          break;
+        }
+        cursor = nextCursor;
+        if (page === MAX_WEB_CATALOG_PAGES - 1) {
+          catalogIncomplete = true;
+        }
+      }
+
+      if (expectedTotal !== null && items.length < expectedTotal) {
+        catalogIncomplete = true;
+      }
 
       const newBarcodeMap = new Map<string, CachedProduct>();
       for (const item of items) {
@@ -384,7 +440,10 @@ export async function refreshProductCache(force = false): Promise<CachedProduct[
       entry.barcodeMap = newBarcodeMap;
       entry.lastFetchedAt = Date.now();
       void idbSaveCatalog(resolvedScope, items);
-      void mirrorDesktopSnapshot(resolvedScope, items);
+      void mirrorDesktopSnapshot(resolvedScope, items, {
+        expectedTotal,
+        incomplete: catalogIncomplete,
+      });
       if (activeScopeKey === resolvedScope) {
         notifyCacheListeners(entry.products);
       }

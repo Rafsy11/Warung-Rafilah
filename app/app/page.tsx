@@ -246,11 +246,34 @@ export default function PosDashboard() {
   const [showCloseSessionModal, setShowCloseSessionModal] = useState(false);
 
   const [cashStatus, setCashStatus] = useState<{
+    session_id?: string;
     status: 'healthy' | 'critical';
     alerts: string[];
     recommendations: string[];
     current_cash: number;
+    starting_cash?: number;
+    cash_sales?: number;
+    qris_sales?: number;
+    qris_cash_change?: number;
+    transfer_sales?: number;
+    total_cash_in?: number;
+    total_cash_out?: number;
+    total_cash_opex?: number;
+    voided_sales_total?: number;
   } | null>(null);
+  const [cashMovements, setCashMovements] = useState<Array<{
+    id: string;
+    movement_type: 'cash_in' | 'cash_out';
+    amount: number;
+    reason: string;
+    created_by_name: string;
+    created_at: string;
+  }>>([]);
+  const [cashMoveType, setCashMoveType] = useState<'cash_in' | 'cash_out'>('cash_out');
+  const [cashMoveAmountRaw, setCashMoveAmountRaw] = useState('');
+  const [cashMoveReason, setCashMoveReason] = useState('');
+  const [cashMoveBusy, setCashMoveBusy] = useState(false);
+  const [cashMoveError, setCashMoveError] = useState('');
   const [showKasDetail, setShowKasDetail] = useState(false);
   const [cashAlertDismissed, setCashAlertDismissed] = useState(false);
   const [isAiOpen, setIsAiOpen] = useState(false);
@@ -298,10 +321,20 @@ export default function PosDashboard() {
                 setCashAlertDismissed(false);
               }
               return {
+                session_id: data.session_id,
                 status: data.status,
                 alerts: data.alerts,
                 recommendations: data.recommendations,
                 current_cash: data.current_cash,
+                starting_cash: data.starting_cash,
+                cash_sales: data.cash_sales,
+                qris_sales: data.qris_sales,
+                qris_cash_change: data.qris_cash_change,
+                transfer_sales: data.transfer_sales,
+                total_cash_in: data.total_cash_in,
+                total_cash_out: data.total_cash_out,
+                total_cash_opex: data.total_cash_opex,
+                voided_sales_total: data.voided_sales_total,
               };
             });
           } else {
@@ -1532,9 +1565,65 @@ export default function PosDashboard() {
     }
   }, [mode]);
 
+  const fetchCashMovements = useCallback(async () => {
+    try {
+      const res = await fetch('/api/cashier-sessions/cash-movements', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        setCashMovements(Array.isArray(data.items) ? data.items : []);
+      }
+    } catch {
+      // non-blocking
+    }
+  }, []);
+
   const handleCloseKasDetail = useCallback(() => {
     setShowKasDetail(false);
+    setCashMoveError('');
   }, []);
+
+  const handleSubmitCashMovement = useCallback(async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (cashMoveBusy) return;
+    const amt = Number(cashMoveAmountRaw.replace(/[^0-9]/g, ''));
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setCashMoveError('Masukkan nominal kas lebih besar dari Rp 0.');
+      return;
+    }
+    if (cashMoveReason.trim().length < 3) {
+      setCashMoveError('Alasan mutasi kas minimal 3 karakter.');
+      return;
+    }
+    setCashMoveBusy(true);
+    setCashMoveError('');
+    try {
+      const res = await fetch('/api/cashier-sessions/cash-movements', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          movement_type: cashMoveType,
+          amount: amt,
+          reason: cashMoveReason.trim(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setCashMoveError(extractApiError(data, 'Gagal mencatat mutasi kas laci.').message);
+        return;
+      }
+      setCashMoveAmountRaw('');
+      setCashMoveReason('');
+      showToast(
+        cashMoveType === 'cash_in' ? 'Kas masuk laci berhasil dicatat.' : 'Kas keluar laci berhasil dicatat.',
+        'success'
+      );
+      await Promise.all([fetchCashStatus(), fetchCashMovements()]);
+    } catch {
+      setCashMoveError('Koneksi bermasalah saat menyimpan mutasi kas.');
+    } finally {
+      setCashMoveBusy(false);
+    }
+  }, [cashMoveBusy, cashMoveAmountRaw, cashMoveReason, cashMoveType, showToast, fetchCashStatus, fetchCashMovements]);
 
   const handleEscape = useCallback(() => {
     if (
@@ -1568,7 +1657,17 @@ export default function PosDashboard() {
   useGlobalHotkeys({
     onF1:     handleF1,
     onF2:     handleF2,
-    onF4:     () => setShowKasDetail(prev => (cashStatus ? !prev : false)),
+    onF4:     () => {
+      if (!cashStatus) return;
+      setShowKasDetail(prev => {
+        const next = !prev;
+        if (next) {
+          void fetchCashStatus();
+          void fetchCashMovements();
+        }
+        return next;
+      });
+    },
     onAltC:   () => setIsCalculatorOpen(prev => !prev),
     onF6:     () => { if (userRole === 'owner') setIsAiOpen(prev => !prev); },
     onF7:     handleF7,
@@ -1697,7 +1796,7 @@ export default function PosDashboard() {
               <strong>Saldo kas laci perlu diperiksa.</strong>{' '}
               {cashStatus.alerts.length} pemberitahuan.
             </span>
-            <button type="button" className="notice-detail" onClick={async () => { await fetchCashStatus(); setShowKasDetail(true); }}>Lihat rincian</button>
+            <button type="button" className="notice-detail" onClick={async () => { await Promise.all([fetchCashStatus(), fetchCashMovements()]); setShowKasDetail(true); }}>Lihat rincian</button>
             <button type="button" className="notice-close" onClick={() => setCashAlertDismissed(true)} aria-label="Tutup pemberitahuan saldo"><X size={16} /></button>
           </div>
         )}
@@ -1721,15 +1820,125 @@ export default function PosDashboard() {
           }
         >
           {cashStatus && (
-            <>
-              <div className="flex flex-col gap-3 mb-4 last:mb-0">
-                <div className="flex justify-between items-center p-3 bg-surface-container-high rounded-xl">
-                  <span className="text-sm text-on-surface-variant font-medium">Kas Fisik di Laci</span>
+            <div className="flex flex-col gap-3.5">
+              <div className="flex flex-col gap-1.5 p-3 bg-surface-container-high rounded-xl text-xs">
+                <div className="flex justify-between items-center text-sm pb-1.5 border-b border-outline-variant/60">
+                  <span className="text-on-surface-variant font-medium">Kas Fisik Seharusnya</span>
                   <span className="font-mono font-bold text-on-surface tabular-nums">Rp {(cashStatus.current_cash ?? 0).toLocaleString('id-ID')}</span>
                 </div>
+                {cashStatus.starting_cash !== undefined && (
+                  <>
+                    <div className="flex justify-between items-center">
+                      <span className="text-on-surface-variant">Modal awal</span>
+                      <span className="font-mono tabular-nums text-on-surface">Rp {(cashStatus.starting_cash ?? 0).toLocaleString('id-ID')}</span>
+                    </div>
+                    <div className="flex justify-between items-center">
+                      <span className="text-on-surface-variant">Penjualan tunai</span>
+                      <span className="font-mono tabular-nums text-success">+ Rp {(cashStatus.cash_sales ?? 0).toLocaleString('id-ID')}</span>
+                    </div>
+                    {(cashStatus.qris_cash_change ?? 0) > 0 && (
+                      <div className="flex justify-between items-center">
+                        <span className="text-on-surface-variant">Kembalian tunai QRIS</span>
+                        <span className="font-mono tabular-nums text-error">- Rp {(cashStatus.qris_cash_change ?? 0).toLocaleString('id-ID')}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between items-center">
+                      <span className="text-on-surface-variant">Kas masuk laci</span>
+                      <span className="font-mono tabular-nums text-success">+ Rp {(cashStatus.total_cash_in ?? 0).toLocaleString('id-ID')}</span>
+                    </div>
+                    <div className="flex justify-between items-center">
+                      <span className="text-on-surface-variant">Kas keluar laci</span>
+                      <span className="font-mono tabular-nums text-error">- Rp {(cashStatus.total_cash_out ?? 0).toLocaleString('id-ID')}</span>
+                    </div>
+                    {(cashStatus.total_cash_opex ?? 0) > 0 && (
+                      <div className="flex justify-between items-center">
+                        <span className="text-on-surface-variant">OPEX tunai laci</span>
+                        <span className="font-mono tabular-nums text-error">- Rp {(cashStatus.total_cash_opex ?? 0).toLocaleString('id-ID')}</span>
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
+
+              <form id="drawer-cash-movement-form" onSubmit={handleSubmitCashMovement} className="flex flex-col gap-2.5 p-3 rounded-xl border border-outline-variant bg-surface-dim">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-on-surface">Catat Kas Masuk / Keluar</span>
+                  <div className="flex bg-surface-container-high p-0.5 rounded-lg border border-outline-variant text-[0.6875rem]">
+                    <button
+                      type="button"
+                      onClick={() => setCashMoveType('cash_in')}
+                      className={`px-2 py-1 rounded-md cursor-pointer ${cashMoveType === 'cash_in' ? 'bg-success-container text-on-success-container font-semibold' : 'text-on-surface-variant'}`}
+                    >
+                      Kas Masuk
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCashMoveType('cash_out')}
+                      className={`px-2 py-1 rounded-md cursor-pointer ${cashMoveType === 'cash_out' ? 'bg-error-container text-on-error-container font-semibold' : 'text-on-surface-variant'}`}
+                    >
+                      Kas Keluar
+                    </button>
+                  </div>
+                </div>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-on-surface-variant pointer-events-none">Rp</span>
+                  <input
+                    id="input-cash-movement-amount"
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="Nominal (contoh: 50.000)"
+                    value={cashMoveAmountRaw ? Number(cashMoveAmountRaw).toLocaleString('id-ID') : ''}
+                    onChange={e => setCashMoveAmountRaw(e.target.value.replace(/[^0-9]/g, ''))}
+                    className="w-full bg-surface-container-lowest border border-outline-variant rounded-lg pl-9 pr-3 py-2 text-xs font-mono font-semibold text-on-surface focus:border-primary outline-none"
+                    disabled={cashMoveBusy}
+                  />
+                </div>
+                <input
+                  id="input-cash-movement-reason"
+                  type="text"
+                  maxLength={200}
+                  placeholder={cashMoveType === 'cash_in' ? 'Alasan (misal: tambah uang kembalian)' : 'Alasan (misal: setor kas siang / beli kantong plastik)'}
+                  value={cashMoveReason}
+                  onChange={e => setCashMoveReason(e.target.value)}
+                  className="w-full bg-surface-container-lowest border border-outline-variant rounded-lg px-3 py-2 text-xs text-on-surface focus:border-primary outline-none"
+                  disabled={cashMoveBusy}
+                />
+                {cashMoveError && (
+                  <p role="alert" className="text-xs font-medium text-error">{cashMoveError}</p>
+                )}
+                <button
+                  id="btn-submit-cash-movement"
+                  type="submit"
+                  disabled={cashMoveBusy}
+                  className="w-full py-2 rounded-lg bg-surface-container-highest hover:bg-primary hover:text-on-primary border border-outline-variant text-on-surface text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {cashMoveBusy ? 'Menyimpan...' : cashMoveType === 'cash_in' ? 'Simpan Kas Masuk' : 'Simpan Kas Keluar'}
+                </button>
+              </form>
+
+              {cashMovements.length > 0 && (
+                <div className="flex flex-col gap-1.5">
+                  <p className="text-[0.6875rem] font-semibold text-on-surface-variant">Riwayat Mutasi Kas Shift Ini</p>
+                  <div className="max-h-36 overflow-y-auto divide-y divide-outline-variant/40 border border-outline-variant rounded-lg bg-surface-dim text-xs">
+                    {cashMovements.map(m => (
+                      <div key={m.id} className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                        <div className="min-w-0">
+                          <div className="text-on-surface truncate">{m.reason}</div>
+                          <div className="text-[0.625rem] text-on-surface-variant font-mono">
+                            {new Date(m.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} · {m.created_by_name}
+                          </div>
+                        </div>
+                        <span className={`font-mono font-semibold tabular-nums shrink-0 ${m.movement_type === 'cash_in' ? 'text-success' : 'text-error'}`}>
+                          {m.movement_type === 'cash_in' ? '+' : '-'} Rp {Number(m.amount).toLocaleString('id-ID')}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {cashStatus.alerts.length > 0 && (
-                <div className="rounded-xl p-3 mb-4 last:mb-0 bg-error-container text-on-error-container border border-error/25">
+                <div className="rounded-xl p-3 bg-error-container text-on-error-container border border-error/25">
                   {cashStatus.alerts.map((a, i) => <p key={i} className="text-xs font-semibold leading-snug mb-1 last:mb-0">{a}</p>)}
                 </div>
               )}
@@ -1739,7 +1948,7 @@ export default function PosDashboard() {
                   {cashStatus.recommendations.map((r, i) => <p key={i} className="text-xs text-on-surface leading-snug">• {r}</p>)}
                 </div>
               )}
-            </>
+            </div>
           )}
         </ModalDialog>
 
@@ -1949,6 +2158,11 @@ export default function PosDashboard() {
         onToast={showToast}
         tenantId={tenantId}
         outletId={outletId}
+        userRole={userRole}
+        onSaleVoided={() => {
+          void refreshProductCache(true);
+          void fetchCashStatus();
+        }}
       />
 
       {/* Quick Add Product Modal — triggered when barcode scan returns 404 */}

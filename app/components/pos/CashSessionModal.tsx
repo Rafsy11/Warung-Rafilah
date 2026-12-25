@@ -13,6 +13,14 @@ interface CashSession {
 }
 
 interface ClosedSessionSummary {
+  startingCash: number;
+  cashSales: number;
+  qrisSales: number;
+  transferSales: number;
+  totalCashIn: number;
+  totalCashOut: number;
+  totalCashOpex: number;
+  totalVoidedSales: number;
   expectedCash: number;
   actualCash: number;
   cashDifference: number;
@@ -71,6 +79,14 @@ export default function CashSessionModal({
           onSuccess(data.session);
         } else {
           setClosedSummary({
+            startingCash: Number(data.session?.starting_cash ?? 0),
+            cashSales: Number(data.session?.total_cash_sales ?? 0),
+            qrisSales: Number(data.session?.total_qris_sales ?? 0),
+            transferSales: Number(data.session?.total_transfer_sales ?? 0),
+            totalCashIn: Number(data.session?.total_cash_in ?? 0),
+            totalCashOut: Number(data.session?.total_cash_out ?? 0),
+            totalCashOpex: Number(data.session?.total_cash_opex ?? 0),
+            totalVoidedSales: Number(data.session?.total_voided_sales ?? 0),
             expectedCash: Number(data.session?.expected_cash ?? 0),
             actualCash: Number(data.session?.actual_cash ?? val),
             cashDifference: Number(data.session?.cash_difference ?? 0),
@@ -171,8 +187,44 @@ export default function CashSessionModal({
             <span>Shift kasir berhasil ditutup dan tercatat.</span>
           </div>
 
-          <dl className="flex flex-col gap-2.5 rounded-xl border border-outline-variant bg-surface-dim p-4">
-            <div className="flex items-center justify-between gap-4 text-sm">
+          <dl className="flex flex-col gap-2 rounded-xl border border-outline-variant bg-surface-dim p-4 text-xs">
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-on-surface-variant">Modal Awal</dt>
+              <dd className="font-mono tabular-nums text-on-surface">
+                Rp {closedSummary.startingCash.toLocaleString('id-ID')}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-on-surface-variant">Penjualan Tunai</dt>
+              <dd className="font-mono tabular-nums text-success">
+                + Rp {closedSummary.cashSales.toLocaleString('id-ID')}
+              </dd>
+            </div>
+            {closedSummary.totalCashIn > 0 && (
+              <div className="flex items-center justify-between gap-4">
+                <dt className="text-on-surface-variant">Kas Masuk Laci</dt>
+                <dd className="font-mono tabular-nums text-success">
+                  + Rp {closedSummary.totalCashIn.toLocaleString('id-ID')}
+                </dd>
+              </div>
+            )}
+            {closedSummary.totalCashOut > 0 && (
+              <div className="flex items-center justify-between gap-4">
+                <dt className="text-on-surface-variant">Kas Keluar Laci</dt>
+                <dd className="font-mono tabular-nums text-error">
+                  - Rp {closedSummary.totalCashOut.toLocaleString('id-ID')}
+                </dd>
+              </div>
+            )}
+            {closedSummary.totalCashOpex > 0 && (
+              <div className="flex items-center justify-between gap-4">
+                <dt className="text-on-surface-variant">OPEX Tunai Laci</dt>
+                <dd className="font-mono tabular-nums text-error">
+                  - Rp {closedSummary.totalCashOpex.toLocaleString('id-ID')}
+                </dd>
+              </div>
+            )}
+            <div className="border-t border-outline-variant/70 pt-2 flex items-center justify-between gap-4 text-sm">
               <dt className="text-on-surface-variant font-medium">Kas Seharusnya</dt>
               <dd className="font-mono font-semibold tabular-nums text-on-surface">
                 Rp {closedSummary.expectedCash.toLocaleString('id-ID')}
@@ -184,8 +236,8 @@ export default function CashSessionModal({
                 Rp {closedSummary.actualCash.toLocaleString('id-ID')}
               </dd>
             </div>
-            <div className="border-t border-outline-variant pt-2.5 flex items-center justify-between gap-4 text-sm">
-              <dt className="text-on-surface font-semibold">Selisih</dt>
+            <div className="border-t border-outline-variant pt-2 flex items-center justify-between gap-4 text-sm">
+              <dt className="text-on-surface font-semibold">Selisih Kas</dt>
               <dd
                 className={`font-mono font-bold tabular-nums ${
                   closedSummary.cashDifference === 0
@@ -198,6 +250,28 @@ export default function CashSessionModal({
                 {closedSummary.cashDifference > 0 ? '+' : ''}
                 Rp {closedSummary.cashDifference.toLocaleString('id-ID')}
               </dd>
+            </div>
+            <div className="border-t border-outline-variant/70 pt-2 mt-1 flex flex-col gap-1.5 text-xs">
+              <div className="flex items-center justify-between gap-4">
+                <dt className="text-on-surface-variant">Penjualan QRIS</dt>
+                <dd className="font-mono tabular-nums text-on-surface">
+                  Rp {closedSummary.qrisSales.toLocaleString('id-ID')}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <dt className="text-on-surface-variant">Penjualan Transfer / EDC</dt>
+                <dd className="font-mono tabular-nums text-on-surface">
+                  Rp {closedSummary.transferSales.toLocaleString('id-ID')}
+                </dd>
+              </div>
+              {closedSummary.totalVoidedSales > 0 && (
+                <div className="flex items-center justify-between gap-4">
+                  <dt className="text-on-surface-variant">Total Void / Retur</dt>
+                  <dd className="font-mono tabular-nums text-error">
+                    Rp {closedSummary.totalVoidedSales.toLocaleString('id-ID')}
+                  </dd>
+                </div>
+              )}
             </div>
           </dl>
         </div>

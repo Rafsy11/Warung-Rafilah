@@ -876,7 +876,19 @@
             return String((p && p.category) || '').trim() === state.catalogCategory;
           });
 
-    el.catalogMeta.textContent = filtered.length + ' produk';
+    el.catalogMeta.classList.remove('catalog-meta-warning');
+    var catalogIncomplete = Boolean(state.activeScope && state.activeScope.catalog_incomplete);
+    if (catalogIncomplete) {
+      var expectedTotal = Number(state.activeScope.catalog_expected_total || 0);
+      var syncedTotal = state.catalog.length;
+      el.catalogMeta.textContent =
+        expectedTotal > 0
+          ? 'Katalog belum lengkap (' + syncedTotal + '/' + expectedTotal + ')'
+          : 'Katalog belum lengkap (' + syncedTotal + ' produk)';
+      el.catalogMeta.classList.add('catalog-meta-warning');
+    } else {
+      el.catalogMeta.textContent = filtered.length + ' produk';
+    }
     if (filtered.length === 0) {
       var empty = document.createElement('div');
       empty.className = 'empty-state';
@@ -1883,15 +1895,23 @@
       var conflictCnt = Number(state.outboxSummary.conflict_count || 0);
       var deadCnt = Number(state.outboxSummary.dead_letter_count || 0);
       var pendingCnt = queuedCnt + syncingCnt + conflictCnt + deadCnt;
+      var summaryParts = [];
       if (pendingCnt === 0) {
-        el.syncSummaryLabel.textContent = 'Tidak ada antrean';
+        summaryParts.push('Tidak ada antrean');
       } else {
-        var summaryParts = [];
         if (queuedCnt + syncingCnt > 0) summaryParts.push(queuedCnt + syncingCnt + ' antre');
         if (conflictCnt > 0) summaryParts.push(conflictCnt + ' konflik');
         if (deadCnt > 0) summaryParts.push(deadCnt + ' gagal');
-        el.syncSummaryLabel.textContent = summaryParts.join(' · ');
       }
+      if (state.activeScope && state.activeScope.catalog_incomplete) {
+        var expCat = Number(state.activeScope.catalog_expected_total || 0);
+        summaryParts.push(
+          expCat > 0
+            ? 'Katalog belum lengkap (' + state.catalog.length + '/' + expCat + ')'
+            : 'Katalog belum lengkap'
+        );
+      }
+      el.syncSummaryLabel.textContent = summaryParts.join(' · ');
 
       var isOfflineBrowser = typeof navigator !== 'undefined' && navigator.onLine === false;
       el.btnSyncNow.disabled =
@@ -2075,6 +2095,11 @@
         if (report.synced_count > 0) {
           showToast(report.synced_count + ' transaksi berhasil disinkronkan.', 'success');
         }
+      } else if (report && report.catalog_incomplete) {
+        showToast(
+          (report.message || 'Katalog offline belum lengkap. Silakan sinkronkan ulang.'),
+          'warning'
+        );
       } else if (report && report.synced_count > 0) {
         showToast(report.synced_count + ' transaksi berhasil disinkronkan.', 'success');
       }

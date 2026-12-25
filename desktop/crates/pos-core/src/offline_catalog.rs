@@ -48,6 +48,10 @@ pub struct LocalScopeInput {
     pub plan_label: Option<String>,
     #[serde(default)]
     pub subscription_state: Option<String>,
+    #[serde(default)]
+    pub catalog_expected_total: Option<i64>,
+    #[serde(default)]
+    pub catalog_incomplete: bool,
 }
 
 pub type LocalScopeRecord = LocalScopeInput;
@@ -298,7 +302,8 @@ impl OfflineCatalogStore {
                 conn.query_row(
                     "SELECT scope_key, tenant_id, outlet_id, tenant_name, outlet_name,
                             user_id, username, full_name, user_role, last_synced_at,
-                            is_active, user_email, plan_tier, plan_label, subscription_state
+                            is_active, user_email, plan_tier, plan_label, subscription_state,
+                            catalog_expected_total, catalog_incomplete
                      FROM local_scopes
                      WHERE scope_key != ?1
                        AND (is_active = 1 OR last_synced_at IS NOT NULL OR user_id != '')
@@ -372,7 +377,8 @@ impl OfflineCatalogStore {
             conn.query_row(
                 "SELECT scope_key, tenant_id, outlet_id, tenant_name, outlet_name,
                         user_id, username, full_name, user_role, last_synced_at,
-                        is_active, user_email, plan_tier, plan_label, subscription_state
+                        is_active, user_email, plan_tier, plan_label, subscription_state,
+                        catalog_expected_total, catalog_incomplete
                  FROM local_scopes
                  WHERE scope_key != ?1
                    AND (is_active = 1 OR last_synced_at IS NOT NULL OR user_id != '')
@@ -520,8 +526,9 @@ impl OfflineCatalogStore {
             "INSERT INTO local_scopes (
                 scope_key, tenant_id, outlet_id, tenant_name, outlet_name,
                 user_id, username, full_name, user_role, last_synced_at,
-                is_active, user_email, plan_tier, plan_label, subscription_state
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1, ?11, ?12, ?13, ?14)
+                is_active, user_email, plan_tier, plan_label, subscription_state,
+                catalog_expected_total, catalog_incomplete
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1, ?11, ?12, ?13, ?14, ?15, ?16)
              ON CONFLICT(scope_key) DO UPDATE SET
                 tenant_id = excluded.tenant_id,
                 outlet_id = excluded.outlet_id,
@@ -536,7 +543,9 @@ impl OfflineCatalogStore {
                 user_email = excluded.user_email,
                 plan_tier = excluded.plan_tier,
                 plan_label = excluded.plan_label,
-                subscription_state = excluded.subscription_state",
+                subscription_state = excluded.subscription_state,
+                catalog_expected_total = excluded.catalog_expected_total,
+                catalog_incomplete = excluded.catalog_incomplete",
             params![
                 scope_key,
                 scope.tenant_id.trim(),
@@ -572,6 +581,8 @@ impl OfflineCatalogStore {
                     .as_deref()
                     .map(str::trim)
                     .filter(|s| !s.is_empty()),
+                scope.catalog_expected_total,
+                if scope.catalog_incomplete { 1i64 } else { 0i64 },
             ],
         )
         .map_err(|err| format!("Gagal menyimpan scope lokal: {err}"))?;
@@ -1532,7 +1543,8 @@ fn fetch_scope_by_key(
     conn.query_row(
         "SELECT scope_key, tenant_id, outlet_id, tenant_name, outlet_name,
                 user_id, username, full_name, user_role, last_synced_at,
-                is_active, user_email, plan_tier, plan_label, subscription_state
+                is_active, user_email, plan_tier, plan_label, subscription_state,
+                catalog_expected_total, catalog_incomplete
          FROM local_scopes
          WHERE scope_key = ?1",
         params![scope_key],
@@ -1543,6 +1555,7 @@ fn fetch_scope_by_key(
 
 fn row_to_scope(row: &Row<'_>) -> rusqlite::Result<LocalScopeRecord> {
     let is_active_i64: i64 = row.get(10)?;
+    let catalog_incomplete_i64: i64 = row.get(16)?;
     Ok(LocalScopeRecord {
         scope_key: row.get(0)?,
         tenant_id: row.get(1)?,
@@ -1559,6 +1572,8 @@ fn row_to_scope(row: &Row<'_>) -> rusqlite::Result<LocalScopeRecord> {
         plan_tier: row.get(12)?,
         plan_label: row.get(13)?,
         subscription_state: row.get(14)?,
+        catalog_expected_total: row.get(15)?,
+        catalog_incomplete: catalog_incomplete_i64 != 0,
     })
 }
 
@@ -1664,6 +1679,8 @@ mod tests {
             plan_tier: Some("pro".to_string()),
             plan_label: Some("Pro".to_string()),
             subscription_state: Some("active".to_string()),
+            catalog_expected_total: None,
+            catalog_incomplete: false,
         }
     }
 
@@ -2330,6 +2347,8 @@ mod tests {
             plan_tier: Some("enterprise".to_string()),
             plan_label: Some("Enterprise".to_string()),
             subscription_state: Some("trial".to_string()),
+            catalog_expected_total: None,
+            catalog_incomplete: false,
         };
         store
             .cache_snapshot(scope2, vec![], vec![], None)

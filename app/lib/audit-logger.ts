@@ -10,6 +10,8 @@ export type AuditAction =
   | "product_delete"
   | "sale_create"
   | "sale_cancel"
+  | "sale_void"
+  | "cash_movement_create"
   | "stock_adjust"
   | "float_adjust"
   | "transaction_create"

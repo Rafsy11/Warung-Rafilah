@@ -369,6 +369,11 @@ input[type="number"]::-webkit-inner-spin-button {
   line-height: 1.35;
 }
 
+.catalog-meta-warning {
+  color: var(--warning, #d97706);
+  font-weight: 600;
+}
+
 .badge {
   display: inline-flex;
   align-items: center;
