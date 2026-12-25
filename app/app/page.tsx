@@ -650,11 +650,12 @@ export default function PosDashboard() {
     setShowExpiryModal(true);
   }, [userId, tenantId, outletId, checkingSession, activeSession, pendingQrisSale, quickAddBarcode, expiringItems.length]);
 
-  // Proactive daily low-stock modal (Owner only here; Warehouse handles its own view) — never stacks on top of ExpiryAlertModal
+  // Proactive daily low-stock modal (Owner only here; Warehouse handles its own view) — never stacks/chains behind ExpiryAlertModal on the same load
   useDeferredEffect(() => {
     if (!userId || userRole !== 'owner' || checkingSession || !activeSession) return;
     if (showExpiryModal || pendingQrisSale || quickAddBarcode) return;
     const scopeKey = `${tenantId}:${outletId}`;
+    if (expiryPromptedScopeRef.current === scopeKey) return;
     if (lowStockPromptedScopeRef.current === scopeKey) return;
     const cached = getAllCachedProducts();
     const flagged = cached.filter(

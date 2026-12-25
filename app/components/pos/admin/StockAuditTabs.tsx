@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { Scale, History, X, AlertCircle, Loader2, ArrowRight, RefreshCw } from 'lucide-react';
+import { Scale, History, X, AlertCircle, Loader2, ArrowRight, RefreshCw, Search, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { Product } from '../AdminWorkspace';
 import type { ShrinkageSummary } from '@/types/api';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
@@ -284,7 +284,7 @@ export function StockAdjustTab({ onToast, onStockAdjusted }: StockAdjustTabProps
               <span className="text-xs font-medium text-on-surface-variant">
                 Tipe penyesuaian *
               </span>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-wrap gap-2">
                 {([
                   { id: 'restock', label: 'Restok (+)' },
                   { id: 'adjustment', label: 'Opname (+/-)' },
@@ -300,7 +300,7 @@ export function StockAdjustTab({ onToast, onStockAdjusted }: StockAdjustTabProps
                       setAdjustType(opt.id);
                       setAdjustError('');
                     }}
-                    className={`border rounded-lg py-2.5 px-2.5 text-xs transition-colors cursor-pointer text-center ${
+                    className={`border rounded-lg py-2 px-3 text-xs whitespace-nowrap transition-colors cursor-pointer text-center ${
                       adjustType === opt.id
                         ? 'bg-surface-container-highest border-outline text-on-surface font-semibold'
                         : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-medium'
@@ -564,19 +564,43 @@ interface StockHistoryTabProps {
  * @param props.onToast Toast notification handler
  * @example <StockHistoryTab onToast={showToast} />
  */
+const HISTORY_PAGE_SIZE = 50;
+
 export function StockHistoryTab({ onToast }: StockHistoryTabProps) {
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [loadingMovements, setLoadingMovements] = useState(false);
+  const [totalMovements, setTotalMovements] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const [typeFilter, setTypeFilter] = useState<string>('all');
+  const [searchInput, setSearchInput] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [shrinkageSummary, setShrinkageSummary] = useState<ShrinkageSummary[]>([]);
   const [loadingShrinkage, setLoadingShrinkage] = useState(false);
 
-  const fetchMovements = useCallback(async () => {
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchInput.trim());
+      setOffset(0);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  const fetchMovements = useCallback(async (nextOffset = 0, nextType = 'all', nextSearch = '') => {
     setLoadingMovements(true);
     try {
-      const res = await fetch('/api/products/stock-movements');
+      const qs = new URLSearchParams({
+        limit: String(HISTORY_PAGE_SIZE),
+        offset: String(nextOffset),
+      });
+      if (nextType && nextType !== 'all') qs.set('type', nextType);
+      if (nextSearch) qs.set('search', nextSearch);
+
+      const res = await fetch(`/api/products/stock-movements?${qs.toString()}`);
       if (res.ok) {
         const data = await res.json();
-        setMovements(data.items || []);
+        const items: StockMovement[] = Array.isArray(data.items) ? data.items : [];
+        setMovements(items);
+        setTotalMovements(typeof data.total === 'number' ? data.total : items.length);
       } else {
         onToast('Gagal memuat riwayat stok.', 'error');
       }
@@ -603,12 +627,20 @@ export function StockHistoryTab({ onToast }: StockHistoryTabProps) {
   }, []);
 
   useDeferredEffect(() => {
-    fetchMovements();
-    fetchShrinkageSummary();
-  }, [fetchMovements, fetchShrinkageSummary]);
+    void fetchMovements(offset, typeFilter, debouncedSearch);
+  }, [fetchMovements, offset, typeFilter, debouncedSearch]);
+
+  useDeferredEffect(() => {
+    void fetchShrinkageSummary();
+  }, [fetchShrinkageSummary]);
+
+  const totalPages = Math.max(1, Math.ceil(totalMovements / HISTORY_PAGE_SIZE));
+  const currentPage = Math.floor(offset / HISTORY_PAGE_SIZE) + 1;
+  const displayFrom = totalMovements === 0 ? 0 : offset + 1;
+  const displayTo = Math.min(offset + movements.length, totalMovements);
 
   return (
-    <div className="flex-1 flex flex-col bg-surface-container rounded-xl border border-outline-variant p-3.5 sm:p-4 lg:overflow-hidden">
+    <div className="flex-1 min-w-0 flex flex-col bg-surface-container rounded-xl border border-outline-variant p-3.5 sm:p-4 lg:overflow-hidden">
       <div className="flex justify-between items-center mb-3 sm:mb-4 shrink-0 gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <History size={18} className="text-on-surface-variant shrink-0" aria-hidden="true" />
@@ -619,18 +651,18 @@ export function StockHistoryTab({ onToast }: StockHistoryTabProps) {
         <button
           type="button"
           onClick={() => {
-            fetchMovements();
-            fetchShrinkageSummary();
+            void fetchMovements(offset, typeFilter, debouncedSearch);
+            void fetchShrinkageSummary();
           }}
           disabled={loadingMovements || loadingShrinkage}
-          className="bg-surface-container-high border border-outline-variant text-on-surface text-xs font-semibold rounded-lg px-3.5 py-2 hover:bg-surface-container-highest transition-colors disabled:opacity-40 cursor-pointer shrink-0"
+          className="bg-surface-container-high border border-outline-variant text-on-surface text-xs font-semibold rounded-lg px-3.5 py-2 hover:bg-surface-container-highest transition-colors disabled:opacity-40 cursor-pointer shrink-0 whitespace-nowrap"
         >
           {loadingMovements || loadingShrinkage ? 'Memuat...' : 'Muat Ulang'}
         </button>
       </div>
 
       {/* Shrinkage Summary Strip (Flat Stripe-style) */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 bg-surface-container-low border border-outline-variant rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-outline-variant mb-3 sm:mb-4 shrink-0 print-surface">
+      <div className="grid grid-cols-1 sm:grid-cols-3 bg-surface-container-low border border-outline-variant rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-outline-variant mb-3 shrink-0 print-surface">
         {(['damaged', 'expired', 'stolen'] as const).map(type => {
           const item = shrinkageSummary.find(s => s.movement_type === type) || {
             total_qty: 0,
@@ -652,6 +684,44 @@ export function StockHistoryTab({ onToast }: StockHistoryTabProps) {
             </div>
           );
         })}
+      </div>
+
+      {/* Search & Movement Type Filter Toolbar */}
+      <div className="flex flex-wrap items-center gap-2 mb-3 shrink-0">
+        <div className="relative flex-1 min-w-[200px] max-w-sm">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none" aria-hidden="true" />
+          <input
+            id="stock-history-search"
+            name="stock_history_search"
+            type="text"
+            value={searchInput}
+            onChange={e => setSearchInput(e.target.value)}
+            placeholder="Cari produk, barcode, ref, atau catatan..."
+            aria-label="Cari riwayat mutasi stok"
+            className="w-full bg-surface-dim border border-outline-variant rounded-lg pl-8 pr-3 py-1.5 text-xs text-on-surface focus:border-primary outline-none"
+          />
+        </div>
+        <select
+          aria-label="Filter tipe mutasi stok"
+          value={typeFilter}
+          onChange={e => {
+            setTypeFilter(e.target.value);
+            setOffset(0);
+          }}
+          className="bg-surface-dim border border-outline-variant rounded-lg px-2.5 py-1.5 text-xs text-on-surface focus:border-primary outline-none"
+        >
+          <option value="all">Semua Tipe</option>
+          <option value="sale">Penjualan</option>
+          <option value="restock">Restok</option>
+          <option value="adjustment">Penyesuaian</option>
+          <option value="void_return">Batal / Void</option>
+          <option value="damaged">Rusak</option>
+          <option value="expired">Kedaluwarsa</option>
+          <option value="stolen">Hilang</option>
+        </select>
+        <span className="text-[0.6875rem] text-on-surface-variant ml-auto tabular-nums">
+          Total: {totalMovements.toLocaleString('id-ID')} mutasi
+        </span>
       </div>
 
       <div className="lg:flex-1 lg:min-h-0 border border-outline-variant rounded-lg bg-surface-dim lg:overflow-hidden flex flex-col">
@@ -717,14 +787,14 @@ export function StockHistoryTab({ onToast }: StockHistoryTabProps) {
             <div tabIndex={0} role="region" aria-label="Tabel riwayat mutasi stok" className="hidden md:block flex-1 responsive-table-region h-full">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-surface-container border-b border-outline-variant text-xs font-medium text-on-surface-variant sticky top-0 z-10">
-                    <th className="p-3 pl-4 whitespace-nowrap">Waktu</th>
-                    <th className="p-3 whitespace-nowrap">Barcode</th>
-                    <th className="p-3 min-w-[10rem]">Nama produk</th>
-                    <th className="p-3 text-center whitespace-nowrap">Tipe</th>
-                    <th className="p-3 text-center whitespace-nowrap">Perubahan</th>
-                    <th className="p-3 whitespace-nowrap">Pencatat</th>
-                    <th className="p-3 max-w-[14rem]">Catatan</th>
+                  <tr className="bg-surface-container text-xs font-medium text-on-surface-variant">
+                    <th className="py-2.5 pl-3.5 pr-2 whitespace-nowrap">Waktu</th>
+                    <th className="py-2.5 px-2 whitespace-nowrap">Barcode</th>
+                    <th className="py-2.5 px-2 min-w-[9rem]">Nama produk</th>
+                    <th className="py-2.5 px-2 text-center whitespace-nowrap">Tipe</th>
+                    <th className="py-2.5 px-2 text-center whitespace-nowrap">Perubahan</th>
+                    <th className="py-2.5 px-2 whitespace-nowrap">Pencatat</th>
+                    <th className="py-2.5 pl-2 pr-3.5 max-w-[14rem]">Catatan</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-outline-variant/40">
@@ -786,6 +856,38 @@ export function StockHistoryTab({ onToast }: StockHistoryTabProps) {
           </>
         )}
       </div>
+
+      {/* Pagination Bar */}
+      {totalMovements > HISTORY_PAGE_SIZE && (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 shrink-0 text-xs text-on-surface-variant">
+          <span className="tabular-nums">
+            Menampilkan {displayFrom.toLocaleString('id-ID')}–{displayTo.toLocaleString('id-ID')} dari {totalMovements.toLocaleString('id-ID')} mutasi
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={loadingMovements || offset <= 0}
+              onClick={() => setOffset(o => Math.max(0, o - HISTORY_PAGE_SIZE))}
+              className="px-2.5 py-1.5 rounded-lg border border-outline-variant bg-surface-container-low hover:bg-surface-container-high text-on-surface inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <ChevronLeft size={13} aria-hidden="true" />
+              <span>Sebelumnya</span>
+            </button>
+            <span className="font-mono px-2 tabular-nums">
+              {currentPage}/{totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={loadingMovements || offset + HISTORY_PAGE_SIZE >= totalMovements}
+              onClick={() => setOffset(o => o + HISTORY_PAGE_SIZE)}
+              className="px-2.5 py-1.5 rounded-lg border border-outline-variant bg-surface-container-low hover:bg-surface-container-high text-on-surface inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <span>Berikutnya</span>
+              <ChevronRight size={13} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

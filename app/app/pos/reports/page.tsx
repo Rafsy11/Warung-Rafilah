@@ -758,59 +758,118 @@ export default function ReportsPage() {
               <h2 className="font-heading text-base text-on-surface font-semibold">Analisis Kinerja &amp; Laba Produk</h2>
             </div>
 
-            <div tabIndex={0} role="region" aria-label="Tabel rincian laporan" className="flex-1 responsive-table-region border border-outline-variant rounded-lg bg-surface-dim">
+            <div className="flex-1 min-h-0">
               {loadingPerformance ? (
                 <SkeletonTableRows rows={6} label="Memuat analisis produk..." />
               ) : performance.length === 0 ? (
-                <div className="flex items-center justify-center h-48 text-on-surface-variant text-sm">
+                <div className="flex items-center justify-center h-48 text-on-surface-variant text-sm border border-outline-variant rounded-lg bg-surface-dim">
                   Tidak ada barang terjual pada tanggal ini.
                 </div>
               ) : (
-                <table className="w-full text-left border-collapse text-xs sm:text-sm">
-                  <thead>
-                    <tr className="bg-surface-container-low border-b border-outline-variant text-xs font-semibold text-on-surface-variant sticky top-0 z-10">
-                      <th className="p-3 pl-4">Barcode</th>
-                      <th className="p-3">Nama Produk</th>
-                      <th className="p-3">Kategori</th>
-                      <th className="p-3 text-center">Terjual</th>
-                      <th className="p-3 text-right">Omzet Penjualan</th>
-                      <th className="p-3 text-right text-success">Total Profit</th>
-                      <th className="p-3 text-center">Margin %</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-outline-variant/20">
-                    {performance.map(p => {
+                <>
+                  {/* Mobile Stacked Cards (<768px) — zero horizontal overflow */}
+                  <div className="md:hidden flex flex-col divide-y divide-outline-variant/40 border border-outline-variant rounded-lg bg-surface-dim overflow-hidden">
+                    {performance.map((p, idx) => {
                       const omzet = Number(p.total_revenue);
                       const untung = Number(p.total_margin);
                       const marginNum = omzet > 0 ? Math.max(0, Math.min(100, (untung / omzet) * 100)) : 0;
                       const marginPct = omzet > 0 ? ((untung / omzet) * 100).toFixed(1) : '0.0';
                       return (
-                        <tr key={p.barcode} className="hover:bg-surface-container-high/40 transition-colors">
-                          <td className="p-3 pl-4 font-mono text-[0.6875rem] text-on-surface-variant whitespace-nowrap">{p.barcode}</td>
-                          <td className="p-3 font-semibold text-on-surface">
-                            <div className="min-w-[140px] max-w-[240px] line-clamp-2 break-words" title={p.name}>{p.name}</div>
-                          </td>
-                          <td className="p-3 capitalize text-on-surface-variant">
-                            <div className="max-w-[9rem] truncate" title={p.category}>{p.category}</div>
-                          </td>
-                          <td className="p-3 text-center font-mono font-bold whitespace-nowrap">{Number(p.total_qty)} {p.unit}</td>
-                          <td className="p-3 text-right font-semibold font-mono whitespace-nowrap">{formatRp(p.total_revenue)}</td>
-                          <td className="p-3 text-right font-bold text-success font-mono whitespace-nowrap">{formatRp(p.total_margin)}</td>
-                          <td className="p-3">
-                            <div className="flex flex-col items-center gap-1 min-w-20">
-                              <span className="bg-success-container text-on-success-container border border-success/25 px-2 py-0.5 rounded text-[0.6875rem] font-bold font-mono">
-                                {marginPct}%
-                              </span>
-                              <div className="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden" aria-hidden="true">
-                                <div className="h-full bg-signal-teal rounded-full" style={{ width: `${Math.max(marginNum, 4)}%` }} />
+                        <article key={`${p.barcode}-${p.name}-${idx}`} className="p-3.5 flex flex-col gap-2.5 bg-surface-container-low/40">
+                          <div className="flex items-start justify-between gap-2 min-w-0">
+                            <div className="min-w-0 flex-1">
+                              <div className="font-semibold text-sm text-on-surface leading-snug line-clamp-2 break-words" title={p.name}>
+                                {p.name}
+                              </div>
+                              <div className="mt-0.5 text-[0.6875rem] text-on-surface-variant flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                <span className="font-mono">{p.barcode}</span>
+                                <span aria-hidden="true">·</span>
+                                <span className="capitalize">{p.category}</span>
                               </div>
                             </div>
-                          </td>
-                        </tr>
+                            <span className="bg-success-container text-on-success-container border border-success/25 px-2 py-0.5 rounded text-[0.6875rem] font-bold font-mono shrink-0 tabular-nums">
+                              {marginPct}%
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-2 pt-2 border-t border-outline-variant/40 text-xs">
+                            <div className="min-w-0">
+                              <span className="block text-[0.6875rem] text-on-surface-variant">Terjual</span>
+                              <span className="font-mono font-bold text-on-surface tabular-nums whitespace-nowrap">
+                                {Number(p.total_qty)} {p.unit}
+                              </span>
+                            </div>
+                            <div className="min-w-0">
+                              <span className="block text-[0.6875rem] text-on-surface-variant">Omzet</span>
+                              <span className="font-mono font-semibold text-on-surface tabular-nums whitespace-nowrap">
+                                {formatRp(p.total_revenue)}
+                              </span>
+                            </div>
+                            <div className="min-w-0 text-right">
+                              <span className="block text-[0.6875rem] text-on-surface-variant">Profit</span>
+                              <span className="font-mono font-bold text-success tabular-nums whitespace-nowrap">
+                                {formatRp(p.total_margin)}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden" aria-hidden="true">
+                            <div className="h-full bg-signal-teal rounded-full" style={{ width: `${Math.max(marginNum, 4)}%` }} />
+                          </div>
+                        </article>
                       );
                     })}
-                  </tbody>
-                </table>
+                  </div>
+
+                  {/* Desktop & Tablet Table (>=768px) */}
+                  <div tabIndex={0} role="region" aria-label="Tabel analisis kinerja dan laba produk" className="hidden md:block responsive-table-region max-h-[65dvh] border border-outline-variant rounded-lg bg-surface-dim">
+                    <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                      <thead>
+                        <tr className="bg-surface-container-low border-b border-outline-variant text-xs font-semibold text-on-surface-variant">
+                          <th className="p-3 pl-4">Barcode</th>
+                          <th className="p-3">Nama Produk</th>
+                          <th className="p-3">Kategori</th>
+                          <th className="p-3 text-center">Terjual</th>
+                          <th className="p-3 text-right">Omzet Penjualan</th>
+                          <th className="p-3 text-right text-success">Total Profit</th>
+                          <th className="p-3 text-center">Margin %</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-outline-variant/20">
+                        {performance.map((p, idx) => {
+                          const omzet = Number(p.total_revenue);
+                          const untung = Number(p.total_margin);
+                          const marginNum = omzet > 0 ? Math.max(0, Math.min(100, (untung / omzet) * 100)) : 0;
+                          const marginPct = omzet > 0 ? ((untung / omzet) * 100).toFixed(1) : '0.0';
+                          return (
+                            <tr key={`${p.barcode}-${p.name}-${idx}`} className="hover:bg-surface-container-high/40 transition-colors">
+                              <td className="p-3 pl-4 font-mono text-[0.6875rem] text-on-surface-variant whitespace-nowrap">{p.barcode}</td>
+                              <td className="p-3 font-semibold text-on-surface">
+                                <div className="min-w-[140px] max-w-[240px] line-clamp-2 break-words" title={p.name}>{p.name}</div>
+                              </td>
+                              <td className="p-3 capitalize text-on-surface-variant">
+                                <div className="max-w-[9rem] truncate" title={p.category}>{p.category}</div>
+                              </td>
+                              <td className="p-3 text-center font-mono font-bold whitespace-nowrap">{Number(p.total_qty)} {p.unit}</td>
+                              <td className="p-3 text-right font-semibold font-mono whitespace-nowrap">{formatRp(p.total_revenue)}</td>
+                              <td className="p-3 text-right font-bold text-success font-mono whitespace-nowrap">{formatRp(p.total_margin)}</td>
+                              <td className="p-3">
+                                <div className="flex flex-col items-center gap-1 min-w-20">
+                                  <span className="bg-success-container text-on-success-container border border-success/25 px-2 py-0.5 rounded text-[0.6875rem] font-bold font-mono">
+                                    {marginPct}%
+                                  </span>
+                                  <div className="w-full h-1.5 rounded-full bg-surface-container-high overflow-hidden" aria-hidden="true">
+                                    <div className="h-full bg-signal-teal rounded-full" style={{ width: `${Math.max(marginNum, 4)}%` }} />
+                                  </div>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
             </div>
           </section>

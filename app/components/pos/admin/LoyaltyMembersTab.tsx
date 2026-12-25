@@ -296,7 +296,7 @@ export default function LoyaltyMembersTab({ onToast }: LoyaltyMembersTabProps) {
     <section id="loyalty-members-tab" className="flex flex-col gap-4">
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-surface-container border border-outline-variant p-4 rounded-xl">
-        <div>
+        <div className="min-w-0">
           <h2 className="text-base sm:text-lg font-heading font-semibold tracking-tight text-on-surface">
             Member &amp; Kartu Stempel
           </h2>
@@ -305,14 +305,14 @@ export default function LoyaltyMembersTab({ onToast }: LoyaltyMembersTabProps) {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => {
               setProgramDraft(program);
               setShowProgramModal(true);
             }}
-            className="px-3 py-2 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            className="px-3 py-2 rounded-lg bg-surface-container-low hover:bg-surface-container-high border border-outline-variant text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
           >
             <Settings2 size={14} aria-hidden="true" />
             <span>Aturan Stempel</span>
@@ -325,7 +325,7 @@ export default function LoyaltyMembersTab({ onToast }: LoyaltyMembersTabProps) {
               setNewPhone('');
               setShowAddModal(true);
             }}
-            className="px-3.5 py-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            className="px-3.5 py-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shrink-0"
           >
             <Plus size={14} aria-hidden="true" />
             <span>Tambah Member</span>
@@ -427,7 +427,7 @@ export default function LoyaltyMembersTab({ onToast }: LoyaltyMembersTabProps) {
           </button>
         </div>
 
-        <div tabIndex={0} role="region" aria-label="Tabel daftar member stempel" className="responsive-table-region border border-outline-variant rounded-lg bg-surface-dim">
+        <div tabIndex={0} role="region" aria-label="Tabel daftar member stempel" className="responsive-table-region max-h-[58dvh] border border-outline-variant rounded-lg bg-surface-dim">
           {loading ? (
             <SkeletonTableRows rows={5} label="Memuat daftar member..." />
           ) : loadError ? (

@@ -530,7 +530,7 @@ export default function ProductConversionTab({
       className="flex-1 min-w-0 flex flex-col xl:flex-row gap-3.5 overflow-y-auto xl:overflow-hidden h-full w-full"
     >
       {/* LEFT: Manual Conversion */}
-      <div className="w-full xl:w-[400px] bg-surface-container-lowest rounded-xl border border-outline-variant p-4 sm:p-5 flex flex-col shrink-0 overflow-visible xl:overflow-y-auto">
+      <div className="w-full xl:w-[336px] bg-surface-container-lowest rounded-xl border border-outline-variant p-4 sm:p-5 flex flex-col shrink-0 overflow-visible xl:overflow-y-auto">
         <div className="flex items-center gap-2 mb-4 shrink-0 border-b border-outline-variant pb-3">
           <RefreshCw size={16} className="text-on-surface-variant" aria-hidden="true" />
           <h3 className="text-sm font-semibold text-on-surface">
@@ -741,8 +741,8 @@ export default function ProductConversionTab({
           )}
         </form>
 
-        {/* Maps List Table */}
-        <div tabIndex={0} role="region" aria-label="Daftar pemetaan konversi produk" className="flex-1 min-h-[12rem] responsive-table-region border border-outline-variant rounded-lg bg-surface-dim">
+        {/* Maps List (Responsive 2-tier rows — zero horizontal overflow on 1280px & 390px) */}
+        <div role="region" aria-label="Daftar pemetaan konversi produk" className="flex-1 min-h-[12rem] overflow-y-auto border border-outline-variant rounded-lg bg-surface-dim">
           {loadingConversionMaps ? (
             <div className="flex items-center justify-center py-12 text-on-surface-variant text-xs">
               <Loader2 size={15} className="animate-spin mr-1.5" aria-hidden="true" /> Memuat...
@@ -752,84 +752,70 @@ export default function ProductConversionTab({
               Belum ada peta konversi otomatis yang terdaftar.
             </div>
           ) : (
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-surface-container border-b border-outline-variant text-xs font-medium text-on-surface-variant sticky top-0 z-10">
-                  <th className="p-2.5 pl-4">Produk kemasan</th>
-                  <th className="p-2.5">Rasio</th>
-                  <th className="p-2.5">Produk eceran</th>
-                  <th className="p-2.5 text-center">Otomatis</th>
-                  <th className="p-2.5 text-center">Konversi cepat</th>
-                  <th className="p-2.5 text-center w-16">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-outline-variant/40">
-                {conversionMaps.map(m => (
-                  <tr key={m.id} className="hover:bg-surface-container-high/50 transition-colors">
-                    <td className="p-2.5 pl-4">
-                      <div className="max-w-[14rem] truncate font-semibold text-on-surface text-xs" title={m.source_name}>
+            <ul className="divide-y divide-outline-variant/40">
+              {conversionMaps.map(m => (
+                <li key={m.id} className="p-3 sm:p-3.5 hover:bg-surface-container-high/40 transition-colors flex flex-col gap-2.5">
+                  <div className="flex items-start justify-between gap-2 min-w-0">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 flex-1 text-xs">
+                      <span className="font-semibold text-on-surface truncate max-w-full sm:max-w-[14rem]" title={m.source_name}>
                         {m.source_name}
-                      </div>
-                      <div className="text-[0.6875rem] text-on-surface-variant font-mono tabular-nums whitespace-nowrap">
-                        Stok: <strong className="text-on-surface">{Number(m.source_stock)}</strong> {m.source_unit}
-                      </div>
-                    </td>
-                    <td className="p-2.5 font-mono text-xs font-semibold text-on-surface tabular-nums whitespace-nowrap">
-                      1 → {m.conversion_ratio}
-                    </td>
-                    <td className="p-2.5">
-                      <div className="max-w-[14rem] truncate font-semibold text-on-surface text-xs" title={m.dest_name}>
-                        {m.dest_name}
-                      </div>
-                      <div className="text-[0.6875rem] text-on-surface-variant font-mono tabular-nums whitespace-nowrap">
-                        Stok: <strong className="text-on-surface">{Number(m.dest_stock)}</strong> {m.dest_unit}
-                      </div>
-                    </td>
-                    <td className="p-2.5 text-center">
-                      <span className="bg-success-container text-on-success-container border border-success/25 px-2 py-0.5 rounded text-[0.6875rem] font-medium leading-none">
-                        Aktif
                       </span>
-                    </td>
-                    <td className="p-2.5">
-                      <div className="flex items-center justify-center gap-1.5">
-                        <input
-                          id={`quick-convert-qty-${m.id}`}
-                          name={`quick_convert_qty_${m.id}`}
-                          type="number"
-                          min="1"
-                          aria-label={`Jumlah pecah ${m.source_name}`}
-                          value={quickConvertQtys[m.id] || '1'}
-                          onChange={e => setQuickConvertQtys(prev => ({ ...prev, [m.id]: e.target.value }))}
-                          className="w-14 bg-surface-container border border-outline-variant rounded-md px-1.5 py-1 text-center font-medium font-mono text-xs text-on-surface focus:border-primary outline-none"
-                          title="Jumlah bungkus yang ingin dikonversi"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleQuickConvert(m)}
-                          disabled={saving}
-                          className="bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface rounded-md px-2.5 py-1 font-medium text-xs flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                          title="Konversi instan"
-                        >
-                          <RefreshCw size={11} className={saving ? 'animate-spin' : ''} aria-hidden="true" />
-                          Pecah
-                        </button>
-                      </div>
-                    </td>
-                    <td className="p-2.5 text-center">
+                      <span className="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant font-mono text-[0.6875rem] font-semibold text-on-surface tabular-nums whitespace-nowrap shrink-0">
+                        1 → {m.conversion_ratio}
+                      </span>
+                      <span className="font-semibold text-on-surface truncate max-w-full sm:max-w-[14rem]" title={m.dest_name}>
+                        {m.dest_name}
+                      </span>
+                    </div>
+                    <span className="bg-success-container text-on-success-container border border-success/25 px-2 py-0.5 rounded text-[0.6875rem] font-medium leading-none shrink-0 whitespace-nowrap">
+                      {m.auto_convert ? 'Aktif' : 'Manual'}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-outline-variant/30">
+                    <div className="text-[0.6875rem] text-on-surface-variant font-mono tabular-nums">
+                      Stok:{' '}
+                      <strong className="text-on-surface">{Number(m.source_stock)}</strong> {m.source_unit}
+                      <span className="mx-1.5">→</span>
+                      <strong className="text-on-surface">{Number(m.dest_stock)}</strong> {m.dest_unit}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <input
+                        id={`quick-convert-qty-${m.id}`}
+                        name={`quick_convert_qty_${m.id}`}
+                        type="number"
+                        min="1"
+                        aria-label={`Jumlah pecah ${m.source_name}`}
+                        value={quickConvertQtys[m.id] || '1'}
+                        onChange={e => setQuickConvertQtys(prev => ({ ...prev, [m.id]: e.target.value }))}
+                        className="w-14 bg-surface-container border border-outline-variant rounded-md px-1.5 py-1 text-center font-medium font-mono text-xs text-on-surface focus:border-primary outline-none"
+                        title="Jumlah bungkus yang ingin dikonversi"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleQuickConvert(m)}
+                        disabled={saving}
+                        className="bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface rounded-md px-2.5 py-1 font-medium text-xs flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+                        title="Konversi instan"
+                      >
+                        <RefreshCw size={11} className={saving ? 'animate-spin' : ''} aria-hidden="true" />
+                        <span>Pecah</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => setDeleteTargetId(m.id)}
                         aria-label={`Hapus peta konversi ${m.source_name}`}
-                        className="p-1.5 hover:bg-error-container hover:text-on-error-container rounded-md text-on-surface-variant transition-colors cursor-pointer"
+                        className="p-1.5 hover:bg-error-container hover:text-on-error-container rounded-md text-on-surface-variant transition-colors cursor-pointer shrink-0"
                         title="Hapus peta konversi"
                       >
                         <Trash2 size={13} aria-hidden="true" />
                       </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       </div>

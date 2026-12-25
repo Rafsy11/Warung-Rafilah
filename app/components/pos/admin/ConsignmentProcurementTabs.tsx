@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState, useCallback } from 'react';
-import { Truck, History, Tag, Loader2 } from 'lucide-react';
+import React, { useState, useCallback, useMemo } from 'react';
+import { Truck, History, Tag, Loader2, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { ConsignmentSummary, ConsignmentLog, ProcurementItem } from '@/types/api';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
@@ -17,12 +17,17 @@ interface TabProps {
  * @param props.onToast Toast notification handler
  * @example <ConsignmentTab onToast={showToast} />
  */
+const CONSIGNMENT_PAGE_SIZE = 20;
+
 export function ConsignmentTab({ onToast }: TabProps) {
   const [consignmentSummary, setConsignmentSummary] = useState<ConsignmentSummary[]>([]);
   const [consignmentLogs, setConsignmentLogs] = useState<ConsignmentLog[]>([]);
   const [loadingConsignment, setLoadingConsignment] = useState(false);
   const [settleSupplier, setSettleSupplier] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [supplierFilter, setSupplierFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'unpaid' | 'paid'>('all');
+  const [page, setPage] = useState(1);
 
   const fetchConsignmentData = useCallback(async () => {
     setLoadingConsignment(true);
@@ -72,10 +77,33 @@ export function ConsignmentTab({ onToast }: TabProps) {
     }
   };
 
+  const supplierOptions = useMemo(() => {
+    const names = new Set<string>();
+    for (const s of consignmentSummary) names.add(s.supplier_name);
+    for (const l of consignmentLogs) names.add(l.supplier_name);
+    return Array.from(names).sort((a, b) => a.localeCompare(b, 'id-ID'));
+  }, [consignmentSummary, consignmentLogs]);
+
+  const filteredLogs = useMemo(() => {
+    return consignmentLogs.filter(log => {
+      if (supplierFilter !== 'all' && log.supplier_name !== supplierFilter) return false;
+      if (statusFilter !== 'all' && log.status !== statusFilter) return false;
+      return true;
+    });
+  }, [consignmentLogs, supplierFilter, statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredLogs.length / CONSIGNMENT_PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageStart = (safePage - 1) * CONSIGNMENT_PAGE_SIZE;
+  const pagedLogs = useMemo(
+    () => filteredLogs.slice(pageStart, pageStart + CONSIGNMENT_PAGE_SIZE),
+    [filteredLogs, pageStart]
+  );
+
   return (
     <div className="flex-1 min-w-0 flex flex-col lg:flex-row gap-3.5 overflow-y-auto lg:overflow-hidden h-full w-full">
       {/* LEFT: Supplier summary */}
-      <div className="w-full lg:w-[360px] bg-surface-container-lowest rounded-xl border border-outline-variant p-4 flex flex-col shrink-0 overflow-y-auto">
+      <div className="w-full lg:w-[292px] xl:w-[320px] bg-surface-container-lowest rounded-xl border border-outline-variant p-4 flex flex-col shrink-0 overflow-y-auto">
         <div className="flex items-center gap-2 mb-4 border-b border-outline-variant pb-3 shrink-0">
           <Truck size={16} className="text-on-surface-variant" aria-hidden="true" />
           <h3 className="text-sm font-semibold text-on-surface">
@@ -126,11 +154,11 @@ export function ConsignmentTab({ onToast }: TabProps) {
       </div>
 
       {/* RIGHT: Detailed logs */}
-      <div className="flex-1 flex flex-col bg-surface-container rounded-xl border border-outline-variant p-4 overflow-hidden">
-        <div className="flex justify-between items-center mb-4 shrink-0">
-          <div className="flex items-center gap-2">
-            <History size={18} className="text-on-surface-variant" aria-hidden="true" />
-            <h2 className="text-base sm:text-lg font-heading font-semibold text-on-surface">
+      <div className="flex-1 min-w-0 flex flex-col bg-surface-container rounded-xl border border-outline-variant p-3.5 sm:p-4 lg:overflow-hidden">
+        <div className="flex flex-wrap justify-between items-center gap-2 mb-3 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <History size={18} className="text-on-surface-variant shrink-0" aria-hidden="true" />
+            <h2 className="text-base sm:text-lg font-heading font-semibold text-on-surface truncate">
               Riwayat Penjualan Barang Titipan
             </h2>
           </div>
@@ -138,71 +166,185 @@ export function ConsignmentTab({ onToast }: TabProps) {
             type="button"
             onClick={fetchConsignmentData}
             disabled={loadingConsignment}
-            className="bg-surface-container-high border border-outline-variant text-on-surface text-xs font-semibold rounded-lg px-3.5 py-2 hover:bg-surface-container-highest transition-colors disabled:opacity-40 cursor-pointer"
+            className="bg-surface-container-high border border-outline-variant text-on-surface text-xs font-semibold rounded-lg px-3.5 py-2 hover:bg-surface-container-highest transition-colors disabled:opacity-40 cursor-pointer whitespace-nowrap shrink-0"
           >
             {loadingConsignment ? 'Memuat...' : 'Muat Ulang'}
           </button>
         </div>
 
-        <div tabIndex={0} role="region" aria-label="Tabel riwayat penjualan barang titipan" className="flex-1 responsive-table-region border border-outline-variant rounded-lg bg-surface-dim">
+        {/* Supplier & Status Filters */}
+        <div className="flex flex-wrap items-center gap-2 mb-3 shrink-0">
+          <select
+            aria-label="Filter supplier konsinyasi"
+            value={supplierFilter}
+            onChange={e => {
+              setSupplierFilter(e.target.value);
+              setPage(1);
+            }}
+            className="bg-surface-dim border border-outline-variant rounded-lg px-2.5 py-1.5 text-xs text-on-surface focus:border-primary outline-none max-w-full"
+          >
+            <option value="all">Semua Supplier ({supplierOptions.length})</option>
+            {supplierOptions.map(name => (
+              <option key={name} value={name}>{name}</option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter status setoran konsinyasi"
+            value={statusFilter}
+            onChange={e => {
+              setStatusFilter(e.target.value as 'all' | 'unpaid' | 'paid');
+              setPage(1);
+            }}
+            className="bg-surface-dim border border-outline-variant rounded-lg px-2.5 py-1.5 text-xs text-on-surface focus:border-primary outline-none"
+          >
+            <option value="all">Semua Status</option>
+            <option value="unpaid">Belum setor</option>
+            <option value="paid">Lunas</option>
+          </select>
+
+          <span className="text-[0.6875rem] text-on-surface-variant ml-auto tabular-nums">
+            {filteredLogs.length} catatan
+          </span>
+        </div>
+
+        <div className="lg:flex-1 lg:min-h-0 flex flex-col border border-outline-variant rounded-lg bg-surface-dim lg:overflow-hidden">
           {loadingConsignment ? (
             <div className="flex items-center justify-center h-48 text-on-surface-variant text-xs">
               <Loader2 size={20} className="animate-spin mr-2" aria-hidden="true" /> Memuat mutasi konsinyasi...
             </div>
-          ) : consignmentLogs.length === 0 ? (
-            <div className="flex items-center justify-center h-48 text-on-surface-variant text-sm">
-              Belum ada riwayat penjualan barang titipan.
+          ) : filteredLogs.length === 0 ? (
+            <div className="flex items-center justify-center h-48 text-on-surface-variant text-sm px-4 text-center">
+              {consignmentLogs.length === 0
+                ? 'Belum ada riwayat penjualan barang titipan.'
+                : 'Tidak ada catatan konsinyasi yang cocok dengan filter.'}
             </div>
           ) : (
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-surface-container border-b border-outline-variant text-xs font-medium text-on-surface-variant sticky top-0 z-10">
-                  <th className="p-3 pl-4">Tanggal</th>
-                  <th className="p-3">Nama barang</th>
-                  <th className="p-3">Supplier</th>
-                  <th className="p-3 text-center">Terjual</th>
-                  <th className="p-3 text-right">Bagi hasil</th>
-                  <th className="p-3 text-right">Total setoran</th>
-                  <th className="p-3 text-center">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-outline-variant/40">
-                {consignmentLogs.map(log => (
-                  <tr key={log.id} className="hover:bg-surface-container-high/50 transition-colors">
-                    <td className="p-3 pl-4 text-on-surface-variant text-[0.6875rem] font-mono leading-snug tabular-nums whitespace-nowrap">
-                      <div>{new Date(log.created_at).toLocaleDateString('id-ID')}</div>
-                      <div>{new Date(log.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</div>
-                    </td>
-                    <td className="p-3 font-semibold text-on-surface">
-                      <div className="max-w-[15rem] truncate" title={log.product_name}>{log.product_name}</div>
-                    </td>
-                    <td className="p-3 text-on-surface-variant">
-                      <div className="max-w-[11rem] truncate" title={log.supplier_name}>{log.supplier_name}</div>
-                    </td>
-                    <td className="p-3 text-center font-mono text-on-surface tabular-nums whitespace-nowrap">
-                      {Number(log.qty_sold)} {log.product_unit || 'pcs'}
-                    </td>
-                    <td className="p-3 text-right font-mono text-on-surface-variant tabular-nums whitespace-nowrap">
-                      Rp {Number(log.cost_share).toLocaleString('id-ID')}
-                    </td>
-                    <td className="p-3 text-right font-mono font-semibold text-on-surface tabular-nums whitespace-nowrap">
-                      Rp {Number(log.total_owed).toLocaleString('id-ID')}
-                    </td>
-                    <td className="p-3 text-center">
-                      <span className={`px-2 py-0.5 rounded text-[0.6875rem] font-medium border ${
-                        log.status === 'paid'
-                          ? 'bg-success-container text-on-success-container border-success/25'
-                          : 'bg-error-container text-on-error-container border-error/25'
-                      }`}>
+            <>
+              {/* Mobile Stacked Cards (<768px) */}
+              <div className="md:hidden flex flex-col divide-y divide-outline-variant/40">
+                {pagedLogs.map(log => (
+                  <article key={log.id} className="p-3.5 flex flex-col gap-2 bg-surface-container-low/40">
+                    <div className="flex items-start justify-between gap-2 min-w-0">
+                      <div className="min-w-0 flex-1">
+                        <div className="font-semibold text-sm text-on-surface leading-snug line-clamp-2 break-words" title={log.product_name}>
+                          {log.product_name}
+                        </div>
+                        <div className="text-[0.6875rem] text-on-surface-variant mt-0.5 truncate" title={log.supplier_name}>
+                          {log.supplier_name}
+                        </div>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[0.6875rem] font-medium border whitespace-nowrap shrink-0 ${
+                          log.status === 'paid'
+                            ? 'bg-success-container text-on-success-container border-success/25'
+                            : 'bg-error-container text-on-error-container border-error/25'
+                        }`}
+                      >
                         {log.status === 'paid' ? 'Lunas' : 'Belum setor'}
                       </span>
-                    </td>
-                  </tr>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-outline-variant/30 text-xs font-mono tabular-nums">
+                      <span className="text-on-surface-variant text-[0.6875rem]">
+                        {new Date(log.created_at).toLocaleDateString('id-ID')} · {Number(log.qty_sold)} {log.product_unit || 'pcs'} × Rp {Number(log.cost_share).toLocaleString('id-ID')}
+                      </span>
+                      <span className="font-semibold text-on-surface shrink-0">
+                        Rp {Number(log.total_owed).toLocaleString('id-ID')}
+                      </span>
+                    </div>
+                  </article>
                 ))}
-              </tbody>
-            </table>
+              </div>
+
+              {/* Desktop & Tablet Compact 5-Column Table (>=768px) — zero overflow at 1280px */}
+              <div tabIndex={0} role="region" aria-label="Tabel riwayat penjualan barang titipan" className="hidden md:block flex-1 responsive-table-region h-full">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-surface-container text-xs font-medium text-on-surface-variant">
+                      <th className="py-2.5 pl-3.5 pr-2 whitespace-nowrap">Tanggal</th>
+                      <th className="py-2.5 px-2">Barang &amp; Supplier</th>
+                      <th className="py-2.5 px-2 text-right whitespace-nowrap">Terjual &amp; Bagi Hasil</th>
+                      <th className="py-2.5 px-2 text-right whitespace-nowrap">Total Setoran</th>
+                      <th className="py-2.5 pl-2 pr-3.5 text-center whitespace-nowrap">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-outline-variant/40">
+                    {pagedLogs.map(log => (
+                      <tr key={log.id} className="hover:bg-surface-container-high/50 transition-colors">
+                        <td className="py-2.5 pl-3.5 pr-2 text-on-surface-variant text-[0.6875rem] font-mono leading-snug tabular-nums whitespace-nowrap">
+                          <div>{new Date(log.created_at).toLocaleDateString('id-ID')}</div>
+                          <div>{new Date(log.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</div>
+                        </td>
+                        <td className="py-2.5 px-2 min-w-0">
+                          <div className="max-w-[14rem] truncate font-semibold text-on-surface" title={log.product_name}>
+                            {log.product_name}
+                          </div>
+                          <div className="max-w-[14rem] truncate text-[0.6875rem] text-on-surface-variant" title={log.supplier_name}>
+                            {log.supplier_name}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap leading-snug">
+                          <div className="text-on-surface font-medium">
+                            {Number(log.qty_sold)} {log.product_unit || 'pcs'}
+                          </div>
+                          <div className="text-[0.6875rem] text-on-surface-variant">
+                            @Rp {Number(log.cost_share).toLocaleString('id-ID')}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-2 text-right font-mono font-semibold text-on-surface tabular-nums whitespace-nowrap">
+                          Rp {Number(log.total_owed).toLocaleString('id-ID')}
+                        </td>
+                        <td className="py-2.5 pl-2 pr-3.5 text-center whitespace-nowrap">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[0.6875rem] font-medium border whitespace-nowrap ${
+                              log.status === 'paid'
+                                ? 'bg-success-container text-on-success-container border-success/25'
+                                : 'bg-error-container text-on-error-container border-error/25'
+                            }`}
+                          >
+                            {log.status === 'paid' ? 'Lunas' : 'Belum setor'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
+
+        {/* Pagination Bar */}
+        {filteredLogs.length > CONSIGNMENT_PAGE_SIZE && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-3 shrink-0 text-xs text-on-surface-variant">
+            <span className="tabular-nums">
+              Menampilkan {pageStart + 1}–{Math.min(pageStart + pagedLogs.length, filteredLogs.length)} dari {filteredLogs.length} catatan
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setPage(p => Math.max(1, p - 1))}
+                className="px-2.5 py-1.5 rounded-lg border border-outline-variant bg-surface-container-low hover:bg-surface-container-high text-on-surface inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <ChevronLeft size={13} aria-hidden="true" />
+                <span>Sebelumnya</span>
+              </button>
+              <span className="font-mono px-2 tabular-nums">
+                {safePage}/{totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+                className="px-2.5 py-1.5 rounded-lg border border-outline-variant bg-surface-container-low hover:bg-surface-container-high text-on-surface inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <span>Berikutnya</span>
+                <ChevronRight size={13} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       <ConfirmDialog

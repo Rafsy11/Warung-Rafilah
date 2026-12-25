@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from 'react';
-import { LayoutGrid, RefreshCw } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, LayoutGrid, RefreshCw } from 'lucide-react';
 import type { CartItem } from '@/types/pos';
 import { resolveProductStock } from '@/lib/pos/cart-stock';
 import { classifyStockLevel } from '@/lib/pos/stock-alerts';
@@ -17,7 +17,9 @@ interface QuickPickPanelProps {
   cartItems?: CartItem[];
 }
 
-const MAX_VISIBLE_CARDS = 24;
+const INITIAL_VISIBLE_CARDS = 24;
+const LOAD_MORE_STEP = 24;
+const CATEGORY_SCROLL_STEP_PX = 220;
 
 /**
  * Fast 1-click product grid for non-barcode / touch UMKM selling,
@@ -32,6 +34,17 @@ export default function QuickPickPanel({
   const [products, setProducts] = useState<CachedProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [category, setCategory] = useState<string>('Semua');
+  const [visibleLimit, setVisibleLimit] = useState<number>(INITIAL_VISIBLE_CARDS);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+  const catStripRef = useRef<HTMLDivElement>(null);
+
+  const updateScrollArrows = useCallback(() => {
+    const el = catStripRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 2);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+  }, []);
 
   const loadProducts = async (force = false) => {
     setLoading(true);
@@ -71,15 +84,30 @@ export default function QuickPickPanel({
         set.add(p.category.trim());
       }
     }
-    return ['Semua', ...Array.from(set).sort((a, b) => a.localeCompare(b, 'id-ID')).slice(0, 8)];
+    return ['Semua', ...Array.from(set).sort((a, b) => a.localeCompare(b, 'id-ID'))];
   }, [products]);
 
-  const filtered = useMemo(() => {
-    const list = category === 'Semua'
+  useEffect(() => {
+    const el = catStripRef.current;
+    if (!el) return;
+    updateScrollArrows();
+    const ro = new ResizeObserver(() => updateScrollArrows());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [categories, updateScrollArrows]);
+
+  const allFiltered = useMemo(() => {
+    return category === 'Semua'
       ? products
       : products.filter(p => (p.category || '').trim() === category);
-    return list.slice(0, MAX_VISIBLE_CARDS);
   }, [products, category]);
+
+  const filtered = useMemo(() => allFiltered.slice(0, visibleLimit), [allFiltered, visibleLimit]);
+  const hasMore = allFiltered.length > filtered.length;
+
+  const scrollCategories = (direction: -1 | 1) => {
+    catStripRef.current?.scrollBy({ left: direction * CATEGORY_SCROLL_STEP_PX, behavior: 'smooth' });
+  };
 
   return (
     <section
@@ -87,15 +115,33 @@ export default function QuickPickPanel({
       aria-label="Katalog Produk Cepat"
       className="border-b border-outline-variant/40 bg-surface-container-lowest/70 px-3 py-2.5 flex flex-col gap-2 shrink-0"
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+      <div className="flex items-center justify-between gap-1.5 min-w-0">
+        {canScrollLeft && (
+          <button
+            type="button"
+            onClick={() => scrollCategories(-1)}
+            aria-label="Geser kategori ke kiri"
+            className="hidden sm:inline-flex items-center justify-center min-w-[26px] min-h-[26px] rounded-md border border-outline-variant bg-surface-container-low hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface cursor-pointer shrink-0"
+          >
+            <ChevronLeft size={14} aria-hidden="true" />
+          </button>
+        )}
+        <div
+          ref={catStripRef}
+          onScroll={updateScrollArrows}
+          className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 fahinex-tab-scroller fahinex-tab-scroller--always-fade"
+        >
           {categories.map(cat => (
             <button
               key={cat}
               type="button"
               title={cat}
               aria-pressed={category === cat}
-              onClick={() => setCategory(cat)}
+              onClick={e => {
+                setCategory(cat);
+                setVisibleLimit(INITIAL_VISIBLE_CARDS);
+                e.currentTarget.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+              }}
               className={`chip-ellipsis-expand px-2.5 py-1 rounded-lg text-[0.6875rem] font-medium transition-colors cursor-pointer shrink-0 border ${
                 category === cat
                   ? 'bg-surface-container-highest text-on-surface border-outline font-semibold'
@@ -106,9 +152,19 @@ export default function QuickPickPanel({
             </button>
           ))}
         </div>
+        {canScrollRight && (
+          <button
+            type="button"
+            onClick={() => scrollCategories(1)}
+            aria-label="Geser kategori ke kanan"
+            className="hidden sm:inline-flex items-center justify-center min-w-[26px] min-h-[26px] rounded-md border border-outline-variant bg-surface-container-low hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface cursor-pointer shrink-0"
+          >
+            <ChevronRight size={14} aria-hidden="true" />
+          </button>
+        )}
         <div className="flex items-center gap-1.5 shrink-0">
           {onDecrementProduct && (
-            <span className="pos-mouse-only text-[0.6875rem] text-on-surface-variant pr-1 hidden sm:inline">
+            <span className="pos-mouse-only text-[0.6875rem] text-on-surface-variant pr-1 hidden sm:inline whitespace-nowrap">
               Klik kanan: −1
             </span>
           )}
@@ -209,6 +265,31 @@ export default function QuickPickPanel({
               </button>
             );
           })}
+        </div>
+      )}
+
+      {!loading && allFiltered.length > INITIAL_VISIBLE_CARDS && (
+        <div className="flex items-center justify-between gap-2 pt-0.5 text-[0.6875rem] text-on-surface-variant">
+          <span className="tabular-nums">
+            Menampilkan {filtered.length} dari {allFiltered.length} produk
+          </span>
+          {hasMore ? (
+            <button
+              type="button"
+              onClick={() => setVisibleLimit(l => l + LOAD_MORE_STEP)}
+              className="px-2.5 py-1 rounded-md border border-outline-variant bg-surface-container-low hover:bg-surface-container-high text-on-surface font-semibold cursor-pointer transition-colors"
+            >
+              Tampilkan lebih banyak (+{Math.min(LOAD_MORE_STEP, allFiltered.length - filtered.length)})
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setVisibleLimit(INITIAL_VISIBLE_CARDS)}
+              className="px-2.5 py-1 rounded-md border border-outline-variant bg-surface-container-low hover:bg-surface-container-high text-on-surface font-medium cursor-pointer transition-colors"
+            >
+              Ringkas
+            </button>
+          )}
         </div>
       )}
     </section>

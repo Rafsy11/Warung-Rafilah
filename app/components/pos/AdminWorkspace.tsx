@@ -22,6 +22,7 @@ import {
   PanelLeftOpen,
   Award,
   Receipt,
+  LayoutGrid,
 } from 'lucide-react';
 import type { PricingTier } from '@/types/api';
 import {
@@ -185,6 +186,7 @@ export default function AdminWorkspace({
   const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
   const [loyaltyEnabled, setLoyaltyEnabled] = useState(true);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [tooltip, setTooltip] = useState<{
     label: string;
     shortcut?: string;
@@ -531,14 +533,27 @@ export default function AdminWorkspace({
       aria-label="Operasional & Manajemen Toko Admin"
       className="flex-1 flex flex-col lg:flex-row gap-3.5 overflow-y-auto lg:overflow-hidden h-full w-full min-w-0"
     >
-      {/* Collapsible Desktop Sidebar + Mobile Horizontal Scroller */}
-      <div className="relative flex flex-col lg:flex-row shrink-0 min-w-0 w-full lg:w-auto lg:h-full">
+      {/* Collapsible Desktop Sidebar + Mobile Horizontal Scroller + Grouped Mobile Menu Picker */}
+      <div className="relative flex flex-row lg:flex-row items-center lg:items-stretch gap-1.5 lg:gap-0 shrink-0 min-w-0 w-full lg:w-auto lg:h-full">
+        <button
+          id="btn-admin-mobile-menu"
+          type="button"
+          onClick={() => setMobileMenuOpen(true)}
+          aria-haspopup="dialog"
+          aria-expanded={mobileMenuOpen}
+          aria-label="Buka semua menu admin"
+          className="lg:hidden min-h-[var(--target-size)] px-2.5 py-2 rounded-xl bg-surface-container-lowest border border-outline-variant text-on-surface text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer hover:bg-surface-container-high transition-colors"
+        >
+          <LayoutGrid size={15} className="text-signal-teal shrink-0" aria-hidden="true" />
+          <span>Menu</span>
+        </button>
+
         <nav
           id="admin-sidebar-nav"
           data-collapsed={sidebarCollapsed ? 'true' : 'false'}
           aria-label="Navigasi Menu Admin"
           onScroll={hideTooltipNow}
-          className={`w-full ${
+          className={`flex-1 lg:flex-none min-w-0 ${
             sidebarCollapsed ? 'lg:w-14' : 'lg:w-56 xl:w-60'
           } bg-surface-container-lowest border border-outline-variant rounded-xl p-1.5 lg:p-2 gap-1 flex flex-row lg:flex-col shrink-0 overflow-x-auto lg:overflow-y-auto no-scrollbar lg:h-full fahinex-tab-scroller fahinex-tab-scroller--mobile-fade`}
         >
@@ -827,6 +842,91 @@ export default function AdminWorkspace({
                 </button>
               </>
             )}
+          </div>
+        </ModalDialog>
+        {/* Mobile Grouped Admin Menu Picker */}
+        <ModalDialog
+          id="admin-mobile-menu-dialog"
+          open={mobileMenuOpen}
+          onClose={() => setMobileMenuOpen(false)}
+          title="Menu Kelola Toko"
+          subtitle="Pilih tab administrasi secara langsung"
+          icon={<LayoutGrid size={18} aria-hidden="true" />}
+          maxWidth="28rem"
+        >
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[0.6875rem] font-semibold uppercase tracking-wide text-on-surface-variant px-1">
+                Katalog &amp; Stok
+              </span>
+              <div className="grid grid-cols-1 gap-1">
+                {catalogNav.map(item => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-current={activeTab === item.id ? 'page' : undefined}
+                    onClick={() => {
+                      setActiveTab(item.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`w-full px-3 py-2.5 rounded-lg flex items-center gap-2.5 text-sm text-left border transition-colors cursor-pointer ${
+                      activeTab === item.id
+                        ? 'bg-surface-container-high text-on-surface border-outline-variant font-semibold'
+                        : 'border-transparent text-on-surface-variant hover:bg-surface-container-high/50 hover:text-on-surface'
+                    }`}
+                  >
+                    <span className="shrink-0" aria-hidden="true">{item.icon}</span>
+                    <span>{item.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5 pt-3 border-t border-outline-variant/60">
+              <span className="text-[0.6875rem] font-semibold uppercase tracking-wide text-on-surface-variant px-1">
+                Keuangan &amp; Tim
+              </span>
+              <div className="grid grid-cols-1 gap-1">
+                {financeTeamNav.map(item => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-current={activeTab === item.id ? 'page' : undefined}
+                    onClick={() => {
+                      setActiveTab(item.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`w-full px-3 py-2.5 rounded-lg flex items-center gap-2.5 text-sm text-left border transition-colors cursor-pointer ${
+                      activeTab === item.id
+                        ? 'bg-surface-container-high text-on-surface border-outline-variant font-semibold'
+                        : 'border-transparent text-on-surface-variant hover:bg-surface-container-high/50 hover:text-on-surface'
+                    }`}
+                  >
+                    <span className="shrink-0" aria-hidden="true">{item.icon}</span>
+                    <span>{item.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-outline-variant/60">
+              <button
+                type="button"
+                aria-current={activeTab === settingsNavItem.id ? 'page' : undefined}
+                onClick={() => {
+                  setActiveTab(settingsNavItem.id);
+                  setMobileMenuOpen(false);
+                }}
+                className={`w-full px-3 py-2.5 rounded-lg flex items-center gap-2.5 text-sm text-left border transition-colors cursor-pointer ${
+                  activeTab === settingsNavItem.id
+                    ? 'bg-surface-container-high text-on-surface border-outline-variant font-semibold'
+                    : 'border-transparent text-on-surface-variant hover:bg-surface-container-high/50 hover:text-on-surface'
+                }`}
+              >
+                <span className="shrink-0" aria-hidden="true">{settingsNavItem.icon}</span>
+                <span>{settingsNavItem.label}</span>
+              </button>
+            </div>
           </div>
         </ModalDialog>
       </div>

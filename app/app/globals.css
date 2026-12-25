@@ -807,6 +807,25 @@ dialog.app-modal-dialog[open]:where(:not([data-closing]))::backdrop {
   overscroll-behavior: contain;
 }
 
+.responsive-table-region > table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.responsive-table-region > table > thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 10;
+}
+
+.responsive-table-region > table > thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 10;
+  background-color: var(--surface-container);
+  border-block-end: 1px solid var(--outline-variant);
+}
+
 /* Numerical Data Standardization (Tabular Nums & Slashed Zero) */
 .tabular-nums,
 .price,
@@ -2155,5 +2174,10 @@ dialog.velo-assistant-dialog[open] {
   .responsive-table-region {
     overflow: visible !important;
     max-height: none !important;
+  }
+
+  .responsive-table-region > table > thead,
+  .responsive-table-region > table > thead th {
+    position: static !important;
   }
 }

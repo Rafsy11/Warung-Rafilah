@@ -397,14 +397,14 @@ export default function PaymentPanel({
                         handleApplyPresetNominal(Number(d.discount_value));
                       }
                     }}
-                    className={`text-[0.6875rem] font-medium px-2 py-1 rounded-md border inline-flex items-center gap-1 ${
+                    className={`max-w-full text-[0.6875rem] font-medium px-2 py-1 rounded-md border inline-flex items-center gap-1 ${
                       meetsMin
                         ? 'bg-primary-container text-on-primary-container border-signal-teal/30 hover:border-signal-teal cursor-pointer'
                         : 'bg-surface-container-low border-outline-variant text-on-surface-variant/50 cursor-not-allowed'
                     }`}
                   >
                     <Tag size={11} className="shrink-0" aria-hidden="true" />
-                    <span className="min-w-0 truncate max-w-[9rem]" title={d.name}>{d.name}</span>
+                    <span className="min-w-0 truncate" title={d.name}>{d.name}</span>
                     <span className="shrink-0 font-mono">
                       ({d.value_type === 'percentage' ? `${d.discount_value}%` : `Rp ${Number(d.discount_value).toLocaleString('id-ID')}`})
                     </span>

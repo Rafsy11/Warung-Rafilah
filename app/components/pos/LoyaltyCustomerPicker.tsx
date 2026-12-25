@@ -308,7 +308,7 @@ export default function LoyaltyCustomerPicker({
         </span>
         <span className="inline-flex items-center gap-2 shrink-0">
           {!isOffline && (
-            <kbd className="px-1 py-0.5 rounded bg-surface-container-high border border-outline-variant text-[0.625rem] font-mono text-on-surface-variant">
+            <kbd className="pos-kbd-hint hidden sm:inline-block px-1 py-0.5 rounded bg-surface-container-high border border-outline-variant text-[0.625rem] font-mono text-on-surface-variant">
               Alt+M
             </kbd>
           )}
@@ -383,7 +383,7 @@ export default function LoyaltyCustomerPicker({
         id={listboxId}
         role="listbox"
         aria-label="Hasil pencarian member"
-        className="rounded-lg border border-outline-variant bg-surface-container-high/70 overflow-hidden max-h-48 overflow-y-auto"
+        className="rounded-lg border border-outline-variant bg-surface-container-high/70 overflow-hidden max-h-36 overflow-y-auto"
       >
         {searchError ? (
           <div role="alert" className="p-2.5 flex items-start justify-between gap-2 text-xs text-error bg-error-container/25">

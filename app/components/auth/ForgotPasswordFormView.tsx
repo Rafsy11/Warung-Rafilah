@@ -206,7 +206,7 @@ export default function ForgotPasswordFormView() {
                 required
                 minLength={MIN_IDENTIFIER_LENGTH}
                 maxLength={MAX_IDENTIFIER_LENGTH}
-                pattern="[a-zA-Z0-9._@+-]+"
+                pattern="[a-zA-Z0-9._@+\-]+"
                 aria-invalid={identifierError ? 'true' : 'false'}
                 aria-describedby={describedBy}
                 value={identifier}

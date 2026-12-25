@@ -355,7 +355,7 @@ export default function OperationalExpensesTab({ onToast }: OperationalExpensesT
 
       {/* Expenses Table */}
       <div className="bg-surface-container border border-outline-variant rounded-xl p-4">
-        <div tabIndex={0} role="region" aria-label="Tabel daftar pengeluaran operasional" className="responsive-table-region border border-outline-variant rounded-lg bg-surface-dim">
+        <div tabIndex={0} role="region" aria-label="Tabel daftar pengeluaran operasional" className="responsive-table-region max-h-[58dvh] border border-outline-variant rounded-lg bg-surface-dim">
           {loading ? (
             <SkeletonTableRows rows={5} label="Memuat catatan pengeluaran..." />
           ) : loadError ? (

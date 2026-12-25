@@ -115,7 +115,12 @@ export default function FinancialAccountingTab() {
     setEndDate(end);
   };
 
-  const formatRp = (n: number) => `Rp ${Math.round(n || 0).toLocaleString('id-ID')}`;
+  const formatRp = (n: number) => {
+    const rounded = Math.round(n || 0);
+    return rounded < 0
+      ? `-Rp ${Math.abs(rounded).toLocaleString('id-ID')}`
+      : `Rp ${rounded.toLocaleString('id-ID')}`;
+  };
   const formatPaymentMethod = (method: string) => {
     const map: Record<string, string> = {
       cash: 'Tunai',
@@ -156,19 +161,36 @@ export default function FinancialAccountingTab() {
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Header & Filter Controls */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-surface-container border border-outline-variant p-4 rounded-xl">
-        <div>
-          <h2 className="text-base sm:text-lg font-heading font-semibold tracking-tight text-on-surface">
-            Laporan Akuntansi &amp; Laba Rugi
-          </h2>
-          <p className="text-xs text-on-surface-variant mt-0.5">
-            Pembukuan keuangan riil, margin keuntungan, dan neraca aset {storeSettings.store_name}
-          </p>
+      {/* Clean 2-Tier Header & Filter Controls */}
+      <div className="flex flex-col gap-3 bg-surface-container border border-outline-variant p-4 rounded-xl">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-lg font-heading font-semibold tracking-tight text-on-surface">
+              Laporan Akuntansi &amp; Laba Rugi
+            </h2>
+            <p className="text-xs text-on-surface-variant mt-0.5">
+              Pembukuan keuangan riil, margin keuntungan, dan neraca aset {storeSettings.store_name}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={exportingExcel}
+            onClick={() => void exportToExcel()}
+            className="px-3.5 py-2 bg-primary hover:bg-primary-hover text-on-primary font-semibold text-xs rounded-lg inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60 shrink-0 whitespace-nowrap"
+            title="Ekspor laporan akuntansi ke Excel (.xlsx)"
+          >
+            {exportingExcel ? (
+              <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+            ) : (
+              <FileSpreadsheet size={14} aria-hidden="true" />
+            )}
+            <span>{exportingExcel ? 'Menyiapkan...' : 'Ekspor Excel'}</span>
+          </button>
         </div>
 
-        {/* Action Controls & Date Picker */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Period Presets & Date Range */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-outline-variant/60">
           <div className="flex bg-surface-container-high p-0.5 rounded-lg border border-outline-variant text-xs">
             <button
               type="button"
@@ -199,84 +221,71 @@ export default function FinancialAccountingTab() {
             </button>
           </div>
 
-          <div className="fahinex-input-group flex items-center gap-1.5 bg-surface-container-low px-2.5 py-1.5 rounded-lg border border-outline-variant text-xs">
-            <span className="text-[0.6875rem] font-medium text-on-surface-variant hidden sm:inline">Dari</span>
-            <input
-              id="report-start-date"
-              name="startDate"
-              type="date"
-              aria-label="Tanggal mulai"
-              value={startDate}
-              max={endDate && endDate < todayStr ? endDate : todayStr}
-              onChange={(e) => {
-                const raw = e.target.value;
-                if (!raw) return;
-                const latestToday = jakartaDate();
-                let nextStart = raw;
-                if (nextStart > latestToday) {
-                  nextStart = latestToday;
-                  showToast('Tanggal laporan tidak boleh melebihi hari ini.', 'error');
-                }
-                setDateRangeType('custom');
-                setStartDate(nextStart);
-                if (endDate && nextStart > endDate) {
-                  setEndDate(nextStart);
-                }
-              }}
-              className="bg-transparent text-on-surface outline-none font-mono text-xs"
-            />
-            <span className="text-on-surface-variant text-xs">–</span>
-            <input
-              id="report-end-date"
-              name="endDate"
-              type="date"
-              aria-label="Tanggal selesai"
-              value={endDate}
-              min={startDate}
-              max={todayStr}
-              onChange={(e) => {
-                const raw = e.target.value;
-                if (!raw) return;
-                const latestToday = jakartaDate();
-                let nextEnd = raw;
-                if (nextEnd > latestToday) {
-                  nextEnd = latestToday;
-                  showToast('Tanggal laporan tidak boleh melebihi hari ini.', 'error');
-                }
-                setDateRangeType('custom');
-                setEndDate(nextEnd);
-                if (startDate && nextEnd < startDate) {
-                  setStartDate(nextEnd);
-                }
-              }}
-              className="bg-transparent text-on-surface outline-none font-mono text-xs"
-            />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="fahinex-input-group flex items-center gap-1.5 bg-surface-container-low px-2.5 py-1.5 rounded-lg border border-outline-variant text-xs">
+              <span className="text-[0.6875rem] font-medium text-on-surface-variant hidden sm:inline">Dari</span>
+              <input
+                id="report-start-date"
+                name="startDate"
+                type="date"
+                aria-label="Tanggal mulai"
+                value={startDate}
+                max={endDate && endDate < todayStr ? endDate : todayStr}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  if (!raw) return;
+                  const latestToday = jakartaDate();
+                  let nextStart = raw;
+                  if (nextStart > latestToday) {
+                    nextStart = latestToday;
+                    showToast('Tanggal laporan tidak boleh melebihi hari ini.', 'error');
+                  }
+                  setDateRangeType('custom');
+                  setStartDate(nextStart);
+                  if (endDate && nextStart > endDate) {
+                    setEndDate(nextStart);
+                  }
+                }}
+                className="bg-transparent text-on-surface outline-none font-mono text-xs"
+              />
+              <span className="text-on-surface-variant text-xs">–</span>
+              <input
+                id="report-end-date"
+                name="endDate"
+                type="date"
+                aria-label="Tanggal selesai"
+                value={endDate}
+                min={startDate}
+                max={todayStr}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  if (!raw) return;
+                  const latestToday = jakartaDate();
+                  let nextEnd = raw;
+                  if (nextEnd > latestToday) {
+                    nextEnd = latestToday;
+                    showToast('Tanggal laporan tidak boleh melebihi hari ini.', 'error');
+                  }
+                  setDateRangeType('custom');
+                  setEndDate(nextEnd);
+                  if (startDate && nextEnd < startDate) {
+                    setStartDate(nextEnd);
+                  }
+                }}
+                className="bg-transparent text-on-surface outline-none font-mono text-xs"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => fetchFinancialReport(startDate, endDate)}
+              className="min-w-[var(--target-size)] min-h-[var(--target-size)] p-2 inline-flex items-center justify-center bg-surface-container-low hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface rounded-lg border border-outline-variant transition-colors cursor-pointer shrink-0"
+              title="Muat ulang data"
+              aria-label="Muat ulang laporan keuangan"
+            >
+              <RefreshCw size={15} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
+            </button>
           </div>
-
-          <button
-            type="button"
-            onClick={() => fetchFinancialReport(startDate, endDate)}
-            className="p-2 bg-surface-container-low hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface rounded-lg border border-outline-variant transition-colors cursor-pointer"
-            title="Muat ulang data"
-            aria-label="Muat ulang laporan keuangan"
-          >
-            <RefreshCw size={15} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
-          </button>
-
-          <button
-            type="button"
-            disabled={exportingExcel}
-            onClick={() => void exportToExcel()}
-            className="px-3.5 py-2 bg-primary hover:bg-primary-hover text-on-primary font-semibold text-xs rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
-            title="Ekspor laporan akuntansi ke Excel (.xlsx)"
-          >
-            {exportingExcel ? (
-              <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-            ) : (
-              <FileSpreadsheet size={14} aria-hidden="true" />
-            )}
-            <span>{exportingExcel ? 'Menyiapkan...' : 'Ekspor Excel'}</span>
-          </button>
         </div>
       </div>
 

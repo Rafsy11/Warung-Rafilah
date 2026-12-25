@@ -294,7 +294,7 @@ export default function LoginFormView({ initialBranding }: LoginFormViewProps) {
                   required
                   minLength={MIN_USERNAME_LENGTH}
                   maxLength={MAX_USERNAME_LENGTH}
-                  pattern="[a-zA-Z0-9._@+-]+"
+                  pattern="[a-zA-Z0-9._@+\-]+"
                   aria-invalid={usernameError ? 'true' : 'false'}
                   aria-describedby={usernameError ? 'username-error' : undefined}
                   value={username}

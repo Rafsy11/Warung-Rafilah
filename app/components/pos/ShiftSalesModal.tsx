@@ -204,7 +204,7 @@ export default function ShiftSalesModal({
       title="Riwayat Transaksi Hari Ini"
       subtitle="Cetak ulang struk transaksi terbaru langsung dari layar kasir"
       icon={<ReceiptText size={18} aria-hidden="true" />}
-      maxWidth="36rem"
+      maxWidth="40rem"
       footer={
         <div className="w-full flex items-center justify-between gap-2">
           <button
@@ -338,7 +338,7 @@ export default function ShiftSalesModal({
             Belum ada transaksi selesai pada hari ini.
           </div>
         ) : (
-          <div className="divide-y divide-outline-variant border border-outline-variant rounded-xl overflow-hidden bg-surface-dim">
+          <div className="max-h-[55dvh] overflow-y-auto divide-y divide-outline-variant border border-outline-variant rounded-xl bg-surface-dim">
             {sales.map(row => {
               const isVoided = row.status === 'voided';
               return (
@@ -349,11 +349,11 @@ export default function ShiftSalesModal({
                 }`}
               >
                 <div className="flex flex-col min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className={`font-mono text-xs font-semibold break-all ${isVoided ? 'line-through text-on-surface-variant' : 'text-on-surface'}`} title={row.transaction_code}>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className={`font-mono text-xs font-semibold truncate min-w-0 ${isVoided ? 'line-through text-on-surface-variant' : 'text-on-surface'}`} title={row.transaction_code}>
                       {row.transaction_code}
                     </span>
-                    <span className="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant text-[0.6875rem] font-medium text-on-surface-variant shrink-0">
+                    <span className="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant text-[0.6875rem] font-medium text-on-surface-variant shrink-0 whitespace-nowrap">
                       {formatPaymentMethodLabel(row.payment_method)}
                     </span>
                     {isVoided && (
