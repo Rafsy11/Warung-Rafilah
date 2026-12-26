@@ -58,8 +58,7 @@
     logDiagMeta: document.getElementById('log-diag-meta'),
     logDiagLines: document.getElementById('log-diag-lines'),
     autoUpdateEnabled: document.getElementById('auto-update-enabled'),
-    updaterEndpoints: document.getElementById('updater-endpoints'),
-    updaterPubkey: document.getElementById('updater-pubkey'),
+    btnTestConnection: document.getElementById('btn-test-connection'),
     updateStatus: document.getElementById('update-status'),
     btnOpenOfflinePos: document.getElementById('btn-open-offline-pos'),
     btnRefresh: document.getElementById('btn-refresh-printers'),
@@ -107,6 +106,7 @@
     var ids = [
       el.btnSave,
       el.btnRetry,
+      el.btnTestConnection,
       el.btnRefresh,
       el.btnTestPrint,
       el.btnTestDrawer,
@@ -141,15 +141,6 @@
     }
   }
 
-  function parseEndpoints(text) {
-    return String(text || '')
-      .split(/[\r\n,]+/)
-      .map(function (s) {
-        return s.trim();
-      })
-      .filter(Boolean);
-  }
-
   function readConfigFromForm() {
     var modeInput = el.form.querySelector('input[name="low_spec_mode"]:checked');
     var tcpPort = Number.parseInt(el.printerTcpPort.value, 10);
@@ -173,8 +164,8 @@
       kiosk_hide_decorations: Boolean(el.kioskHideDecorations.checked),
       kiosk_shortcut_guard: Boolean(el.kioskShortcutGuard.checked),
       auto_update_enabled: Boolean(el.autoUpdateEnabled.checked),
-      updater_endpoints: parseEndpoints(el.updaterEndpoints.value),
-      updater_pubkey: el.updaterPubkey.value.trim(),
+      updater_endpoints: [],
+      updater_pubkey: '',
       scale_enabled: Boolean(el.scaleEnabled && el.scaleEnabled.checked),
       scale_port: el.scalePort ? el.scalePort.value : '',
       scale_baud_rate: Number.isFinite(scaleBaud) && scaleBaud > 0 ? scaleBaud : 9600,
@@ -229,10 +220,6 @@
     if (el.barcodeHidVidPid) el.barcodeHidVidPid.value = cfg.barcode_hid_vid_pid || '';
 
     el.autoUpdateEnabled.checked = cfg.auto_update_enabled !== false;
-    el.updaterEndpoints.value = Array.isArray(cfg.updater_endpoints)
-      ? cfg.updater_endpoints.join('\n')
-      : '';
-    el.updaterPubkey.value = cfg.updater_pubkey || '';
 
     updateTransportFields();
   }
@@ -744,6 +731,22 @@
     el.printerTransport.addEventListener('change', updateTransportFields);
     el.form.addEventListener('submit', handleSave);
     el.btnRetry.addEventListener('click', handleRetry);
+    if (el.btnTestConnection) {
+      el.btnTestConnection.addEventListener('click', async function () {
+        var url = el.serverUrl.value.trim();
+        if (!url) {
+          setStatus('Masukkan URL server toko terlebih dahulu.', 'error', 'URL');
+          el.serverUrl.focus();
+          return;
+        }
+        setBusy(true);
+        try {
+          await checkAndMaybeNavigate(url, false, false);
+        } finally {
+          setBusy(false);
+        }
+      });
+    }
     el.btnRefresh.addEventListener('click', function () {
       refreshPrinters();
     });

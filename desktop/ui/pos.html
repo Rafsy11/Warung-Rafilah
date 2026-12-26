@@ -39,21 +39,18 @@
           <span class="offline-label-long">Offline · Tunai</span>
         </span>
 
-        <button type="button" id="btn-open-outbox" class="header-ghost-btn" aria-label="Antrean Transaksi &amp; Riwayat Hari Ini" title="Antrean Transaksi &amp; Riwayat Hari Ini">
+        <button type="button" id="btn-open-outbox" class="header-ghost-btn" aria-label="Sinkronisasi &amp; Ringkasan Hari Ini" title="Sinkronisasi &amp; Ringkasan Hari Ini">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="22 12 16 12 14 15 10 15 8 12 2 12" />
             <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
           </svg>
-          <span class="outbox-label-hide-xs">Antrean</span>
+          <span class="outbox-label-hide-xs">Sinkron</span>
           <span id="outbox-count" class="outbox-count-pill mono">0</span>
         </button>
 
-        <button type="button" id="btn-check-online" class="header-ghost-btn" aria-label="Kembali ke Online" title="Cek koneksi dan kembali ke server online">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
-            <path d="M21 3v5h-5" />
-          </svg>
-          <span class="header-btn-label-hide-compact">Kembali ke Online</span>
+        <button type="button" id="btn-check-online" class="header-ghost-btn" data-server-online="false" aria-label="Mode Online" title="Cek koneksi dan kembali ke server online">
+          <span class="online-probe-dot" aria-hidden="true"></span>
+          <span id="btn-check-online-label" class="header-btn-label-hide-compact">Mode Online</span>
         </button>
 
         <div id="utility-menu-container" class="utility-menu-wrap">
@@ -289,8 +286,8 @@
           </div>
 
           <!-- 1-Click Held Carts Strip -->
-          <div id="held-carts-quick-strip" class="held-carts-strip hidden" role="region" aria-label="Antrean transaksi ditahan">
-            <span class="held-carts-label" id="held-carts-label">Antrean (0):</span>
+          <div id="held-carts-quick-strip" class="held-carts-strip hidden" role="region" aria-label="Transaksi ditahan">
+            <span class="held-carts-label" id="held-carts-label">Ditahan (0):</span>
             <div id="held-carts-list" style="display: inline-flex; gap: 0.375rem;"></div>
           </div>
         </div>
@@ -321,6 +318,21 @@
           <div class="col-right mono">Harga</div>
           <div class="col-right col-subtotal-head mono">Subtotal</div>
         </header>
+
+        <!-- Non-blocking Last-Sale Change Strip -->
+        <section id="last-sale-banner" class="last-sale-banner hidden" role="status" aria-live="polite" aria-label="Ringkasan transaksi terakhir">
+          <div class="last-sale-info">
+            <span class="last-sale-tag">Lunas</span>
+            <span id="last-sale-code" class="mono last-sale-code">—</span>
+            <span class="last-sale-meta">Total <strong id="last-sale-total" class="mono">Rp 0</strong></span>
+            <span class="last-sale-meta">Tunai <strong id="last-sale-paid" class="mono">Rp 0</strong></span>
+            <span class="last-sale-change-wrap">Kembalian <strong id="last-sale-change" class="mono">Rp 0</strong></span>
+          </div>
+          <div class="last-sale-actions">
+            <button type="button" id="btn-last-sale-reprint" class="btn last-sale-reprint-btn">Cetak Ulang (F10)</button>
+            <button type="button" id="btn-dismiss-last-sale" class="input-icon-btn" aria-label="Tutup ringkasan transaksi terakhir" title="Tutup">×</button>
+          </div>
+        </section>
 
         <!-- Cart Item Rows -->
         <div id="cart-list" role="region" aria-label="Daftar Barang Kasir"></div>
@@ -431,6 +443,14 @@
           <kbd class="kbd">F7</kbd>
           <span>Cari</span>
         </button>
+        <button type="button" id="btn-footer-f9" class="footer-shortcut-btn">
+          <kbd class="kbd">F9</kbd>
+          <span>Tunai</span>
+        </button>
+        <button type="button" id="btn-footer-alta" class="footer-shortcut-btn">
+          <kbd class="kbd">Alt+A</kbd>
+          <span>Uang Pas</span>
+        </button>
         <button type="button" id="btn-footer-altn" class="footer-shortcut-btn">
           <kbd class="kbd">Alt+N</kbd>
           <span>Item Manual</span>
@@ -460,7 +480,7 @@
   ></div>
 
   <!-- Manual Item Modal -->
-  <dialog id="manual-item-dialog" aria-labelledby="manual-dialog-title">
+  <dialog id="manual-item-dialog" closedby="any" aria-labelledby="manual-dialog-title">
     <div class="dialog-head">
       <h1 id="manual-dialog-title">Tambah Item Manual (Tanpa Barcode)</h1>
       <button type="button" id="btn-close-manual" class="btn">Tutup</button>
@@ -490,9 +510,9 @@
   </dialog>
 
   <!-- Outbox & Today's Local Summary Modal -->
-  <dialog id="outbox-dialog" aria-labelledby="outbox-dialog-title">
+  <dialog id="outbox-dialog" closedby="any" aria-labelledby="outbox-dialog-title">
     <div class="dialog-head">
-      <h1 id="outbox-dialog-title">Antrean &amp; Ringkasan Hari Ini</h1>
+      <h1 id="outbox-dialog-title">Sinkronisasi &amp; Ringkasan Hari Ini</h1>
       <button type="button" id="btn-close-outbox" class="btn">Tutup</button>
     </div>
     <div class="dialog-body">
@@ -506,24 +526,24 @@
           <strong class="mono" id="outbox-daily-cash-total">Rp 0</strong>
         </div>
         <div class="outbox-daily-cell">
-          <span class="hint">Tertunda Sinkron</span>
+          <span class="hint">Belum Sinkron</span>
           <strong class="mono" id="outbox-daily-pending-count">0</strong>
         </div>
       </div>
 
       <section class="sync-panel" aria-label="Status dan kontrol sinkronisasi">
         <div class="summary-row">
-          <span>Status Koneksi &amp; Scope</span>
-          <span class="mono" id="sync-scope-label">Belum dipasangkan</span>
+          <span>Status Toko &amp; Koneksi</span>
+          <span class="mono" id="sync-scope-label">Belum terhubung</span>
         </div>
         <div class="summary-row">
-          <span>Ringkasan Antrean</span>
-          <span class="mono" id="sync-summary-label">Tidak ada antrean</span>
+          <span>Status Sinkronisasi</span>
+          <span class="mono" id="sync-summary-label">Semua sudah sinkron</span>
         </div>
 
         <form id="sync-login-form" class="hidden">
           <p class="hint" style="margin: 0 0 8px;">
-            Sesi sinkronisasi diperlukan untuk mengirim antrean ke server.
+            Masuk ulang untuk mengirim transaksi tersimpan ke server toko.
           </p>
           <div class="grid-2">
             <div class="field">
@@ -541,8 +561,8 @@
         </form>
 
         <div id="shift-required-notice" class="shift-required-notice hidden">
-          <span class="hint">Server memerlukan shift kasir aktif sebelum memproses antrean.</span>
-          <button type="button" id="btn-open-online-for-shift" class="btn btn-primary">Buka Mode Online untuk Buka Shift</button>
+          <span class="hint">Buka shift kasir di Mode Online dulu agar transaksi tersimpan bisa masuk laporan.</span>
+          <button type="button" id="btn-open-online-for-shift" class="btn btn-primary">Buka Mode Online</button>
         </div>
 
         <div class="header-actions">

@@ -206,17 +206,23 @@
     }
 
     .hw-strip {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 8px;
-      margin-bottom: 16px;
-    }
-
-    .hw-cell {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 14px;
+      padding: 6px 12px;
+      margin-bottom: 14px;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 6px;
-      padding: 8px 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .hw-cell {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
       min-width: 0;
     }
 
@@ -226,15 +232,22 @@
     }
 
     .hw-value {
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 600;
+      color: var(--text);
       font-variant-numeric: tabular-nums;
-      margin-top: 2px;
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      -webkit-box-orient: vertical;
-      overflow: hidden;
       overflow-wrap: anywhere;
+    }
+
+    .advanced-group {
+      margin-top: 12px;
+      border-style: dashed;
+    }
+
+    .advanced-group > .details-body {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
     }
 
     .no-ipc-banner {
@@ -646,18 +659,21 @@
         <fieldset>
           <legend>Koneksi Server &amp; Performa</legend>
           <div class="field">
-            <label for="server-url">URL Server Fahinex POS</label>
-            <input
-              id="server-url"
-              name="server_url"
-              type="url"
-              autocomplete="off"
-              spellcheck="false"
-              placeholder="http://localhost:3000"
-              required
-            >
+            <label for="server-url">URL Server Toko</label>
+            <div class="printer-row">
+              <input
+                id="server-url"
+                name="server_url"
+                type="url"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="https://pos.toko-anda.com"
+                required
+              >
+              <button type="button" id="btn-test-connection">Tes Koneksi</button>
+            </div>
             <span class="hint">
-              HTTPS wajib untuk server remote. HTTP hanya diizinkan untuk localhost, 127.0.0.1, ::1, atau LAN privat (10.x / 172.16-31.x / 192.168.x). Jika server offline, aplikasi otomatis membuka Kasir Offline.
+              Masukkan alamat server toko (HTTPS). Jika server sedang tidak terjangkau, aplikasi otomatis membuka Kasir Offline.
             </span>
           </div>
 
@@ -689,7 +705,7 @@
         </fieldset>
       </section>
 
-      <details class="card">
+      <details class="card" open>
         <summary>
           <span>Printer Struk Native (ESC/POS)</span>
           <span class="summary-meta" id="summary-printer-meta">Spooler / LAN / Serial</span>
@@ -754,6 +770,13 @@
           </fieldset>
         </div>
       </details>
+
+      <details class="card advanced-group">
+        <summary>
+          <span>Pengaturan Lanjutan (Opsional)</span>
+          <span class="summary-meta">Kiosk, Timbangan, Layar Pelanggan, Barcode HID, Update &amp; Log</span>
+        </summary>
+        <div class="details-body">
 
       <details class="card">
         <summary>
@@ -944,17 +967,7 @@
               </div>
             </div>
 
-            <div class="grid-2">
-              <div class="field">
-                <label for="updater-endpoints">URL Manifest Updater (HTTPS)</label>
-                <textarea id="updater-endpoints" name="updater_endpoints" rows="2" placeholder="https://releases.example.com/latest.json"></textarea>
-              </div>
-              <div class="field">
-                <label for="updater-pubkey">Public Key Updater (Minisign)</label>
-                <textarea id="updater-pubkey" name="updater_pubkey" rows="2" placeholder="Opsional (gunakan env build jika kosong)"></textarea>
-              </div>
-            </div>
-            <div class="update-status" id="update-status">Status updater: Siap memeriksa pembaruan.</div>
+            <div class="update-status" id="update-status">Pembaruan otomatis diverifikasi dengan kunci rilis resmi bawaan Fahinex.</div>
           </fieldset>
         </div>
       </details>
@@ -973,6 +986,9 @@
             <div class="update-status" id="log-diag-meta">Log lokal berputar otomatis (maks 2 MB x 5 file).</div>
             <pre id="log-diag-lines" class="log-pre"></pre>
           </fieldset>
+        </div>
+      </details>
+
         </div>
       </details>
 

@@ -1527,7 +1527,7 @@ export default function StoreSettingsTab({
 
             <div className="flex flex-col gap-2" role="radiogroup" aria-label="Pilih mode printer default toko">
               <span className="text-xs font-semibold text-on-surface">Mode Printer Default Outlet</span>
-              {PRINT_MODE_OPTIONS.map(opt => (
+              {PRINT_MODE_OPTIONS.filter(opt => opt.value !== 'cups' || printMode === 'cups').map(opt => (
                 <label
                   key={opt.value}
                   htmlFor={`print-mode-${opt.value}`}
@@ -1770,7 +1770,9 @@ export default function StoreSettingsTab({
                   <option value="bluetooth">
                     Bluetooth Thermal{bluetoothSupported ? '' : ' (tidak didukung browser ini)'}
                   </option>
-                  <option value="cups">Server Thermal CUPS</option>
+                  {(devicePrefs.print_mode_override === 'cups' || printMode === 'cups') && (
+                    <option value="cups">Server Thermal CUPS</option>
+                  )}
                   {desktopRuntime && (
                     <option value="native_desktop">Printer Native Desktop — ESC/POS Silent</option>
                   )}

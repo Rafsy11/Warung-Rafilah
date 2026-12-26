@@ -555,10 +555,20 @@ test('desktop/ui/pos-app.js keeps #sync-login-form visible after auth_required e
     addEventListener: () => {},
   };
 
+  const windowListeners = new Map<string, Array<(e?: unknown) => unknown>>();
   const sandbox: Record<string, unknown> = {
     document: mockDocument,
-    setTimeout,
+    setTimeout: (fn: () => void, ms?: number) => {
+      const t = setTimeout(fn, ms);
+      if ((ms ?? 0) >= 500 && typeof t.unref === 'function') t.unref();
+      return t;
+    },
     clearTimeout,
+    addEventListener: (type: string, fn: (e?: unknown) => unknown) => {
+      const list = windowListeners.get(type) ?? [];
+      list.push(fn);
+      windowListeners.set(type, list);
+    },
     Date,
     Math,
     Number,
@@ -814,6 +824,29 @@ test('desktop/ui/pos-app.js runs single-screen cash register, blocks logout with
   assert.equal(posHtml.includes('data-slot="toast-viewport"'), true, 'pos.html must mount shadcn toast viewport');
   assert.equal(posHtml.includes('src="toast-engine.js"'), true, 'pos.html must load zero-dep toast-engine.js');
   assert.equal(posHtml.includes('id="toast-bar"'), false, 'Legacy #toast-bar must be removed from pos.html');
+  const indexHtml = await readFile(path.resolve('../desktop/ui/index.html'), 'utf8');
+  assert.equal(posHtml.includes('closedby="any"'), true, 'pos.html dialogs must support light dismiss via closedby="any"');
+  assert.equal(posHtml.includes('id="last-sale-banner"'), true, 'pos.html must include #last-sale-banner');
+  assert.equal(indexHtml.includes('id="updater-endpoints"'), false, 'dead updater-endpoints textarea must be removed');
+  assert.equal(indexHtml.includes('id="updater-pubkey"'), false, 'dead updater-pubkey textarea must be removed');
+  assert.equal(indexHtml.includes('id="btn-test-connection"'), true, 'launcher must include Tes Koneksi button');
+
+  const outboxPendingRows: Array<Record<string, unknown>> = [
+    {
+      checkout_key: '11111111-1111-4111-8111-111111111111',
+      offline_receipt_code: 'OFF-261221-0001',
+      created_at: '2026-12-21T03:00:00Z',
+      status: 'queued',
+      receipt_snapshot: {
+        total: 30000,
+        discount: 0,
+        payment_received: 50000,
+        change: 20000,
+        items: [{ name: 'Beras Pandan Wangi', qty: 2, unit_price: 15000, subtotal: 30000 }],
+      },
+    },
+  ];
+  let healthProbeResult = { ok: false, status: 0, message: 'Offline' };
   // Trimmed unnecessary offline UI elements check
   for (const removedId of [
     'pos-mode-navigation',
@@ -933,10 +966,20 @@ test('desktop/ui/pos-app.js runs single-screen cash register, blocks logout with
     addEventListener: () => {},
   };
 
+  const windowListeners = new Map<string, Array<(e?: unknown) => unknown>>();
   const sandbox: Record<string, unknown> = {
     document: mockDocument,
-    setTimeout,
+    setTimeout: (fn: () => void, ms?: number) => {
+      const t = setTimeout(fn, ms);
+      if ((ms ?? 0) >= 500 && typeof t.unref === 'function') t.unref();
+      return t;
+    },
     clearTimeout,
+    addEventListener: (type: string, fn: (e?: unknown) => unknown) => {
+      const list = windowListeners.get(type) ?? [];
+      list.push(fn);
+      windowListeners.set(type, list);
+    },
     Date,
     Math,
     Number,
@@ -1056,6 +1099,15 @@ test('desktop/ui/pos-app.js runs single-screen cash register, blocks logout with
               synced_count: 0,
             };
           }
+          if (cmd === 'outbox_list_sales') {
+            return outboxPendingRows.slice();
+          }
+          if (cmd === 'outbox_delete_sale') {
+            return true;
+          }
+          if (cmd === 'check_server_health') {
+            return healthProbeResult;
+          }
           return [];
         },
       },
@@ -1084,6 +1136,12 @@ test('desktop/ui/pos-app.js runs single-screen cash register, blocks logout with
   assert.equal(checkoutInputs[0].redeem_loyalty_reward, false);
   assert.equal(checkoutInputs[0].total_amount, 30000);
 
+  // Last-sale banner displays change right after checkout and hides when next item is added
+  assert.equal(getEl('last-sale-banner').classList.contains('hidden'), false);
+  assert.equal(getEl('last-sale-change').textContent.includes('20.000'), true);
+  await getEl('catalog-list').children[0].dispatchAsync('click');
+  assert.equal(getEl('last-sale-banner').classList.contains('hidden'), true);
+
   // Open outbox modal -> daily summary rendered & logout hard-blocked while pending > 0
   await getEl('btn-open-outbox').dispatchAsync('click');
   await new Promise(resolve => setTimeout(resolve, 20));
@@ -1093,4 +1151,26 @@ test('desktop/ui/pos-app.js runs single-screen cash register, blocks logout with
   await getEl('btn-account-logout').dispatchAsync('click');
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(invokeCalls.some(c => c.cmd === 'offline_sync_logout'), false);
+
+  // 2-step delete guard on outbox entry: first click arms confirmation, second click deletes
+  const firstCard = getEl('outbox-entries-list').children[0];
+  const cardActions = firstCard.children[firstCard.children.length - 1];
+  const deleteBtn = cardActions.children[cardActions.children.length - 1];
+  await deleteBtn.dispatchAsync('click');
+  assert.equal(deleteBtn.textContent, 'Yakin Hapus?');
+  assert.equal(invokeCalls.some(c => c.cmd === 'outbox_delete_sale'), false);
+  await deleteBtn.dispatchAsync('click');
+  await new Promise(resolve => setTimeout(resolve, 15));
+  assert.equal(invokeCalls.some(c => c.cmd === 'outbox_delete_sale'), true);
+
+  // Passive online probe updates button state without forcing navigation
+  healthProbeResult = { ok: true, status: 200, message: 'OK' };
+  const onlineHandlers = windowListeners.get('online') ?? [];
+  for (const fn of onlineHandlers) {
+    await fn();
+  }
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const checkBtn = getEl('btn-check-online');
+  assert.equal(checkBtn.getAttribute('data-server-online'), 'true');
+  assert.equal(getEl('btn-check-online-label').textContent, 'Server Online · Kembali');
 });

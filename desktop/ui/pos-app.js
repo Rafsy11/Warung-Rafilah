@@ -7,6 +7,10 @@
   var KASIR_SEARCH_MIN_CHARS = 2;
   var KASIR_DROPDOWN_LIMIT = 20;
   var BARCODE_DEDUP_MS = 400;
+  var OFFLINE_CATALOG_GRID_LIMIT = 200;
+  var SERVER_PROBE_INTERVAL_MS = 30000;
+  var DELETE_CONFIRM_TIMEOUT_MS = 4000;
+  var ESC_CLEAR_CONFIRM_MIN_ITEMS = 2;
   var QUICK_PICK_STORAGE_KEY = 'pos_quick_pick_open';
   var HELD_CARTS_PREFIX = 'fahinex_offline_held_carts:';
   var THEME_STORAGE_KEY = 'theme';
@@ -48,6 +52,8 @@
     themePreference: 'dark',
     resolvedTheme: 'dark',
     lastBarcodeScan: { code: '', at: 0 },
+    serverOnlineDetected: false,
+    lastSaleBannerDismissed: false,
     busyCheckout: false,
     busySync: false,
   };
@@ -55,6 +61,7 @@
   var searchTimer = null;
   var dropdownTimer = null;
   var clockTimer = null;
+  var serverProbeTimer = null;
 
   var el = {
     storeTitle: document.getElementById('store-title'),
@@ -64,6 +71,7 @@
     outboxCount: document.getElementById('outbox-count'),
     btnOpenOutbox: document.getElementById('btn-open-outbox'),
     btnCheckOnline: document.getElementById('btn-check-online'),
+    btnCheckOnlineLabel: document.getElementById('btn-check-online-label'),
     utilityMenuContainer: document.getElementById('utility-menu-container'),
     btnUtilityMenu: document.getElementById('btn-utility-menu'),
     utilityMenuPopover: document.getElementById('utility-menu-popover'),
@@ -113,6 +121,13 @@
     heldCartsList: document.getElementById('held-carts-list'),
     catalogMeta: document.getElementById('catalog-meta'),
     catalogList: document.getElementById('catalog-list'),
+    lastSaleBanner: document.getElementById('last-sale-banner'),
+    lastSaleCode: document.getElementById('last-sale-code'),
+    lastSaleTotal: document.getElementById('last-sale-total'),
+    lastSalePaid: document.getElementById('last-sale-paid'),
+    lastSaleChange: document.getElementById('last-sale-change'),
+    btnLastSaleReprint: document.getElementById('btn-last-sale-reprint'),
+    btnDismissLastSale: document.getElementById('btn-dismiss-last-sale'),
     cartList: document.getElementById('cart-list'),
     btnClearCart: document.getElementById('btn-clear-cart'),
     summaryDiscountRow: document.getElementById('summary-discount-row'),
@@ -131,6 +146,8 @@
     btnPayCash: document.getElementById('btn-pay-cash'),
     btnPayCashLabel: document.getElementById('btn-pay-cash-label'),
     btnFooterF7: document.getElementById('btn-footer-f7'),
+    btnFooterF9: document.getElementById('btn-footer-f9'),
+    btnFooterAlta: document.getElementById('btn-footer-alta'),
     btnFooterAltn: document.getElementById('btn-footer-altn'),
     btnFooterF10: document.getElementById('btn-footer-f10'),
     btnFooterEsc: document.getElementById('btn-footer-esc'),
@@ -540,7 +557,7 @@
       return;
     }
     el.heldCartsStrip.classList.remove('hidden');
-    el.heldCartsLabel.textContent = 'Antrean (' + state.heldCarts.length + '):';
+    el.heldCartsLabel.textContent = 'Ditahan (' + state.heldCarts.length + '):';
     var chips = state.heldCarts.map(function (entry) {
       var wrap = document.createElement('div');
       wrap.className = 'held-cart-chip';
@@ -625,12 +642,69 @@
     showToast('Transaksi diparkir sementara.', 'info');
   }
 
+  function renderLastSaleBanner() {
+    if (!el.lastSaleBanner) return;
+    var r = state.lastReceipt;
+    var shouldShow = Boolean(r && !state.lastSaleBannerDismissed && state.cart.length === 0);
+    el.lastSaleBanner.classList.toggle('hidden', !shouldShow);
+    if (!shouldShow || !r) return;
+    if (el.lastSaleCode) el.lastSaleCode.textContent = r.transaction_code || '—';
+    if (el.lastSaleTotal) el.lastSaleTotal.textContent = formatRp(r.total || 0);
+    if (el.lastSalePaid) el.lastSalePaid.textContent = formatRp(r.payment_received || 0);
+    if (el.lastSaleChange) el.lastSaleChange.textContent = formatRp(r.change || 0);
+  }
+
+  function formatOutboxStatusLabel(status) {
+    if (status === 'queued') return 'Menunggu';
+    if (status === 'syncing') return 'Menyinkronkan';
+    if (status === 'conflict') return 'Perlu Dicek';
+    if (status === 'dead_letter') return 'Gagal Sync';
+    if (status === 'synced') return 'Tersinkron';
+    return String(status || 'Menunggu');
+  }
+
+  function renderOnlineProbeButton() {
+    if (!el.btnCheckOnline) return;
+    var isOnline = Boolean(state.serverOnlineDetected);
+    el.btnCheckOnline.setAttribute('data-server-online', isOnline ? 'true' : 'false');
+    if (el.btnCheckOnlineLabel) {
+      el.btnCheckOnlineLabel.textContent = isOnline ? 'Server Online · Kembali' : 'Mode Online';
+    }
+    el.btnCheckOnline.setAttribute(
+      'title',
+      isOnline
+        ? 'Server sudah kembali online — klik untuk kembali saat siap'
+        : 'Cek koneksi dan kembali ke server online'
+    );
+  }
+
+  function attachDialogBackdropFallback(dialogEl) {
+    if (!dialogEl || typeof dialogEl.addEventListener !== 'function') return;
+    if (typeof HTMLDialogElement !== 'undefined' && 'closedBy' in HTMLDialogElement.prototype) {
+      return;
+    }
+    dialogEl.addEventListener('click', function (event) {
+      if (!event || event.target !== dialogEl) return;
+      if (typeof dialogEl.getBoundingClientRect !== 'function') return;
+      var rect = dialogEl.getBoundingClientRect();
+      var inside =
+        rect.top <= event.clientY &&
+        event.clientY <= rect.top + rect.height &&
+        rect.left <= event.clientX &&
+        event.clientX <= rect.left + rect.width;
+      if (!inside && typeof dialogEl.close === 'function') {
+        dialogEl.close();
+      }
+    });
+  }
+
   function addCatalogProductToCart(product) {
     var maxStock = Math.max(0, Math.floor(Number(product.effective_stock || 0)));
     if (maxStock <= 0) {
       showToast('Stok "' + product.name + '" habis (0).', 'warning');
       return;
     }
+    state.lastSaleBannerDismissed = true;
 
     var basePrice = Number(product.sell_price);
     var tiers = Array.isArray(product.pricing_tiers) ? product.pricing_tiers : [];
@@ -903,9 +977,9 @@
       var info = document.createElement('div');
       info.className = 'empty-state';
       info.textContent =
-        'Perangkat belum dipasangkan ke server. Gunakan tombol "Item Manual (Alt+N)" atau login di menu Antrean.';
+        'Belum terhubung ke akun toko — gunakan "Item Manual (Alt+N)" atau login di menu Sinkron.';
       el.catalogList.replaceChildren(info);
-      el.catalogMeta.textContent = 'Belum dipasangkan';
+      el.catalogMeta.textContent = 'Belum terhubung';
       return;
     }
 
@@ -927,7 +1001,10 @@
           : 'Katalog belum lengkap (' + syncedTotal + ' produk)';
       el.catalogMeta.classList.add('catalog-meta-warning');
     } else {
-      el.catalogMeta.textContent = filtered.length + ' produk';
+      el.catalogMeta.textContent =
+        filtered.length >= OFFLINE_CATALOG_GRID_LIMIT
+          ? filtered.length + '+ produk · cari untuk lainnya'
+          : filtered.length + ' produk';
     }
     if (filtered.length === 0) {
       var empty = document.createElement('div');
@@ -1180,6 +1257,9 @@
       b.addEventListener('click', function () {
         el.inputCashReceived.value = formatMoneyInput(amount);
         renderSummary();
+        if (el.inputCashReceived && typeof el.inputCashReceived.focus === 'function') {
+          el.inputCashReceived.focus();
+        }
       });
       return b;
     });
@@ -1282,6 +1362,7 @@
 
   function renderCart() {
     syncCartActionControls();
+    renderLastSaleBanner();
 
     if (state.cart.length === 0) {
       state.discount = 0;
@@ -1565,7 +1646,7 @@
       var items = await invoke('offline_search_products', {
         scopeKey: state.scopeKey,
         query: String(query || ''),
-        limit: 60,
+        limit: OFFLINE_CATALOG_GRID_LIMIT,
       });
       state.catalog = Array.isArray(items) ? items : [];
       renderCatalog();
@@ -1735,6 +1816,7 @@
         offline_pending: true,
       };
       state.lastReceipt = receipt;
+      state.lastSaleBannerDismissed = false;
 
       syncCustomerDisplay({
         line1: 'TERIMA KASIH',
@@ -1755,8 +1837,14 @@
       el.inputCashReceived.value = '';
 
       await loadBootstrap(state.scopeKey);
+      renderLastSaleBanner();
+      focusBarcodeInput();
       showToast(
-        'Transaksi Tunai (' + receipt.transaction_code + ') disimpan ke antrean SQLite.',
+        'Lunas (' +
+          receipt.transaction_code +
+          ') · Kembalian ' +
+          formatRp(changeGiven) +
+          ' — tersimpan di perangkat.',
         'success'
       );
     } catch (err) {
@@ -1981,13 +2069,13 @@
       var scopeLabel =
         state.paired && state.activeScope
           ? state.activeScope.outlet_name || state.activeScope.outlet_id || 'Terhubung'
-          : 'Belum dipasangkan';
+          : 'Belum terhubung';
       el.syncScopeLabel.textContent =
         scopeLabel +
         (state.authRequired
-          ? ' (Sesi kedaluwarsa — login ulang)'
+          ? ' (Login ulang diperlukan)'
           : state.hasSyncSession
-            ? ' (Sesi sinkron aktif)'
+            ? ' (Siap sinkron)'
             : ' (Belum login)');
 
       var queuedCnt = Number(state.outboxSummary.queued_count || 0);
@@ -1997,11 +2085,11 @@
       var pendingCnt = queuedCnt + syncingCnt + conflictCnt + deadCnt;
       var summaryParts = [];
       if (pendingCnt === 0) {
-        summaryParts.push('Tidak ada antrean');
+        summaryParts.push('Semua sudah sinkron');
       } else {
-        if (queuedCnt + syncingCnt > 0) summaryParts.push(queuedCnt + syncingCnt + ' antre');
-        if (conflictCnt > 0) summaryParts.push(conflictCnt + ' konflik');
-        if (deadCnt > 0) summaryParts.push(deadCnt + ' gagal');
+        if (queuedCnt + syncingCnt > 0) summaryParts.push(queuedCnt + syncingCnt + ' menunggu');
+        if (conflictCnt > 0) summaryParts.push(conflictCnt + ' perlu dicek');
+        if (deadCnt > 0) summaryParts.push(deadCnt + ' gagal sync');
       }
       if (state.activeScope && state.activeScope.catalog_incomplete) {
         var expCat = Number(state.activeScope.catalog_expected_total || 0);
@@ -2047,7 +2135,13 @@
         var codeEl = document.createElement('span');
         codeEl.className = 'mono';
         codeEl.style.fontWeight = '700';
-        codeEl.textContent = entry.offline_receipt_code + ' [' + entry.status + ']';
+        codeEl.textContent = entry.offline_receipt_code;
+
+        var statusBadge = document.createElement('span');
+        statusBadge.className = 'outbox-status-badge';
+        statusBadge.setAttribute('data-status', String(entry.status || 'queued'));
+        statusBadge.textContent = formatOutboxStatusLabel(entry.status);
+        codeEl.appendChild(statusBadge);
 
         var totalEl = document.createElement('span');
         totalEl.className = 'mono';
@@ -2116,11 +2210,25 @@
         delBtn.type = 'button';
         delBtn.className = 'btn btn-danger';
         delBtn.textContent = 'Hapus';
+        var resetTimer = null;
         delBtn.addEventListener('click', async function () {
+          if (delBtn.dataset.confirmDelete !== '1') {
+            delBtn.dataset.confirmDelete = '1';
+            delBtn.textContent = 'Yakin Hapus?';
+            delBtn.classList.add('btn-danger-confirm');
+            if (resetTimer) clearTimeout(resetTimer);
+            resetTimer = setTimeout(function () {
+              delBtn.dataset.confirmDelete = '0';
+              delBtn.textContent = 'Hapus';
+              delBtn.classList.remove('btn-danger-confirm');
+            }, DELETE_CONFIRM_TIMEOUT_MS);
+            return;
+          }
+          if (resetTimer) clearTimeout(resetTimer);
           try {
             await invoke('outbox_delete_sale', { checkoutKey: entry.checkout_key });
             await refreshOutboxDialog();
-            showToast('Entri dihapus dari antrean.', 'info');
+            showToast('Entri dihapus dari daftar sinkronisasi.', 'info');
           } catch (err) {
             showToast(String(err), 'error');
           }
@@ -2289,6 +2397,45 @@
     }
   }
 
+  async function probeServerOnlineQuietly() {
+    var invoke = getInvoke();
+    if (!invoke || state.busyCheckout || state.busySync) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      state.serverOnlineDetected = false;
+      renderOnlineProbeButton();
+      return;
+    }
+    var targetUrl =
+      (state.desktopConfig && state.desktopConfig.server_url) || 'http://localhost:3000';
+    try {
+      var health = await invoke('check_server_health', { serverUrl: targetUrl });
+      state.serverOnlineDetected = Boolean(health && health.ok);
+    } catch (err) {
+      state.serverOnlineDetected = false;
+    }
+    renderOnlineProbeButton();
+  }
+
+  function startPassiveServerProbe() {
+    if (serverProbeTimer) clearTimeout(serverProbeTimer);
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('online', function () {
+        void probeServerOnlineQuietly();
+      });
+      window.addEventListener('offline', function () {
+        state.serverOnlineDetected = false;
+        renderOnlineProbeButton();
+      });
+    }
+    function scheduleNext() {
+      serverProbeTimer = setTimeout(async function () {
+        await probeServerOnlineQuietly();
+        scheduleNext();
+      }, SERVER_PROBE_INTERVAL_MS);
+    }
+    scheduleNext();
+  }
+
   async function handleCheckServerOnline() {
     var invoke = getInvoke();
     if (!invoke) return;
@@ -2358,8 +2505,16 @@
       return;
     }
     if (state.cart.length > 0) {
+      if (
+        state.cart.length >= ESC_CLEAR_CONFIRM_MIN_ITEMS &&
+        typeof window.confirm === 'function' &&
+        !window.confirm('Kosongkan ' + state.cart.length + ' item di keranjang?')
+      ) {
+        return;
+      }
       state.cart = [];
       renderCart();
+      focusBarcodeInput();
       var invoke = getInvoke();
       var mode = state.desktopConfig && state.desktopConfig.customer_display_mode;
       if (invoke && mode && mode !== 'off') {
@@ -2647,11 +2802,18 @@
 
     el.btnCloseManual.addEventListener('click', function () {
       el.manualDialog.close();
+      focusBarcodeInput();
     });
 
     el.btnCancelManual.addEventListener('click', function () {
       el.manualDialog.close();
+      focusBarcodeInput();
     });
+
+    if (el.manualDialog && typeof el.manualDialog.addEventListener === 'function') {
+      el.manualDialog.addEventListener('close', focusBarcodeInput);
+      attachDialogBackdropFallback(el.manualDialog);
+    }
 
     el.manualForm.addEventListener('submit', function (e) {
       e.preventDefault();
@@ -2662,6 +2824,7 @@
         showToast('Nama dan harga item manual wajib valid.', 'error');
         return;
       }
+      state.lastSaleBannerDismissed = true;
       state.cart.push({
         id: 'custom-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
         is_manual: true,
@@ -2677,6 +2840,7 @@
       });
       el.manualDialog.close();
       renderCart();
+      focusBarcodeInput();
     });
 
     el.btnOpenOutbox.addEventListener('click', function () {
@@ -2686,7 +2850,24 @@
 
     el.btnCloseOutbox.addEventListener('click', function () {
       el.outboxDialog.close();
+      focusBarcodeInput();
     });
+
+    if (el.outboxDialog && typeof el.outboxDialog.addEventListener === 'function') {
+      el.outboxDialog.addEventListener('close', focusBarcodeInput);
+      attachDialogBackdropFallback(el.outboxDialog);
+    }
+
+    if (el.btnLastSaleReprint) {
+      el.btnLastSaleReprint.addEventListener('click', handleReprintAction);
+    }
+    if (el.btnDismissLastSale) {
+      el.btnDismissLastSale.addEventListener('click', function () {
+        state.lastSaleBannerDismissed = true;
+        renderLastSaleBanner();
+        focusBarcodeInput();
+      });
+    }
 
     el.syncLoginForm.addEventListener('submit', handleSyncLogin);
     if (el.btnOpenOnlineForShift) {
@@ -2751,6 +2932,21 @@
         el.searchInput.select();
       });
     }
+    if (el.btnFooterF9) {
+      el.btnFooterF9.addEventListener('click', function () {
+        el.inputCashReceived.focus();
+        el.inputCashReceived.select();
+      });
+    }
+    if (el.btnFooterAlta) {
+      el.btnFooterAlta.addEventListener('click', function () {
+        var subtotal = getCartSubtotal();
+        var exactTotal = Math.max(0, Math.round((subtotal - state.discount) * 100) / 100);
+        el.inputCashReceived.value = formatMoneyInput(exactTotal);
+        renderSummary();
+        el.inputCashReceived.focus();
+      });
+    }
     if (el.btnFooterAltn) {
       el.btnFooterAltn.addEventListener('click', function () {
         openManualDialogWithName('');
@@ -2813,7 +3009,9 @@
 
   wireEvents();
   startClock();
+  renderOnlineProbeButton();
   void loadBootstrap(null).then(function () {
     focusBarcodeInput();
+    startPassiveServerProbe();
   });
 })();
