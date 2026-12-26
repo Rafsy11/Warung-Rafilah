@@ -5,6 +5,7 @@ import { apiError } from '@/lib/api/response';
 import { closeAccountSchema, validateRequest } from '@/lib/validation';
 import { clearSessionCookie } from '@/lib/auth/session-token';
 import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
+import { enforceRateLimit } from '@/lib/rate-limiter';
 
 /**
  * Self-service account/tenant closure endpoint (owner-only).
@@ -16,6 +17,9 @@ export async function POST(req: NextRequest) {
   if (errorResponse) return errorResponse;
   const roleError = requireRole(req, ['owner']);
   if (roleError) return roleError;
+
+  const rateLimited = enforceRateLimit(req, 'LOGIN', '/api/tenant/close-account');
+  if (rateLimited) return rateLimited;
 
   let rawBody: unknown;
   try {

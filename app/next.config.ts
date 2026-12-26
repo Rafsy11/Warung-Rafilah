@@ -3,10 +3,15 @@ import { getSecurityHeaders } from "./lib/security-headers";
 
 const isDev = process.env.NODE_ENV !== 'production';
 
+const extraDevOrigins = (process.env.NEXT_ALLOWED_DEV_ORIGINS ?? '')
+  .split(',')
+  .map(s => s.trim())
+  .filter(Boolean);
+
 const nextConfig: NextConfig = {
   output: 'standalone',
   serverExternalPackages: ['exceljs'],
-  allowedDevOrigins: ['127.0.0.1', 'localhost', '*.ts.net', 'cvcpei.tail37dd12.ts.net', '*.trycloudflare.com'],
+  allowedDevOrigins: ['127.0.0.1', 'localhost', ...extraDevOrigins],
   productionBrowserSourceMaps: false,
   compress: true, // Enable gzip/brotli HTTP response compression
   images: {

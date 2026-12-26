@@ -103,10 +103,7 @@ export async function POST(request: NextRequest) {
       await client.query(
         `INSERT INTO warung.local_master_products (barcode, nama_barang, kategori)
          VALUES ($1, $2, $3)
-         ON CONFLICT (barcode) DO UPDATE SET
-           nama_barang = EXCLUDED.nama_barang,
-           kategori = EXCLUDED.kategori,
-           updated_at = now()`,
+         ON CONFLICT (barcode) DO NOTHING`,
         [barcode, name, category]
       );
 

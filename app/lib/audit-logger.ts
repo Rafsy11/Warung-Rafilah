@@ -102,12 +102,15 @@ export async function logAudit(entry: AuditLogEntry): Promise<void> {
  * Extracts client IP when reverse proxy headers are explicitly trusted.
  */
 export function getClientIp(request: Request): string {
+  if (process.env.TRUST_CLOUDFLARE_HEADERS === "true") {
+    const cfConnectingIp = request.headers.get("cf-connecting-ip")?.trim();
+    if (cfConnectingIp) return cfConnectingIp;
+  }
   if (process.env.TRUST_PROXY_HEADERS !== "true") return "unknown";
+  const realIp = request.headers.get("x-real-ip")?.trim();
   const forwardedFor = request.headers.get("x-forwarded-for");
-  const realIp = request.headers.get("x-real-ip");
-  const cfConnectingIp = request.headers.get("cf-connecting-ip");
 
-  return cfConnectingIp || realIp || forwardedFor?.split(",")[0] || "unknown";
+  return realIp || forwardedFor?.split(",")[0]?.trim() || "unknown";
 }
 
 /**

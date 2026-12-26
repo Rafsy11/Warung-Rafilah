@@ -26,7 +26,7 @@ export function buildContentSecurityPolicy(isDev: boolean): string {
     "connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost",
     "object-src 'none'",
     "frame-ancestors 'none'",
-    "base-uri 'self'",
+    "base-uri 'none'",
     "form-action 'self'",
   ].join('; ');
 }
@@ -40,9 +40,8 @@ export function buildContentSecurityPolicy(isDev: boolean): string {
  * const headers = getSecurityHeaders(false);
  */
 export function getSecurityHeaders(isDev: boolean): SecurityHeaderEntry[] {
-  return [
+  const headers: SecurityHeaderEntry[] = [
     { key: 'X-DNS-Prefetch-Control', value: 'on' },
-    { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
     { key: 'X-Frame-Options', value: 'DENY' },
     { key: 'X-Content-Type-Options', value: 'nosniff' },
     { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
@@ -51,4 +50,12 @@ export function getSecurityHeaders(isDev: boolean): SecurityHeaderEntry[] {
     { key: 'Cross-Origin-Resource-Policy', value: 'same-origin' },
     { key: 'Content-Security-Policy', value: buildContentSecurityPolicy(isDev) },
   ];
+  // Never emit long-lived HSTS on local HTTP development servers
+  if (!isDev) {
+    headers.push({
+      key: 'Strict-Transport-Security',
+      value: 'max-age=63072000; includeSubDomains; preload',
+    });
+  }
+  return headers;
 }

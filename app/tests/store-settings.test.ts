@@ -285,15 +285,15 @@ test('store-settings API and retail cash-status endpoint behave cleanly on fresh
     assert.equal(patched.transfer_payment_enabled, true);
     assert.equal('ppob_enabled' in patched, false);
 
-    // 4. Public branding endpoint exposes branding & login session policy only (never NMID or internal flags)
+    // 4. Public branding endpoint exposes minimal branding only (never NMID, session_duration_hours, or internal flags)
     const pubRes = await getPublicStoreRoute();
     const pubBody = await pubRes.json();
     assert.deepEqual(pubBody, {
       store_name: 'Toko Sejahtera',
       store_subtitle: 'Sembako & Harian',
-      session_duration_hours: 24,
       remember_me_enabled: true,
     });
+    assert.equal('session_duration_hours' in pubBody, false);
     assert.equal('qris_nmid' in pubBody, false);
 
     // 5. Authenticated GET returns persisted settings

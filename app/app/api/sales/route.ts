@@ -112,9 +112,13 @@ class ProductPriceUnsetError extends Error {
 }
 
 function getMaxCashierDiscountPct(): number {
-  const raw = Number(process.env.MAX_CASHIER_DISCOUNT_PERCENT);
-  if (Number.isFinite(raw) && raw >= 0 && raw <= 100) {
-    return raw;
+  const configured =
+    process.env.MAX_CASHIER_DISCOUNT_PCT ?? process.env.MAX_CASHIER_DISCOUNT_PERCENT;
+  if (configured !== undefined && configured.trim() !== '') {
+    const raw = Number(configured.trim());
+    if (Number.isFinite(raw) && raw >= 0 && raw <= 100) {
+      return raw;
+    }
   }
   return DEFAULT_MAX_CASHIER_DISCOUNT_PCT;
 }
@@ -486,6 +490,8 @@ export async function POST(request: NextRequest) {
              FROM warung.discounts
              WHERE discount_type = 'global'
                AND is_active = true
+               AND (starts_at IS NULL OR starts_at <= NOW())
+               AND (expires_at IS NULL OR expires_at >= NOW())
                AND COALESCE(min_purchase_amount, 0) <= $1`,
             [total_amount]
           );

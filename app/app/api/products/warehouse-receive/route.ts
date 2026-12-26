@@ -107,7 +107,17 @@ export async function POST(request: NextRequest) {
       validatedProofDataUrl = proofCheck.dataUrl;
     }
 
-    const needsPricing = sell_price <= 0 || cost_price <= 0;
+    if (!isOwner && (sell_price > 0 || cost_price > 0)) {
+      return apiError(
+        'forbidden',
+        'Staf Gudang tidak diizinkan mengatur harga jual atau harga modal. Harga akan dilengkapi oleh Pemilik.',
+        403
+      );
+    }
+
+    const effectiveSellPrice = isOwner ? sell_price : 0;
+    const effectiveCostPrice = isOwner ? cost_price : 0;
+    const needsPricing = effectiveSellPrice <= 0 || effectiveCostPrice <= 0;
 
     const client = await db.connect();
     let inTx = false;
@@ -140,7 +150,7 @@ export async function POST(request: NextRequest) {
            WHERE id = $9
            RETURNING id, barcode, name, category, unit, sell_price, stock_qty, reorder_threshold,
                      TO_CHAR(nearest_expiry_date, 'YYYY-MM-DD') AS nearest_expiry_date`,
-          [name, category, unit, cost_price, sell_price, stock_qty, reorder_threshold, nearest_expiry_date, existing[0].id]
+          [name, category, unit, effectiveCostPrice, effectiveSellPrice, stock_qty, reorder_threshold, nearest_expiry_date, existing[0].id]
         );
         productRow = res.rows[0];
       } else {
@@ -150,7 +160,7 @@ export async function POST(request: NextRequest) {
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::date)
            RETURNING id, barcode, name, category, unit, sell_price, stock_qty, reorder_threshold,
                      TO_CHAR(nearest_expiry_date, 'YYYY-MM-DD') AS nearest_expiry_date`,
-          [barcode, name, category, unit, cost_price, sell_price, stock_qty, reorder_threshold, nearest_expiry_date]
+          [barcode, name, category, unit, effectiveCostPrice, effectiveSellPrice, stock_qty, reorder_threshold, nearest_expiry_date]
         );
         productRow = res.rows[0];
       }
@@ -163,7 +173,7 @@ export async function POST(request: NextRequest) {
         [
           productRow.id,
           stock_qty,
-          cost_price,
+          effectiveCostPrice,
           note || 'Barang baru diterima oleh Gudang',
           validatedProofDataUrl,
           userId || null,
@@ -227,7 +237,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           success: true,
-          product: isOwner ? { ...productRow, cost_price } : productRow,
+          product: isOwner ? { ...productRow, cost_price: effectiveCostPrice } : productRow,
           needs_pricing: needsPricing,
         },
         { status: 201 }

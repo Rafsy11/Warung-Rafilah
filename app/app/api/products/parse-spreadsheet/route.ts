@@ -3,6 +3,7 @@ import { requireAuth, requireRole } from '@/lib/rbac';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { apiError } from '@/lib/api/response';
 import { parseProductsXlsxBuffer } from '@/lib/exports/products-workbook';
+import { inspectXlsxZipSafety } from '@/lib/products/xlsx-safety';
 
 const MAX_SPREADSHEET_BYTES = 5 * 1024 * 1024; // 5 MB safety limit
 const ZIP_MAGIC_BYTES = [0x50, 0x4b, 0x03, 0x04];
@@ -57,6 +58,11 @@ export async function POST(req: NextRequest) {
         'Format file tidak valid. Pastikan Anda mengunggah file Excel (.xlsx) asli.',
         400
       );
+    }
+
+    const safety = inspectXlsxZipSafety(buffer);
+    if (!safety.ok) {
+      return apiError('validation_error', safety.message, safety.status);
     }
 
     const parsed = await parseProductsXlsxBuffer(buffer);

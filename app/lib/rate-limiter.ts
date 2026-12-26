@@ -154,11 +154,17 @@ export function getRateLimitActor(req: Request): string {
     return `user:${userId}`;
   }
 
+  if (process.env.TRUST_CLOUDFLARE_HEADERS === 'true') {
+    const cfConnectingIp = req.headers.get('cf-connecting-ip')?.trim();
+    if (cfConnectingIp) {
+      return `ip:${cfConnectingIp}`;
+    }
+  }
+
   if (process.env.TRUST_PROXY_HEADERS === 'true') {
+    const realIp = req.headers.get('x-real-ip')?.trim();
     const forwardedFor = req.headers.get('x-forwarded-for');
-    const realIp = req.headers.get('x-real-ip');
-    const cfConnectingIp = req.headers.get('cf-connecting-ip');
-    const ip = cfConnectingIp || realIp || forwardedFor?.split(',')[0]?.trim();
+    const ip = realIp || forwardedFor?.split(',')[0]?.trim();
     if (ip) {
       return `ip:${ip}`;
     }

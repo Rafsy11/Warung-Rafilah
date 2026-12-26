@@ -144,15 +144,11 @@ export async function POST(req: Request) {
 
     await client.query(`SELECT set_config('app.price_change_source', 'master_product_learn', true)`);
 
-    // 1. Write/Learn to Local Master Product Dictionary
+    // 1. Write/Learn to Local Master Product Dictionary (insert-only to prevent cross-tenant poisoning)
     await client.query(
       `INSERT INTO warung.local_master_products (barcode, nama_barang, kategori, brand)
        VALUES ($1, $2, $3, $4)
-       ON CONFLICT (barcode) DO UPDATE SET
-         nama_barang = EXCLUDED.nama_barang,
-         kategori = EXCLUDED.kategori,
-         brand = EXCLUDED.brand,
-         updated_at = now()`,
+       ON CONFLICT (barcode) DO NOTHING`,
       [data.barcode, data.name, data.category, data.brand]
     );
 

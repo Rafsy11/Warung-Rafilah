@@ -143,6 +143,10 @@ export function resolvePublicAppUrl(req?: Request): string {
     }
   }
 
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('APP_PUBLIC_URL wajib dikonfigurasi di environment produksi untuk membuat tautan reset password.');
+  }
+
   if (req) {
     if (process.env.TRUST_PROXY_HEADERS === 'true') {
       const proto = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim();

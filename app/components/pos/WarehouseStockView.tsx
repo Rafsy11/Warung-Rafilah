@@ -273,8 +273,6 @@ export default function WarehouseStockView({ outletName, scannedBarcode }: Wareh
   const [npStockQty, setNpStockQty] = useState('');
   const [npReorder, setNpReorder] = useState('5');
   const [npExpiry, setNpExpiry] = useState('');
-  const [npSellPrice, setNpSellPrice] = useState('');
-  const [npCostPrice, setNpCostPrice] = useState('');
   const [npNote, setNpNote] = useState('');
   const [npProof, setNpProof] = useState<ProofPhotoState | null>(null);
   const [npCompressing, setNpCompressing] = useState(false);
@@ -543,8 +541,6 @@ export default function WarehouseStockView({ outletName, scannedBarcode }: Wareh
           stock_qty: Math.floor(stockNum),
           reorder_threshold: Number(npReorder) >= 0 ? Math.floor(Number(npReorder)) : 5,
           nearest_expiry_date: npExpiry.trim() || null,
-          sell_price: npSellPrice ? Number(npSellPrice) : 0,
-          cost_price: npCostPrice ? Number(npCostPrice) : 0,
           note: npNote.trim(),
           proofImageData: npProof.dataUrl,
         }),
@@ -568,8 +564,6 @@ export default function WarehouseStockView({ outletName, scannedBarcode }: Wareh
       setNpStockQty('');
       setNpReorder('5');
       setNpExpiry('');
-      setNpSellPrice('');
-      setNpCostPrice('');
       setNpNote('');
       setNpProof(null);
       await loadInventory();
@@ -1353,15 +1347,10 @@ export default function WarehouseStockView({ outletName, scannedBarcode }: Wareh
               <label htmlFor="wh-np-reorder" className="text-xs font-semibold text-on-surface">Batas minimal stok</label>
               <input id="wh-np-reorder" type="text" inputMode="numeric" value={npReorder} onChange={e => setNpReorder(sanitizeNumericFieldInput(e.target.value, { kind: 'quantity' }).digits)} className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm font-mono text-on-surface focus:border-primary outline-none" />
             </div>
-            <div className="flex flex-col gap-1">
-              <label htmlFor="wh-np-sell" className="text-xs font-semibold text-on-surface">Harga jual (opsional)</label>
-              <input id="wh-np-sell" type="text" inputMode="numeric" value={npSellPrice} onChange={e => setNpSellPrice(sanitizeNumericFieldInput(e.target.value, { kind: 'currency' }).digits)} placeholder="Isi bila diketahui" className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm font-mono text-on-surface focus:border-primary outline-none" />
-            </div>
-            <div className="flex flex-col gap-1">
-              <label htmlFor="wh-np-cost" className="text-xs font-semibold text-on-surface">Harga modal (opsional)</label>
-              <input id="wh-np-cost" type="text" inputMode="numeric" value={npCostPrice} onChange={e => setNpCostPrice(sanitizeNumericFieldInput(e.target.value, { kind: 'currency' }).digits)} placeholder="Isi bila diketahui" className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm font-mono text-on-surface focus:border-primary outline-none" />
-            </div>
           </div>
+          <p className="text-[0.6875rem] text-on-surface-variant bg-surface-container-low border border-outline-variant rounded-lg px-3 py-2">
+            Harga jual dan harga modal akan ditetapkan oleh Pemilik setelah barang baru tercatat.
+          </p>
           <div className="flex flex-col gap-1">
             <label htmlFor="wh-np-expiry" className="text-xs font-semibold text-on-surface">Tanggal kedaluwarsa (opsional)</label>
             <input id="wh-np-expiry" type="date" value={npExpiry} onChange={e => setNpExpiry(e.target.value)} className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm font-mono text-on-surface focus:border-primary outline-none" />

@@ -77,7 +77,6 @@ export async function POST(req: NextRequest) {
 
       if (
         member.membership_role !== 'owner' &&
-        member.membership_outlet_id &&
         member.membership_outlet_id !== targetOutlet.id
       ) {
         return { kind: 'forbidden' as const };

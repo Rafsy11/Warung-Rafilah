@@ -202,18 +202,31 @@ export async function POST(req: Request) {
     return apiError('validation_error', parsed.error.issues[0]?.message || 'Data struk tidak valid.', 400);
   }
 
-  ensureCupsProxy();
+  if (process.env.ENABLE_LOCAL_CUPS_PRINT !== 'true') {
+    return apiError(
+      'feature_disabled',
+      'Pencetakan via CUPS host dinonaktifkan pada server cloud multi-tenant.',
+      403
+    );
+  }
 
   const tempPath = path.join(os.tmpdir(), `fahinex-receipt-${randomUUID()}.bin`);
   try {
     const store = await getStoreSettings(tenantCtx);
+    if (store.print_mode !== 'cups') {
+      return apiError('feature_disabled', 'Mode printer toko bukan CUPS server.', 403);
+    }
+
+    ensureCupsProxy();
+
     const buffer = buildRawReceiptText(parsed.data, store);
 
     await fs.writeFile(tempPath, buffer, { mode: 0o600 });
     await execFileAsync('lp', ['-o', 'raw', tempPath], {
       timeout: LP_TIMEOUT_MS,
       env: {
-        ...process.env,
+        NODE_ENV: process.env.NODE_ENV,
+        PATH: process.env.PATH ?? '/usr/bin:/bin',
         CUPS_SERVER: '127.0.0.1:8631',
       },
     });

@@ -13,7 +13,11 @@ import { requireRole, resolveTenantContext } from '@/lib/rbac';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { logAudit as writeAudit, getClientIp, getUserAgent, type AuditLogEntry } from '@/lib/audit-logger';
 import { apiError, escapeLikePattern, parseUuidParam, wibDateRangeBounds } from '@/lib/api/response';
-import { signAiConfirmationToken, verifyAiConfirmationToken } from '@/lib/ai/confirmation';
+import {
+  consumeAiConfirmationToken,
+  signAiConfirmationToken,
+  verifyAiConfirmationToken,
+} from '@/lib/ai/confirmation';
 import { jakartaDate } from '@/lib/date';
 
 const LLM_TIMEOUT_MS = 15_000;
@@ -299,13 +303,16 @@ export async function POST(req: Request) {
   const [todayStart, todayEnd] = wibDateRangeBounds(jakartaDate());
 
   try {
-    // ── Path A: Server-signed confirmed execution ───────────────────────────
+    // ── Path A: Server-signed confirmed execution (single-use + tenant/outlet bound) ──
     if (confirmed) {
-      const verified = verifyAiConfirmationToken(confirmationToken, userId);
-      if (!verified) {
+      const verified = verifyAiConfirmationToken(confirmationToken, userId, {
+        tenantId: tenantCtx.tenantId,
+        outletId: tenantCtx.outletId,
+      });
+      if (!verified || !consumeAiConfirmationToken(verified.jti, verified.exp)) {
         return apiError(
           'invalid_confirmation',
-          'Token konfirmasi tidak valid atau sudah kedaluwarsa. Ulangi perintah Anda.',
+          'Token konfirmasi tidak valid, sudah digunakan, atau sudah kedaluwarsa. Ulangi perintah Anda.',
           403
         );
       }
@@ -389,12 +396,32 @@ export async function POST(req: Request) {
 
       if (verifiedAction === 'DELETE_DISCOUNT_EXEC') {
         await pool.query(`DELETE FROM warung.discounts WHERE id = $1`, [targetId]);
+        void logAudit({
+          user_id: userId,
+          action: 'product_update',
+          resource_type: 'discount',
+          resource_id: targetId,
+          ip_address: ip,
+          user_agent: ua,
+          status: 'success',
+          metadata: { source: 'ai_command', operation: 'delete_discount', name: productName },
+        });
         return NextResponse.json({ success: true, message: `Diskon *${productName || 'tersebut'}* berhasil dihapus.` });
       }
 
       if (verifiedAction === 'TOGGLE_DISCOUNT_EXEC') {
         const newStatus = Boolean(extra?.newStatus);
         await pool.query(`UPDATE warung.discounts SET is_active = $1 WHERE id = $2`, [newStatus, targetId]);
+        void logAudit({
+          user_id: userId,
+          action: 'product_update',
+          resource_type: 'discount',
+          resource_id: targetId,
+          ip_address: ip,
+          user_agent: ua,
+          status: 'success',
+          metadata: { source: 'ai_command', operation: 'toggle_discount', newStatus, name: productName },
+        });
         return NextResponse.json({
           success: true,
           message: `Diskon *${productName || 'tersebut'}* sekarang *${newStatus ? 'Aktif' : 'Nonaktif'}*.`,
@@ -414,10 +441,78 @@ export async function POST(req: Request) {
             Number(extra.minPurchase || 0),
           ]
         );
+        void logAudit({
+          user_id: userId,
+          action: 'product_update',
+          resource_type: 'discount',
+          resource_id: targetId,
+          ip_address: ip,
+          user_agent: ua,
+          status: 'success',
+          metadata: { source: 'ai_command', operation: 'add_discount', name: extra.name, value: extra.discountValue },
+        });
         const val = extra.valueType === 'percentage' ? `${extra.discountValue}%` : idr(Number(extra.discountValue));
         return NextResponse.json({
           success: true,
           message: `Diskon *${extra.name}* (${val}) berhasil dibuat dan diaktifkan.`,
+        });
+      }
+
+      if (verifiedAction === 'SET_PRICING_TIER_EXEC' && extra) {
+        const ids = Array.isArray(extra.ids) ? (extra.ids as string[]) : [];
+        const tierMinQty = Number(extra.tierMinQty || 0);
+        const finalTierPrice = Number(extra.finalTierPrice || 0);
+        const tierName = String(extra.tierName || `Beli ${tierMinQty}`);
+        const unitLabel = String(extra.unit || 'pcs');
+        if (ids.length === 0 || tierMinQty <= 0 || finalTierPrice <= 0) {
+          return NextResponse.json({ success: false, message: 'Data harga grosir tidak valid.' });
+        }
+        await withTransaction(async client => {
+          await client.query(
+            `INSERT INTO warung.product_pricing_tiers (product_id, min_qty, tier_price, name)
+             SELECT unnest($1::uuid[]), $2, $3, $4
+             ON CONFLICT (product_id, min_qty) DO UPDATE SET tier_price = EXCLUDED.tier_price, name = EXCLUDED.name`,
+            [ids, tierMinQty, finalTierPrice, tierName]
+          );
+        });
+        void logAudit({
+          user_id: userId,
+          action: 'product_update',
+          resource_type: 'pricing_tiers_bulk',
+          ip_address: ip,
+          user_agent: ua,
+          status: 'success',
+          metadata: { source: 'ai_command', operation: 'set_pricing_tier', count: ids.length, tierMinQty, finalTierPrice },
+        });
+        const totalBundle = Math.round(finalTierPrice * tierMinQty);
+        return NextResponse.json({
+          success: true,
+          message: `Harga grosir berhasil diatur untuk *${ids.length} produk*:\n• Aturan: Beli ≥${tierMinQty} ${unitLabel} = *${idr(totalBundle)}* (@${idr(Math.round(finalTierPrice))})`,
+        });
+      }
+
+      if (verifiedAction === 'EDIT_PRODUCT_REORDER_EXEC' && extra) {
+        const newThreshold = Number(extra.newReorderThreshold);
+        if (!Number.isFinite(newThreshold) || newThreshold < 0) {
+          return NextResponse.json({ success: false, message: 'Batas reorder tidak valid.' });
+        }
+        await pool.query(`UPDATE warung.products SET reorder_threshold = $1, updated_at = now() WHERE id = $2`, [
+          newThreshold,
+          targetId,
+        ]);
+        void logAudit({
+          user_id: userId,
+          action: 'product_update',
+          resource_type: 'product',
+          resource_id: targetId,
+          ip_address: ip,
+          user_agent: ua,
+          status: 'success',
+          metadata: { source: 'ai_command', operation: 'edit_reorder_threshold', newThreshold },
+        });
+        return NextResponse.json({
+          success: true,
+          message: `Batas reorder *${productName || 'produk'}* diubah menjadi *${newThreshold} ${String(extra.unit || 'pcs')}*.`,
         });
       }
 
@@ -580,6 +675,8 @@ export async function POST(req: Request) {
       const movementType = passedAction === 'RESTOCK' ? 'restock' : 'adjustment';
       const token = signAiConfirmationToken({
         userId,
+        tenantId: tenantCtx.tenantId,
+        outletId: tenantCtx.outletId,
         action: passedAction,
         targetId: prod.id,
         productName: prod.name,
@@ -975,6 +1072,8 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
       });
       const token = signAiConfirmationToken({
         userId,
+        tenantId: tenantCtx.tenantId,
+        outletId: tenantCtx.outletId,
         action: 'ADD_PRODUCT_EXEC',
         targetId: barcodeVal,
         productName: validated.name,
@@ -1024,6 +1123,8 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
       const costVal = Number(new_cost_price) > 0 ? Number(new_cost_price) : 0;
       const token = signAiConfirmationToken({
         userId,
+        tenantId: tenantCtx.tenantId,
+        outletId: tenantCtx.outletId,
         action: 'EDIT_PRODUCT_PRICE_EXEC',
         targetId: prod.id,
         productName: prod.name,
@@ -1078,6 +1179,8 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
       const ids = matchRes.rows.map((row: { id: string }) => row.id);
       const token = signAiConfirmationToken({
         userId,
+        tenantId: tenantCtx.tenantId,
+        outletId: tenantCtx.outletId,
         action: 'BULK_EDIT_PRICE_EXEC',
         targetId: `bulk:${ids.length}`,
         productName: product_query,
@@ -1130,20 +1233,37 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
 
       const ids = matchRes.rows.map((r: { id: string }) => r.id);
       const tName = tier_name?.trim() || `Beli ${tier_min_qty}`;
-      await withTransaction(async client => {
-        await client.query(
-          `INSERT INTO warung.product_pricing_tiers (product_id, min_qty, tier_price, name)
-           SELECT unnest($1::uuid[]), $2, $3, $4
-           ON CONFLICT (product_id, min_qty) DO UPDATE SET tier_price = EXCLUDED.tier_price, name = EXCLUDED.name`,
-          [ids, Number(tier_min_qty), finalTierPrice, tName]
-        );
-      });
-
       const totalBundle = Math.round(finalTierPrice * Number(tier_min_qty));
-      const names = matchRes.rows.map((x: { name: string }) => x.name).join(', ');
+      const names = matchRes.rows.slice(0, 5).map((x: { name: string }) => x.name).join(', ');
+      const token = signAiConfirmationToken({
+        userId,
+        tenantId: tenantCtx.tenantId,
+        outletId: tenantCtx.outletId,
+        action: 'SET_PRICING_TIER_EXEC',
+        targetId: `tiers:${ids.length}`,
+        productName: product_query,
+        quantity: ids.length,
+        extra: {
+          ids,
+          tierMinQty: Number(tier_min_qty),
+          finalTierPrice,
+          tierName: tName,
+          unit: matchRes.rows[0].unit,
+        },
+      });
       return NextResponse.json({
-        success: true,
-        message: `Harga grosir berhasil diatur untuk *${matchRes.rows.length} produk* (${names}):\n• Aturan: Beli ≥${tier_min_qty} ${matchRes.rows[0].unit} = *${idr(totalBundle)}* (@${idr(Math.round(finalTierPrice))})`,
+        success: false,
+        need_confirmation: true,
+        message: `Konfirmasi atur harga grosir untuk *${matchRes.rows.length} produk* (${names}${matchRes.rows.length > 5 ? ', ...' : ''})?\n• Beli ≥${tier_min_qty} ${matchRes.rows[0].unit} = *${idr(totalBundle)}* (@${idr(Math.round(finalTierPrice))})`,
+        confirmation_data: {
+          action: 'SET_PRICING_TIER_EXEC',
+          productId: `tiers:${ids.length}`,
+          productName: product_query,
+          quantity: ids.length,
+          unit: 'produk',
+          prompt,
+          confirmationToken: token,
+        },
       });
     }
 
@@ -1158,13 +1278,29 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
       );
       if (!r.rows.length) return NextResponse.json({ success: false, message: `Produk "${product_query}" tidak ditemukan.` });
       const prod = r.rows[0];
-      await pool.query(`UPDATE warung.products SET reorder_threshold = $1, updated_at = now() WHERE id = $2`, [
-        Number(new_reorder_threshold),
-        prod.id,
-      ]);
+      const token = signAiConfirmationToken({
+        userId,
+        tenantId: tenantCtx.tenantId,
+        outletId: tenantCtx.outletId,
+        action: 'EDIT_PRODUCT_REORDER_EXEC',
+        targetId: prod.id,
+        productName: prod.name,
+        quantity: Number(new_reorder_threshold),
+        extra: { newReorderThreshold: Number(new_reorder_threshold), unit: prod.unit },
+      });
       return NextResponse.json({
-        success: true,
-        message: `Batas reorder *${prod.name}* diubah dari *${prod.reorder_threshold}* menjadi *${new_reorder_threshold} ${prod.unit}*.`,
+        success: false,
+        need_confirmation: true,
+        message: `Konfirmasi ubah batas reorder *${prod.name}* dari *${prod.reorder_threshold}* menjadi *${new_reorder_threshold} ${prod.unit}*?`,
+        confirmation_data: {
+          action: 'EDIT_PRODUCT_REORDER_EXEC',
+          productId: prod.id,
+          productName: prod.name,
+          quantity: Number(new_reorder_threshold),
+          unit: prod.unit,
+          prompt,
+          confirmationToken: token,
+        },
       });
     }
 
@@ -1178,6 +1314,8 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
       const prod = r.rows[0];
       const token = signAiConfirmationToken({
         userId,
+        tenantId: tenantCtx.tenantId,
+        outletId: tenantCtx.outletId,
         action: 'DELETE_PRODUCT_EXEC',
         targetId: prod.id,
         productName: prod.name,
@@ -1222,6 +1360,8 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
       }
       const token = signAiConfirmationToken({
         userId,
+        tenantId: tenantCtx.tenantId,
+        outletId: tenantCtx.outletId,
         action: 'ADD_DISCOUNT_EXEC',
         targetId: targetProductId || 'global',
         productName: discount_name.trim(),
@@ -1262,6 +1402,8 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
       const newStatus = toggle_active !== null && toggle_active !== undefined ? Boolean(toggle_active) : !d.is_active;
       const token = signAiConfirmationToken({
         userId,
+        tenantId: tenantCtx.tenantId,
+        outletId: tenantCtx.outletId,
         action: 'TOGGLE_DISCOUNT_EXEC',
         targetId: d.id,
         productName: d.name,
@@ -1293,6 +1435,8 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
       const d = r.rows[0];
       const token = signAiConfirmationToken({
         userId,
+        tenantId: tenantCtx.tenantId,
+        outletId: tenantCtx.outletId,
         action: 'DELETE_DISCOUNT_EXEC',
         targetId: d.id,
         productName: d.name,
@@ -1353,6 +1497,8 @@ Kembalikan HANYA JSON (tanpa markdown, tanpa komentar):
 
     const token = signAiConfirmationToken({
       userId,
+      tenantId: tenantCtx.tenantId,
+      outletId: tenantCtx.outletId,
       action,
       targetId: found.id,
       productName: found.name,

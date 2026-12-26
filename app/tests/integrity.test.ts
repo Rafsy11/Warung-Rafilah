@@ -27,6 +27,7 @@ import NativePg from 'pg';
 import { POST as openShift } from '../app/api/cashier-sessions/open/route';
 import { PATCH as patchSettings } from '../app/api/store-settings/route';
 import { signAiConfirmationToken } from '../lib/ai/confirmation';
+import { DEFAULT_OUTLET_ID, DEFAULT_TENANT_ID } from '../lib/tenant';
 
 test('upgrade preserves existing rows; financial routes keep ledger invariants', async (t) => {
   const nativeUrl = process.env.POS_TEST_DATABASE_URL;
@@ -132,15 +133,15 @@ test('upgrade preserves existing rows; financial routes keep ledger invariants',
       const forged=await ai(req({prompt:'tambah stok',productId:product,action:'RESTOCK',quantity:5,confirmed:true}));
       assert.equal(forged.status,403);
       // Retired SETTLE_DEBT_EXEC action is rejected even with signed token
-      const retiredToken=signAiConfirmationToken({userId:owner,action:'SETTLE_DEBT_EXEC',targetId:customer,quantity:7000});
+      const retiredToken=signAiConfirmationToken({userId:owner,tenantId:DEFAULT_TENANT_ID,outletId:DEFAULT_OUTLET_ID,action:'SETTLE_DEBT_EXEC',targetId:customer,quantity:7000});
       assert.equal((await ai(req({prompt:'bayar hutang',productId:customer,action:'SETTLE_DEBT_EXEC',quantity:7000,confirmed:true,confirmationToken:retiredToken}))).status,400);
       // Signed RESTOCK with positive qty succeeds and writes stock_movements
-      const validToken=signAiConfirmationToken({userId:owner,action:'RESTOCK',targetId:product,quantity:2,movementType:'restock'});
+      const validToken=signAiConfirmationToken({userId:owner,tenantId:DEFAULT_TENANT_ID,outletId:DEFAULT_OUTLET_ID,action:'RESTOCK',targetId:product,quantity:2,movementType:'restock'});
       const okRes=await ai(req({prompt:'tambah stok test 2',productId:product,action:'RESTOCK',quantity:2,confirmed:true,confirmationToken:validToken}));
       assert.equal(okRes.status,200,await okRes.clone().text());
       assert.equal(Number((await client.query('SELECT stock_qty FROM warung.products WHERE id=$1',[product])).rows[0].stock_qty),101);
       // Signed RESTOCK with negative qty must be rejected
-      const negToken=signAiConfirmationToken({userId:owner,action:'RESTOCK',targetId:product,quantity:-1});
+      const negToken=signAiConfirmationToken({userId:owner,tenantId:DEFAULT_TENANT_ID,outletId:DEFAULT_OUTLET_ID,action:'RESTOCK',targetId:product,quantity:-1});
       assert.ok((await ai(req({prompt:'tambah',productId:product,action:'RESTOCK',quantity:-1,confirmed:true,confirmationToken:negToken}))).status>=400);
     });
     await t.test('pending consignment excluded; cashier cancellation restores stock and cleans consignment ledger',async()=>{

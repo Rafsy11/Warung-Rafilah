@@ -36,6 +36,8 @@ export const SESSION_DURATION_PRESET_HOURS: readonly number[] = [4, 8, 12, 16, 2
 export const MAX_QRIS_IMAGE_DATA_LENGTH = 350_000;
 const SAFE_IMAGE_DATA_URL_REGEX = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 
+import { hasMatchingImageMagicBytes, type AllowedImageSubtype } from '@/lib/pos/validate-proof-image';
+
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   store_name: 'Toko Saya',
   store_subtitle: 'Sistem Kasir & Operasional',
@@ -125,8 +127,14 @@ export function sanitizeStoreSettingsPatch(raw: unknown): StoreSettingsValidatio
       if (trimmed.length > MAX_QRIS_IMAGE_DATA_LENGTH) {
         return { valid: false, patch: {}, error: 'Ukuran gambar QRIS terlalu besar (maksimal ~250 KB).' };
       }
-      if (!SAFE_IMAGE_DATA_URL_REGEX.test(trimmed)) {
+      const imgMatch = SAFE_IMAGE_DATA_URL_REGEX.exec(trimmed);
+      if (!imgMatch) {
         return { valid: false, patch: {}, error: 'Gambar QRIS harus berformat PNG, JPG, atau WebP.' };
+      }
+      const commaIdx = trimmed.indexOf(',');
+      const subtype = (trimmed.slice('data:image/'.length, trimmed.indexOf(';')) as AllowedImageSubtype);
+      if (!hasMatchingImageMagicBytes(trimmed.slice(commaIdx + 1), subtype)) {
+        return { valid: false, patch: {}, error: 'Isi file gambar QRIS tidak cocok dengan format PNG, JPG, atau WebP.' };
       }
     }
     patch.qris_image_data = trimmed;

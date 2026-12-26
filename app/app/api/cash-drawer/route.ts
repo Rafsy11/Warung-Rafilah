@@ -5,8 +5,9 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { requireRole } from '@/lib/rbac';
+import { requireRole, resolveTenantContext } from '@/lib/rbac';
 import { enforceRateLimit } from '@/lib/rate-limiter';
+import { getStoreSettings } from '@/lib/store-settings';
 import { ensureCupsProxy } from '@/lib/print/proxy';
 import { apiError } from '@/lib/api/response';
 
@@ -26,8 +27,24 @@ export async function POST(req: Request) {
   const forbidden = requireRole(req, ['owner', 'cashier']);
   if (forbidden) return forbidden;
 
+  const tenantRes = resolveTenantContext(req);
+  if (!tenantRes.ok) return tenantRes.errorResponse;
+
   const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/cash-drawer');
   if (rateLimited) return rateLimited;
+
+  if (process.env.ENABLE_LOCAL_CUPS_PRINT !== 'true') {
+    return apiError(
+      'feature_disabled',
+      'Kontrol laci kasir via CUPS host dinonaktifkan pada server cloud multi-tenant.',
+      403
+    );
+  }
+
+  const store = await getStoreSettings(tenantRes.context);
+  if (store.print_mode !== 'cups') {
+    return apiError('feature_disabled', 'Mode printer toko bukan CUPS server.', 403);
+  }
 
   ensureCupsProxy();
 
@@ -37,7 +54,8 @@ export async function POST(req: Request) {
     await execFileAsync('lp', ['-o', 'raw', tempPath], {
       timeout: LP_TIMEOUT_MS,
       env: {
-        ...process.env,
+        NODE_ENV: process.env.NODE_ENV,
+        PATH: process.env.PATH ?? '/usr/bin:/bin',
         CUPS_SERVER: '127.0.0.1:8631',
       },
     });

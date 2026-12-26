@@ -5,6 +5,7 @@ import { requireAuth } from '@/lib/rbac';
 import { apiError } from '@/lib/api/response';
 import { getSessionCookieName, hashSessionToken } from '@/lib/auth/session-token';
 import { getClientIp, getUserAgent, logAudit } from '@/lib/audit-logger';
+import { enforceRateLimit } from '@/lib/rate-limiter';
 
 const GRANT_TTL_SECONDS = 30;
 const GRANT_BYTES = 32;
@@ -24,6 +25,9 @@ function hashGrantCode(code: string): string {
 export async function POST(req: NextRequest) {
   const { errorResponse, userId, tenantContext } = requireAuth(req);
   if (errorResponse) return errorResponse;
+
+  const rateLimited = enforceRateLimit(req, 'API_WRITE', '/api/auth/desktop-grant');
+  if (rateLimited) return rateLimited;
 
   const sessionToken = req.cookies.get(getSessionCookieName())?.value;
   if (!sessionToken) {

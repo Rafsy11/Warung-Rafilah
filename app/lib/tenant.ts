@@ -62,7 +62,10 @@ export function resolveTenantContext(req: Request): TenantContextResolution {
   }
 
   if (!rawTenantId) {
-    if (process.env.REQUIRE_EXPLICIT_TENANT_HEADER === 'true') {
+    if (
+      process.env.REQUIRE_EXPLICIT_TENANT_HEADER === 'true' ||
+      process.env.NODE_ENV === 'production'
+    ) {
       return {
         ok: false,
         errorResponse: NextResponse.json(
