@@ -170,6 +170,7 @@ impl SqliteWalDb {
                         parent.display()
                     )
                 })?;
+                restrict_dir_permissions(parent);
             }
         }
 
@@ -179,6 +180,7 @@ impl SqliteWalDb {
                 path.display()
             )
         })?;
+        restrict_file_permissions(path);
 
         Self::configure_and_migrate(conn, Some(path.to_path_buf()))
     }
@@ -267,6 +269,7 @@ impl SqliteWalDb {
                 backup_dir.display()
             )
         })?;
+        restrict_dir_permissions(backup_dir);
 
         let stamp = Utc::now().format("%Y%m%d-%H%M%S-%3f");
         let final_name = format!("{BACKUP_FILE_PREFIX}{stamp}{BACKUP_FILE_SUFFIX}");
@@ -277,13 +280,16 @@ impl SqliteWalDb {
             let _ = fs::remove_file(&partial_path);
         }
 
-        let target_str = partial_path.to_string_lossy().replace('\'', "''");
-        let vacuum_sql = format!("VACUUM INTO '{target_str}';");
-        let vacuum_res = self.with_conn(|conn| conn.execute_batch(&vacuum_sql));
+        let target_param = partial_path.to_string_lossy().into_owned();
+        let vacuum_res = self.with_conn(|conn| {
+            conn.execute("VACUUM INTO ?1", rusqlite::params![target_param])
+                .map(|_| ())
+        });
         if let Err(err) = vacuum_res {
             let _ = fs::remove_file(&partial_path);
             return Err(format!("VACUUM INTO gagal: {err}"));
         }
+        restrict_file_permissions(&partial_path);
 
         // Verify the snapshot before publishing
         let check_conn = Connection::open_with_flags(
@@ -314,6 +320,7 @@ impl SqliteWalDb {
                 final_path.display()
             )
         })?;
+        restrict_file_permissions(&final_path);
 
         let keep = max_keep.max(1);
         let mut backups = list_backup_files(backup_dir);
@@ -481,6 +488,30 @@ fn apply_migrations(conn: &mut Connection) -> Result<(), String> {
     }
 
     Ok(())
+}
+
+fn restrict_dir_permissions(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o700));
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+    }
+}
+
+fn restrict_file_permissions(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+    }
 }
 
 #[cfg(test)]

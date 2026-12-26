@@ -6,20 +6,7 @@
   <meta name="color-scheme" content="dark">
   <title>Fahinex POS — Kasir Offline</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' fill='none'%3E%3Cpath d='M 9 56 A 20 20 0 0 1 29 36 L 43 36 L 43 96 L 9 96 Z' fill='%23008080'/%3E%3Cpath d='M 43 4 L 91 4 L 91 16 A 20 20 0 0 1 71 36 L 43 36 Z' fill='%23008080'/%3E%3Cpath d='M 51 45 L 73 45 L 73 49 A 19 19 0 0 1 54 68 L 51 68 Z' fill='%23008080'/%3E%3C/svg%3E">
-  <script>
-    (function () {
-      try {
-        var pref = localStorage.getItem('theme') || 'dark';
-        var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-        var isDark = pref === 'system' ? sysDark : pref !== 'light';
-        document.documentElement.classList.toggle('dark', isDark);
-        var meta = document.querySelector('meta[name="color-scheme"]');
-        if (meta) {
-          meta.setAttribute('content', isDark ? 'dark' : 'light');
-        }
-      } catch (e) {}
-    })();
-  </script>
+  <script src="theme-init.js"></script>
   <link rel="stylesheet" href="pos.css">
 </head>
 <body>

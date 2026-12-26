@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import quote
 
 from cli_anything.fahinex.core.reports import validate_not_future_wib_date
 from cli_anything.fahinex.utils.api_backend import FahinexClient
@@ -81,8 +82,9 @@ def delete_expense(
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Delete an operational expense entry via DELETE /api/expenses/[id] (owner-only)."""
+    encoded_id = quote(str(expense_id).strip(), safe="")
     if dry_run:
-        return {"dry_run": True, "method": "DELETE", "path": f"/api/expenses/{expense_id}"}
-    data = client.delete(f"/api/expenses/{expense_id}")
+        return {"dry_run": True, "method": "DELETE", "path": f"/api/expenses/{encoded_id}"}
+    data = client.delete(f"/api/expenses/{encoded_id}")
     client.session.record_action(f"expense delete {expense_id}")
     return data

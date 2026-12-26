@@ -75,7 +75,7 @@ class FahinexClient:
         self._transport = transport
 
     def _build_cookies(self) -> dict[str, str]:
-        if self.session.session_token:
+        if self.session.auth_origin_matches() and self.session.session_token:
             return {self.session.cookie_name: self.session.session_token}
         return {}
 
@@ -158,10 +158,6 @@ class FahinexClient:
 
     def patch(self, path: str, *, json_body: Any = None) -> dict[str, Any]:
         data, _ = self.request("PATCH", path, json_body=json_body)
-        return data
-
-    def put(self, path: str, *, json_body: Any = None) -> dict[str, Any]:
-        data, _ = self.request("PUT", path, json_body=json_body)
         return data
 
     def put(self, path: str, *, json_body: Any = None) -> dict[str, Any]:

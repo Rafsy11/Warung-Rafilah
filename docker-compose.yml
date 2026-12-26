@@ -97,7 +97,7 @@ services:
       retries: 3
 
   n8n:
-    image: n8nio/n8n:latest
+    image: ${N8N_IMAGE:-n8nio/n8n:1.123.112}
     container_name: pos_n8n
     restart: always
     environment:
@@ -109,12 +109,12 @@ services:
       N8N_BASIC_AUTH_ACTIVE: "true"
       N8N_BASIC_AUTH_USER: ${N8N_USER}
       N8N_BASIC_AUTH_PASSWORD: ${N8N_PASSWORD}
-      N8N_MCP_ACCESS_ENABLED: "true"
+      N8N_MCP_ACCESS_ENABLED: "${N8N_MCP_ACCESS_ENABLED:-false}"
       DB_TYPE: postgresdb
       DB_POSTGRESDB_HOST: postgres
       DB_POSTGRESDB_DATABASE: ${POSTGRES_DB}
-      DB_POSTGRESDB_USER: ${POSTGRES_USER}
-      DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_POSTGRESDB_USER: ${N8N_DB_USER:-${POSTGRES_USER}}
+      DB_POSTGRESDB_PASSWORD: ${N8N_DB_PASSWORD:-${POSTGRES_PASSWORD}}
       DB_POSTGRESDB_SCHEMA: n8n
     volumes:
       - ./n8n_data:/home/node/.n8n
@@ -135,7 +135,7 @@ services:
       - pos_internal
 
   waha:
-    image: devlikeapro/waha
+    image: ${WAHA_IMAGE:-devlikeapro/waha:latest-2026.11.1}
     container_name: pos_waha
     restart: always
     ports:
@@ -163,7 +163,7 @@ services:
       - pos_internal
 
   pos_nginx_ssl:
-    image: nginx:alpine
+    image: ${NGINX_IMAGE:-nginx:1.27-alpine}
     container_name: pos_nginx_ssl
     restart: always
     depends_on:
@@ -182,7 +182,7 @@ services:
       - pos_internal
 
   cloudflared:
-    image: cloudflare/cloudflared:latest
+    image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:2026.12.2}
     container_name: pos_cloudflared
     restart: always
     command: tunnel --no-autoupdate run

@@ -2,9 +2,12 @@ fn main() {
     for path in [
         "../ui",
         "../ui/pos.html",
+        "../ui/theme-init.js",
         "../ui/pos.css",
         "../ui/pos-app.js",
         "../ui/toast-engine.js",
+        "../ui/customer-display.html",
+        "../ui/customer-display.js",
         "../ui/index.html",
         "../ui/launcher.js",
     ] {

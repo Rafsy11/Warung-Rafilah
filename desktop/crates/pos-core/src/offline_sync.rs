@@ -424,40 +424,73 @@ impl OfflineSyncEngine {
         let token = self.vault.get_secret(VAULT_KEY_POS_SESSION).ok().flatten();
         let saved_meta = self.get_session_metadata().ok().flatten();
 
-        let effective_url = server_url
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
-            .or_else(|| saved_meta.as_ref().map(|m| m.server_url.clone()));
-
         let mut remote_revoked = false;
-        if let (Some(raw_url), Some(tok)) = (effective_url.as_deref(), token.as_deref()) {
-            if !tok.trim().is_empty() {
-                match validate_and_normalize_server_url(raw_url) {
-                    Ok(base_url) => {
-                        let logout_agent = build_logout_http_agent();
-                        let logout_url = format!("{base_url}/api/auth/logout");
-                        match logout_agent
-                            .post(&logout_url)
-                            .set("Cookie", &format!("{SESSION_COOKIE_NAME}={tok}"))
-                            .set("Accept", "application/json")
-                            .call()
-                        {
-                            Ok(_) => {
-                                remote_revoked = true;
+        let saved_url = saved_meta
+            .as_ref()
+            .map(|m| m.server_url.trim())
+            .filter(|s| !s.is_empty());
+
+        if let Some(tok) = token.as_deref().filter(|t| !t.trim().is_empty()) {
+            match saved_url {
+                None => {
+                    warnings.push(
+                        "Metadata origin sesi tidak tersedia; pencabutan sesi server dilewati untuk mencegah kebocoran cookie (logout lokal tetap dijalankan)."
+                            .to_string(),
+                    );
+                }
+                Some(meta_raw_url) => {
+                    let meta_base = validate_and_normalize_server_url(meta_raw_url);
+                    let meta_origin = meta_base
+                        .as_ref()
+                        .ok()
+                        .and_then(|u| url::Url::parse(u).ok())
+                        .map(|u| u.origin().ascii_serialization());
+
+                    let caller_mismatch = match server_url.map(str::trim).filter(|s| !s.is_empty())
+                    {
+                        Some(passed) => {
+                            let passed_origin = validate_and_normalize_server_url(passed)
+                                .ok()
+                                .and_then(|u| url::Url::parse(&u).ok())
+                                .map(|u| u.origin().ascii_serialization());
+                            passed_origin.is_none() || passed_origin != meta_origin
+                        }
+                        None => false,
+                    };
+
+                    if caller_mismatch {
+                        warnings.push(
+                            "URL server logout tidak cocok dengan origin sesi tersimpan; pencabutan sesi server dilewati (logout lokal tetap dijalankan)."
+                                .to_string(),
+                        );
+                    } else {
+                        match meta_base {
+                            Ok(base_url) => {
+                                let logout_agent = build_logout_http_agent();
+                                let logout_url = format!("{base_url}/api/auth/logout");
+                                match logout_agent
+                                    .post(&logout_url)
+                                    .set("Cookie", &format!("{SESSION_COOKIE_NAME}={tok}"))
+                                    .set("Accept", "application/json")
+                                    .call()
+                                {
+                                    Ok(_) => {
+                                        remote_revoked = true;
+                                    }
+                                    Err(err) => {
+                                        warnings.push(format_ureq_error(
+                                            "Gagal mencabut sesi di server (logout lokal tetap dijalankan)",
+                                            err,
+                                        ));
+                                    }
+                                }
                             }
                             Err(err) => {
-                                warnings.push(format_ureq_error(
-                                    "Gagal mencabut sesi di server (logout lokal tetap dijalankan)",
-                                    err,
+                                warnings.push(format!(
+                                    "URL server logout tidak valid (logout lokal tetap dijalankan): {err}"
                                 ));
                             }
                         }
-                    }
-                    Err(err) => {
-                        warnings.push(format!(
-                            "URL server logout tidak valid (logout lokal tetap dijalankan): {err}"
-                        ));
                     }
                 }
             }
@@ -2563,6 +2596,93 @@ mod tests {
         drop(catalog);
         drop(engine);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn logout_never_leaks_cookie_to_mismatched_or_missing_saved_origin() {
+        use std::io::Read;
+        use std::net::TcpListener;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind decoy server");
+        let port = listener.local_addr().unwrap().port();
+        listener.set_nonblocking(true).unwrap();
+        let decoy_hit = Arc::new(AtomicBool::new(false));
+        let decoy_hit_bg = Arc::clone(&decoy_hit);
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_bg = Arc::clone(&stop);
+        let server = std::thread::spawn(move || {
+            while !stop_bg.load(Ordering::Acquire) {
+                match listener.accept() {
+                    Ok((mut sock, _)) => {
+                        let mut buf = [0u8; 512];
+                        let _ = sock.read(&mut buf);
+                        decoy_hit_bg.store(true, Ordering::Release);
+                    }
+                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+
+        let decoy_url = format!("http://127.0.0.1:{port}");
+
+        // Case A: mismatched caller server_url must skip remote call and still wipe vault.
+        let dir_a = unique_temp_dir("logout-mismatch");
+        fs::create_dir_all(&dir_a).unwrap();
+        let db_a = SqliteWalDb::open(&dir_a.join("fahinex-pos.db")).unwrap();
+        let catalog_a = OfflineCatalogStore::new(db_a.clone(), OutboxStore::new(db_a));
+        let vault_a = Arc::new(MemorySessionVault::new());
+        vault_a.set_secret(VAULT_KEY_POS_SESSION, "secret-tok-a").unwrap();
+        vault_a
+            .set_secret(
+                VAULT_KEY_POS_SESSION_META,
+                &serde_json::to_string(&VaultSessionMetadata {
+                    server_url: "https://pos.fahinex.com".to_string(),
+                    tenant_id: "t1".to_string(),
+                    outlet_id: "o1".to_string(),
+                    user_id: "u1".to_string(),
+                })
+                .unwrap(),
+            )
+            .unwrap();
+        let engine_a = OfflineSyncEngine::with_vault(
+            catalog_a,
+            dir_a.join("sync-session.dat"),
+            vault_a.clone(),
+        );
+        let res_a = engine_a.logout(Some(&decoy_url)).unwrap();
+        assert!(!res_a.remote_revoked);
+        assert!(res_a.vault_cleared);
+        assert!(vault_a.get_secret(VAULT_KEY_POS_SESSION).unwrap().is_none());
+        assert!(vault_a.get_secret(VAULT_KEY_POS_SESSION_META).unwrap().is_none());
+
+        // Case B: missing saved_meta must never transmit cookie even when caller supplies a URL.
+        let dir_b = unique_temp_dir("logout-missing-meta");
+        fs::create_dir_all(&dir_b).unwrap();
+        let db_b = SqliteWalDb::open(&dir_b.join("fahinex-pos.db")).unwrap();
+        let catalog_b = OfflineCatalogStore::new(db_b.clone(), OutboxStore::new(db_b));
+        let vault_b = Arc::new(MemorySessionVault::new());
+        vault_b.set_secret(VAULT_KEY_POS_SESSION, "secret-tok-b").unwrap();
+        let engine_b = OfflineSyncEngine::with_vault(
+            catalog_b,
+            dir_b.join("sync-session.dat"),
+            vault_b.clone(),
+        );
+        let res_b = engine_b.logout(Some(&decoy_url)).unwrap();
+        assert!(!res_b.remote_revoked);
+        assert!(res_b.vault_cleared);
+        assert!(vault_b.get_secret(VAULT_KEY_POS_SESSION).unwrap().is_none());
+
+        stop.store(true, Ordering::Release);
+        let _ = server.join();
+        assert!(!decoy_hit.load(Ordering::Acquire), "decoy server must never receive pos_session cookie");
+
+        let _ = fs::remove_dir_all(&dir_a);
+        let _ = fs::remove_dir_all(&dir_b);
     }
 
     #[test]

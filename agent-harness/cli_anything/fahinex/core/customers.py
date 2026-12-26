@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import quote
 
 from cli_anything.fahinex.utils.api_backend import FahinexClient
+
+
+def _encode_customer_id(customer_id: str) -> str:
+    return quote(str(customer_id).strip(), safe="")
 
 
 def list_customers(
@@ -22,7 +27,7 @@ def list_customers(
 
 def get_customer(client: FahinexClient, customer_id: str) -> dict[str, Any]:
     """Fetch member profile and stamp ledger via GET /api/customers/[id]."""
-    return client.get(f"/api/customers/{customer_id}")
+    return client.get(f"/api/customers/{_encode_customer_id(customer_id)}")
 
 
 def create_customer(
@@ -60,14 +65,15 @@ def update_customer(
         delta = int(patch["stamp_delta"])
         if delta < -50 or delta > 50 or delta == 0:
             raise ValueError("stamp_delta harus antara -50 dan 50 (tidak boleh 0).")
+    encoded_id = _encode_customer_id(customer_id)
     if dry_run:
         return {
             "dry_run": True,
             "method": "PATCH",
-            "path": f"/api/customers/{customer_id}",
+            "path": f"/api/customers/{encoded_id}",
             "payload": patch,
         }
-    data = client.patch(f"/api/customers/{customer_id}", json_body=patch)
+    data = client.patch(f"/api/customers/{encoded_id}", json_body=patch)
     client.session.record_action(f"customer update {customer_id}")
     return data
 
@@ -79,9 +85,10 @@ def delete_customer(
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Soft-deactivate a loyalty member via DELETE /api/customers/[id] (owner-only)."""
+    encoded_id = _encode_customer_id(customer_id)
     if dry_run:
-        return {"dry_run": True, "method": "DELETE", "path": f"/api/customers/{customer_id}"}
-    data = client.delete(f"/api/customers/{customer_id}")
+        return {"dry_run": True, "method": "DELETE", "path": f"/api/customers/{encoded_id}"}
+    data = client.delete(f"/api/customers/{encoded_id}")
     client.session.record_action(f"customer delete {customer_id}")
     return data
 

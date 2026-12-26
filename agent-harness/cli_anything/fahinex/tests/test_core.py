@@ -40,7 +40,7 @@ from cli_anything.fahinex.utils.session import FahinexSession
 
 def _make_client(tmp_path: str, handler) -> tuple[FahinexSession, FahinexClient]:
     session_file = os.path.join(tmp_path, "session.json")
-    session = FahinexSession(path=session_file, base_url="http://fahinex.local:3000")
+    session = FahinexSession(path=session_file, base_url="https://fahinex.local:3000")
     client = FahinexClient(session, transport=httpx.MockTransport(handler))
     return session, client
 
@@ -1271,3 +1271,60 @@ def test_platform_admin_commands_bearer_auth_and_dry_run(tmp_path: Path, monkeyp
     )
     assert res_rst.exit_code == 0, res_rst.output
     assert json.loads(res_rst.output)["dry_run"] is True
+
+
+def test_stage2_security_session_https_origin_binding_and_path_encoding(tmp_path: Path):
+    from cli_anything.fahinex.utils.session import validate_base_url
+
+    # Public cleartext HTTP is rejected; HTTPS, loopback, and RFC1918 LAN HTTP are allowed.
+    for bad in ("http://example.com", "http://pos.fahinex.com", "ftp://pos.fahinex.com", "https://u:p@pos.fahinex.com"):
+        with pytest.raises(ValueError):
+            validate_base_url(bad)
+
+    for good in (
+        "https://pos.fahinex.com/",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://192.168.1.25:3000",
+    ):
+        assert validate_base_url(good).startswith(("https://", "http://"))
+
+    # Cookie must never be replayed to a different origin after base_url changes.
+    seen_cookies: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen_cookies.append(req.headers.get("cookie", ""))
+        return httpx.Response(200, json={"ok": True, "url": str(req.url)})
+
+    sess = FahinexSession(path=str(tmp_path / "s.json"), base_url="https://store-a.fahinex.com")
+    sess.set_auth("pos_session", "secret-tok", {"id": "u1", "role": "owner"})
+    sess.record_action("auth login --pin 123456 --password mypass --admin-secret supersecret")
+    saved_cmd = sess.data["history"][-1]["command"]
+    assert "123456" not in saved_cmd
+    assert "mypass" not in saved_cmd
+    assert "supersecret" not in saved_cmd
+
+    client = FahinexClient(sess, transport=httpx.MockTransport(handler))
+    client.get("/api/health")
+    assert "pos_session=secret-tok" in seen_cookies[-1]
+
+    sess.base_url = "https://attacker.example"
+    assert sess.auth_origin_matches() is False
+    client.get("/api/health")
+    assert seen_cookies[-1] == ""
+
+    # Resource IDs with path traversal sequences must be percent-encoded across core modules.
+    traversal_id = "../admin/secret?x=1"
+    expected_encoded = "..%2Fadmin%2Fsecret%3Fx%3D1"
+    assert expected_encoded in customer_ops.update_customer(client, traversal_id, {"name": "A"}, dry_run=True)["path"]
+    assert expected_encoded in customer_ops.delete_customer(client, traversal_id, dry_run=True)["path"]
+    assert expected_encoded in discount_ops.update_discount(client, traversal_id, {"is_active": False}, dry_run=True)["path"]
+    assert expected_encoded in discount_ops.delete_discount(client, traversal_id, dry_run=True)["path"]
+    assert expected_encoded in expense_ops.delete_expense(client, traversal_id, dry_run=True)["path"]
+    assert expected_encoded in product_ops.update_product(client, traversal_id, {"name": "X"}, dry_run=True)["path"]
+    assert expected_encoded in product_ops.delete_product(client, traversal_id, dry_run=True)["path"]
+    assert expected_encoded in staff_ops.update_staff(client, traversal_id, {"full_name": "B"}, dry_run=True)["path"]
+    assert expected_encoded in sales_ops.get_sale(client, traversal_id)["url"]
+    assert expected_encoded in customer_ops.get_customer(client, traversal_id)["url"]
+    assert expected_encoded in product_ops.list_pricing_tiers(client, traversal_id)["url"]
+    assert expected_encoded in product_ops.price_history(client, traversal_id)["url"]

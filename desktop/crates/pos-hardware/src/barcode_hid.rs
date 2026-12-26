@@ -420,8 +420,13 @@ where
     F: FnMut(BarcodeEvent) + Send + 'static,
 {
     let normalized_filter = match vid_pid_filter {
-        Some(raw) if !raw.trim().is_empty() => Some(normalize_vid_pid(&raw)?),
-        _ => None,
+        Some(raw) if !raw.trim().is_empty() => normalize_vid_pid(&raw)?,
+        _ => {
+            return Err(
+                "Mode Raw HID global membutuhkan filter VID:PID scanner spesifik agar tidak menangkap ketikan keyboard umum."
+                    .to_string(),
+            );
+        }
     };
 
     #[cfg(target_os = "windows")]
@@ -578,7 +583,7 @@ mod win32 {
     }
 
     pub(super) fn start_raw_hid_listener_win<F>(
-        vid_pid_filter: Option<String>,
+        vid_pid_filter: String,
         mut on_event: F,
     ) -> Result<BarcodeListenerHandle, String>
     where
@@ -592,6 +597,9 @@ mod win32 {
 
         let join_handle = thread::Builder::new()
             .name("pos-barcode-raw-hid".to_string())
+            // SAFETY: Win32 Raw Input APIs below operate exclusively on thread-owned
+            // `HWND_MESSAGE` handle `hwnd`, NUL-terminated UTF-16 slices, initialized
+            // structs, and bounds-checked unaligned reads into `raw_buf`.
             .spawn(move || unsafe {
                 let tid = GetCurrentThreadId();
                 thread_tid_ref.store(tid, Ordering::Release);
@@ -693,14 +701,7 @@ mod win32 {
                                             })
                                             .clone();
 
-                                        let matches_filter = match &vid_pid_filter {
-                                            Some(target) => {
-                                                dev_vid_pid.as_deref() == Some(target.as_str())
-                                            }
-                                            None => true,
-                                        };
-
-                                        if matches_filter {
+                                        if dev_vid_pid.as_deref() == Some(vid_pid_filter.as_str()) {
                                             let key = vkey_to_wedge_key(kb.VKey, shift_down);
                                             if let Some(code) =
                                                 scanner.process_key_at(key, Instant::now())
@@ -749,6 +750,13 @@ mod tests {
     use super::*;
     use std::io::Cursor;
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn raw_hid_rejects_missing_or_empty_vid_pid_filter() {
+        assert!(start_raw_hid_listener(None, |_| {}).is_err());
+        assert!(start_raw_hid_listener(Some("   ".to_string()), |_| {}).is_err());
+        assert!(start_raw_hid_listener(Some("invalid".to_string()), |_| {}).is_err());
+    }
 
     #[test]
     fn wedge_scanner_accepts_rapid_burst_and_rejects_slow_human_typing() {
@@ -891,7 +899,7 @@ mod tests {
         let devices = list_barcode_devices();
         assert!(devices.iter().all(|d| !d.device_id.is_empty() && !d.transport.is_empty()));
 
-        let mut handle = start_raw_hid_listener(None, |_| {})
+        let mut handle = start_raw_hid_listener(Some("05e0:1200".to_string()), |_| {})
             .expect("Windows Raw HID HWND_MESSAGE listener should start cleanly");
         assert!(handle.is_running());
         handle.stop();

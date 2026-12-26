@@ -49,7 +49,46 @@ use tauri::{
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use updater::{UpdateCheckResult, UpdateInstallResult};
 
-const STATIC_CAPABILITY_JSON: &str = include_str!("../capabilities/desktop-pos.json");
+const DYNAMIC_REMOTE_OPERATIONAL_PERMISSIONS: &[&str] = &[
+    "core:default",
+    "window-state:default",
+    "allow-get-system-profile",
+    "allow-get-desktop-config",
+    "allow-check-server-health",
+    "allow-list-system-printers",
+    "allow-print-raw-escpos",
+    "allow-open-cash-drawer",
+    "allow-open-desktop-launcher",
+    "allow-outbox-enqueue-sale",
+    "allow-outbox-list-sales",
+    "allow-outbox-mark-syncing",
+    "allow-outbox-mark-synced",
+    "allow-outbox-mark-retry",
+    "allow-outbox-mark-conflict",
+    "allow-outbox-requeue-entry",
+    "allow-outbox-delete-sale",
+    "allow-outbox-summary",
+    "allow-get-kiosk-state",
+    "allow-get-autostart-status",
+    "allow-offline-get-bootstrap",
+    "allow-offline-cache-snapshot",
+    "allow-offline-search-products",
+    "allow-offline-lookup-barcode",
+    "allow-offline-checkout-cash",
+    "allow-offline-get-local-daily-report",
+    "allow-offline-sync-login",
+    "allow-offline-sync-exchange-grant",
+    "allow-offline-sync-logout",
+    "allow-offline-sync-now",
+    "allow-read-scale-weight",
+    "allow-tare-scale",
+    "allow-update-customer-display",
+    "allow-clear-customer-display",
+    "allow-list-monitors",
+    "allow-toggle-secondary-display",
+    "allow-list-barcode-devices",
+    "allow-start-barcode-listener",
+];
 const MAIN_WINDOW_LABEL: &str = "main";
 const CUSTOMER_DISPLAY_LABEL: &str = "customer-display";
 const SQLITE_DB_FILE_NAME: &str = "fahinex-pos.db";
@@ -68,7 +107,7 @@ const TRAY_QUIT_ID: &str = "quit";
 
 #[cfg(target_os = "windows")]
 const LOW_SPEC_WEBVIEW2_ARGS: &str =
-    "--disable-gpu --disable-site-isolation-trials --enable-aggressive-domstorage-flushing";
+    "--disable-gpu --enable-aggressive-domstorage-flushing";
 
 pub(crate) struct AppState {
     pub(crate) config_path: PathBuf,
@@ -102,24 +141,25 @@ fn dynamic_origin_pattern(server_url: &str) -> Result<Option<String>, String> {
     }
     if scheme == "https" && parsed.port().is_none() {
         let host_lower = host.to_ascii_lowercase();
-        if host_lower.ends_with(".ts.net") || host_lower.ends_with(".fahinex.com") {
+        if host_lower.ends_with(".fahinex.com") {
             return Ok(None);
         }
     }
     Ok(Some(format!("{origin}/*")))
 }
 
-fn static_capability_permissions() -> Result<Vec<String>, String> {
-    let parsed: serde_json::Value = serde_json::from_str(STATIC_CAPABILITY_JSON)
-        .map_err(|err| format!("Gagal mem-parsing desktop-pos.json: {err}"))?;
-    let arr = parsed
-        .get("permissions")
-        .and_then(|v| v.as_array())
-        .ok_or_else(|| "Daftar permissions desktop-pos.json tidak ditemukan.".to_string())?;
-    Ok(arr
-        .iter()
-        .filter_map(|v| v.as_str().map(ToString::to_string))
-        .collect())
+fn is_local_bundled_origin(url: &Url) -> bool {
+    let scheme = url.scheme();
+    let host = url.host_str().unwrap_or("");
+    (scheme == "tauri" && host.eq_ignore_ascii_case("localhost"))
+        || (scheme == "http" && host.eq_ignore_ascii_case("tauri.localhost"))
+        || (scheme == "https" && host.eq_ignore_ascii_case("tauri.localhost"))
+}
+
+fn normalized_origin(raw: &str) -> Result<String, String> {
+    let normalized = config::validate_and_normalize_server_url(raw)?;
+    let parsed = Url::parse(&normalized).map_err(|err| format!("URL server tidak valid: {err}"))?;
+    Ok(parsed.origin().ascii_serialization())
 }
 
 fn register_dynamic_server_capability(
@@ -145,14 +185,6 @@ fn register_dynamic_server_capability(
         return;
     }
 
-    let permissions = match static_capability_permissions() {
-        Ok(list) => list,
-        Err(err) => {
-            logger.warn("capability", &err);
-            return;
-        }
-    };
-
     let sanitized_id: String = pattern
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
@@ -162,7 +194,7 @@ fn register_dynamic_server_capability(
         .window(MAIN_WINDOW_LABEL)
         .local(false)
         .remote(pattern.clone());
-    for perm in permissions {
+    for &perm in DYNAMIC_REMOTE_OPERATIONAL_PERMISSIONS {
         builder = builder.permission(perm);
     }
 
@@ -253,28 +285,59 @@ fn to_hw_scale_protocol(proto: ScaleProtocol) -> pos_hardware::ScaleProtocol {
     }
 }
 
-fn is_pin_configured_safe(kiosk_pin: &KioskPinManager, logger: &RotatingFileLogger) -> bool {
+/// Resolves whether a Kiosk Exit PIN is active for security-guard checks.
+/// Fails closed if `expected_enabled` is `true` and the OS keyring vault errors;
+/// falls back to `false` only when no PIN was previously enabled (fresh headless Linux).
+fn resolve_pin_configured_for_guard(
+    kiosk_pin: &KioskPinManager,
+    expected_enabled: bool,
+    logger: &RotatingFileLogger,
+) -> Result<bool, String> {
     match kiosk_pin.is_configured() {
-        Ok(configured) => configured,
+        Ok(configured) => Ok(configured),
         Err(err) => {
-            logger.warn(
-                "kiosk_pin",
-                &format!("Vault PIN tidak tersedia, fallback ke non-PIN agar operator tidak terkunci: {err}"),
-            );
-            false
+            if expected_enabled {
+                logger.warn(
+                    "kiosk_pin",
+                    &format!("Vault PIN tidak tersedia saat PIN aktif (fail-closed): {err}"),
+                );
+                Err(
+                    "Vault PIN kiosk tidak dapat diakses padahal proteksi PIN aktif. Pulihkan akses keyring OS sebelum keluar dari mode kiosk."
+                        .to_string(),
+                )
+            } else {
+                logger.warn(
+                    "kiosk_pin",
+                    &format!("Vault PIN tidak tersedia, fallback ke non-PIN agar operator tidak terkunci: {err}"),
+                );
+                Ok(false)
+            }
         }
     }
+}
+
+fn is_pin_configured_safe(
+    kiosk_pin: &KioskPinManager,
+    expected_enabled: bool,
+    logger: &RotatingFileLogger,
+) -> bool {
+    resolve_pin_configured_for_guard(kiosk_pin, expected_enabled, logger)
+        .unwrap_or(expected_enabled)
 }
 
 fn verify_kiosk_exit_if_required(
     kiosk_active: bool,
     next_kiosk_enabled: bool,
+    pin_expected_enabled: bool,
     pin: Option<&str>,
     kiosk_pin: &KioskPinManager,
     logger: &RotatingFileLogger,
 ) -> Result<(), String> {
-    if kiosk_active && !next_kiosk_enabled && is_pin_configured_safe(kiosk_pin, logger) {
-        kiosk_pin.verify_against_stored_at(pin, Instant::now())?;
+    if kiosk_active && !next_kiosk_enabled {
+        let configured = resolve_pin_configured_for_guard(kiosk_pin, pin_expected_enabled, logger)?;
+        if configured {
+            kiosk_pin.verify_against_stored_at(pin, Instant::now())?;
+        }
     }
     Ok(())
 }
@@ -294,8 +357,12 @@ fn verify_kiosk_config_change_if_required(
     kiosk_pin: &KioskPinManager,
     logger: &RotatingFileLogger,
 ) -> Result<(), String> {
-    if is_kiosk_lock_weakened(prev, next) && is_pin_configured_safe(kiosk_pin, logger) {
-        kiosk_pin.verify_against_stored_at(pin, Instant::now())?;
+    if is_kiosk_lock_weakened(prev, next) {
+        let configured =
+            resolve_pin_configured_for_guard(kiosk_pin, prev.kiosk_pin_enabled, logger)?;
+        if configured {
+            kiosk_pin.verify_against_stored_at(pin, Instant::now())?;
+        }
     }
     Ok(())
 }
@@ -487,8 +554,29 @@ fn save_desktop_config(
         .map(|cfg| cfg.clone())
         .map_err(|_| "Gagal mengunci state konfigurasi desktop.".to_string())?;
 
-    if is_kiosk_lock_weakened(&prev_cfg, &config)
-        && is_pin_configured_safe(&state.kiosk_pin, &state.logger)
+    let mut sanitized = config;
+    // CRIT-01: Never persist IPC-supplied updater endpoints or public keys.
+    sanitized.updater_endpoints = Vec::new();
+    sanitized.updater_pubkey = String::new();
+    // Preserve kiosk_pin_enabled; only set_kiosk_pin / clear_kiosk_pin may mutate it.
+    sanitized.kiosk_pin_enabled = prev_cfg.kiosk_pin_enabled;
+
+    let is_local = window
+        .url()
+        .map(|u| is_local_bundled_origin(&u))
+        .unwrap_or(false);
+    if !is_local {
+        // Only the bundled local launcher may repoint server_url or OS autostart.
+        sanitized.server_url = prev_cfg.server_url.clone();
+        sanitized.autostart_enabled = prev_cfg.autostart_enabled;
+    }
+
+    if is_kiosk_lock_weakened(&prev_cfg, &sanitized)
+        && resolve_pin_configured_for_guard(
+            &state.kiosk_pin,
+            prev_cfg.kiosk_pin_enabled,
+            &state.logger,
+        )?
     {
         return Err(
             "Mode Kiosk aktif dan dilindungi PIN. Gunakan tombol Keluar Kiosk (Ctrl+Shift+K) dengan PIN sebelum menonaktifkan atau melemahkan proteksi kiosk."
@@ -496,7 +584,7 @@ fn save_desktop_config(
         );
     }
 
-    let saved = config::save_config_to_path(&state.config_path, &config)?;
+    let saved = config::save_config_to_path(&state.config_path, &sanitized)?;
     let updated_profile = system::collect_system_profile(saved.low_spec_mode);
 
     {
@@ -522,7 +610,11 @@ fn save_desktop_config(
         &state.logger,
     );
 
-    let pin_configured = is_pin_configured_safe(&state.kiosk_pin, &state.logger);
+    let pin_configured = is_pin_configured_safe(
+        &state.kiosk_pin,
+        saved.kiosk_pin_enabled,
+        &state.logger,
+    );
     let _ = kiosk::apply_kiosk_to_window(&window, &saved, pin_configured);
 
     if saved.customer_display_mode != CustomerDisplayMode::SecondaryWindow {
@@ -546,6 +638,7 @@ async fn check_server_health(server_url: String) -> Result<ServerHealthResult, S
 
     tauri::async_runtime::spawn_blocking(move || {
         let agent = ureq::AgentBuilder::new()
+            .redirects(0)
             .timeout_connect(HEALTH_TIMEOUT)
             .timeout_read(HEALTH_TIMEOUT)
             .timeout_write(HEALTH_TIMEOUT)
@@ -626,14 +719,15 @@ fn open_desktop_launcher(
     window: WebviewWindow,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    let kiosk_active = state
+    let (kiosk_active, pin_expected) = state
         .config
         .lock()
-        .map(|cfg| cfg.kiosk_mode)
+        .map(|cfg| (cfg.kiosk_mode, cfg.kiosk_pin_enabled))
         .map_err(|_| "Gagal membaca konfigurasi kiosk desktop.".to_string())?;
     verify_kiosk_exit_if_required(
         kiosk_active,
         false,
+        pin_expected,
         pin.as_deref(),
         &state.kiosk_pin,
         &state.logger,
@@ -792,7 +886,8 @@ fn get_kiosk_state(
         .map(|c| c.clone())
         .map_err(|_| "Gagal membaca konfigurasi kiosk desktop.".to_string())?;
     let is_fullscreen = window.is_fullscreen().unwrap_or(cfg.kiosk_mode);
-    let pin_configured = is_pin_configured_safe(&state.kiosk_pin, &state.logger);
+    let pin_configured =
+        is_pin_configured_safe(&state.kiosk_pin, cfg.kiosk_pin_enabled, &state.logger);
     Ok(kiosk::state_from_config(&cfg, is_fullscreen, pin_configured))
 }
 
@@ -841,7 +936,8 @@ fn set_kiosk_mode(
         *current = saved.clone();
     }
 
-    let pin_configured = is_pin_configured_safe(&state.kiosk_pin, &state.logger);
+    let pin_configured =
+        is_pin_configured_safe(&state.kiosk_pin, saved.kiosk_pin_enabled, &state.logger);
     kiosk::apply_kiosk_to_window(&window, &saved, pin_configured)
 }
 
@@ -859,6 +955,13 @@ fn set_kiosk_pin(
     let res = state
         .kiosk_pin
         .set_pin(current_pin.as_deref(), &new_pin, kiosk_active)?;
+    if let Ok(mut guard) = state.config.lock() {
+        let mut updated = guard.clone();
+        updated.kiosk_pin_enabled = true;
+        if let Ok(saved) = config::save_config_to_path(&state.config_path, &updated) {
+            *guard = saved;
+        }
+    }
     state.logger.info("kiosk_pin", "PIN keluar kiosk diperbarui.");
     Ok(res)
 }
@@ -871,6 +974,13 @@ fn clear_kiosk_pin(current_pin: String, state: State<'_, AppState>) -> Result<Ki
         .map(|cfg| cfg.kiosk_mode)
         .map_err(|_| "Gagal membaca state kiosk desktop.".to_string())?;
     let res = state.kiosk_pin.clear_pin(&current_pin, kiosk_active)?;
+    if let Ok(mut guard) = state.config.lock() {
+        let mut updated = guard.clone();
+        updated.kiosk_pin_enabled = false;
+        if let Ok(saved) = config::save_config_to_path(&state.config_path, &updated) {
+            *guard = saved;
+        }
+    }
     state.logger.info("kiosk_pin", "PIN keluar kiosk dihapus.");
     Ok(res)
 }
@@ -881,14 +991,15 @@ fn exit_app_with_pin(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    let kiosk_active = state
+    let (kiosk_active, pin_expected) = state
         .config
         .lock()
-        .map(|cfg| cfg.kiosk_mode)
+        .map(|cfg| (cfg.kiosk_mode, cfg.kiosk_pin_enabled))
         .map_err(|_| "Gagal membaca state kiosk desktop.".to_string())?;
     verify_kiosk_exit_if_required(
         kiosk_active,
         false,
+        pin_expected,
         pin.as_deref(),
         &state.kiosk_pin,
         &state.logger,
@@ -1060,9 +1171,21 @@ async fn offline_sync_exchange_grant(
     code: String,
     state: State<'_, AppState>,
 ) -> Result<OfflineSyncLoginResult, String> {
+    let configured_url = state
+        .config
+        .lock()
+        .map(|cfg| cfg.server_url.clone())
+        .map_err(|_| "Gagal membaca konfigurasi server desktop.".to_string())?;
+    let expected_origin = normalized_origin(&configured_url)?;
+    let supplied_origin = normalized_origin(&server_url)?;
+    if expected_origin != supplied_origin {
+        return Err(
+            "Origin server penukaran grant tidak cocok dengan server desktop terkonfigurasi."
+                .to_string(),
+        );
+    }
     let sync = state.sync.clone();
-    let app_url = server_url.clone();
-    tauri::async_runtime::spawn_blocking(move || sync.exchange_desktop_grant(&app_url, &code))
+    tauri::async_runtime::spawn_blocking(move || sync.exchange_desktop_grant(&configured_url, &code))
         .await
         .map_err(|err| format!("Task offline_sync_exchange_grant gagal: {err}"))?
 }
@@ -1417,12 +1540,13 @@ fn setup_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             TRAY_KIOSK_ID => {
                 if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
                     let state = app.state::<AppState>();
-                    let pin_configured = is_pin_configured_safe(&state.kiosk_pin, &state.logger);
-                    let currently_kiosk = state
+                    let (currently_kiosk, pin_expected) = state
                         .config
                         .lock()
-                        .map(|cfg| cfg.kiosk_mode)
-                        .unwrap_or(false);
+                        .map(|cfg| (cfg.kiosk_mode, cfg.kiosk_pin_enabled))
+                        .unwrap_or((false, false));
+                    let pin_configured =
+                        is_pin_configured_safe(&state.kiosk_pin, pin_expected, &state.logger);
 
                     if currently_kiosk && pin_configured {
                         dispatch_kiosk_exit_request(app, "kiosk");
@@ -1454,12 +1578,13 @@ fn setup_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             TRAY_SETTINGS_ID => {
                 if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
                     let state = app.state::<AppState>();
-                    let currently_kiosk = state
+                    let (currently_kiosk, pin_expected) = state
                         .config
                         .lock()
-                        .map(|cfg| cfg.kiosk_mode)
-                        .unwrap_or(false);
-                    let pin_configured = is_pin_configured_safe(&state.kiosk_pin, &state.logger);
+                        .map(|cfg| (cfg.kiosk_mode, cfg.kiosk_pin_enabled))
+                        .unwrap_or((false, false));
+                    let pin_configured =
+                        is_pin_configured_safe(&state.kiosk_pin, pin_expected, &state.logger);
                     if currently_kiosk && pin_configured {
                         dispatch_kiosk_exit_request(app, "settings");
                         return;
@@ -1472,12 +1597,13 @@ fn setup_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             }
             TRAY_QUIT_ID => {
                 let state = app.state::<AppState>();
-                let currently_kiosk = state
+                let (currently_kiosk, pin_expected) = state
                     .config
                     .lock()
-                    .map(|cfg| cfg.kiosk_mode)
-                    .unwrap_or(false);
-                let pin_configured = is_pin_configured_safe(&state.kiosk_pin, &state.logger);
+                    .map(|cfg| (cfg.kiosk_mode, cfg.kiosk_pin_enabled))
+                    .unwrap_or((false, false));
+                let pin_configured =
+                    is_pin_configured_safe(&state.kiosk_pin, pin_expected, &state.logger);
 
                 if currently_kiosk && pin_configured {
                     dispatch_kiosk_exit_request(app, "quit");
@@ -1526,11 +1652,17 @@ pub fn run() {
                     let app_handle = window.app_handle();
                     let state = app_handle.state::<AppState>();
                     let exiting = state.app_exiting.load(Ordering::SeqCst);
-                    let pin_configured = is_pin_configured_safe(&state.kiosk_pin, &state.logger);
                     let should_block = state
                         .config
                         .lock()
-                        .map(|cfg| kiosk::should_block_close(&cfg, pin_configured, exiting))
+                        .map(|cfg| {
+                            let pin_configured = is_pin_configured_safe(
+                                &state.kiosk_pin,
+                                cfg.kiosk_pin_enabled,
+                                &state.logger,
+                            );
+                            kiosk::should_block_close(&cfg, pin_configured, exiting)
+                        })
                         .unwrap_or(false);
                     if should_block {
                         api.prevent_close();
@@ -1619,7 +1751,11 @@ pub fn run() {
             let catalog = OfflineCatalogStore::new(db.clone(), outbox.clone());
             let sync = OfflineSyncEngine::new(catalog.clone(), session_path);
             let kiosk_pin = KioskPinManager::new(sync.vault().clone());
-            let pin_configured = is_pin_configured_safe(&kiosk_pin, &logger);
+            let pin_configured = is_pin_configured_safe(
+                &kiosk_pin,
+                initial_config.kiosk_pin_enabled,
+                &logger,
+            );
             let sync_for_bg = sync.clone();
 
             let config_for_window = initial_config.clone();
@@ -1801,17 +1937,52 @@ mod tests {
         let build_rs = std::fs::read_to_string(manifest_dir.join("build.rs")).unwrap();
         let cap_json =
             std::fs::read_to_string(manifest_dir.join("capabilities/desktop-pos.json")).unwrap();
+        let local_cap_json =
+            std::fs::read_to_string(manifest_dir.join("capabilities/desktop-pos-local.json"))
+                .unwrap();
         let lib_rs = std::fs::read_to_string(manifest_dir.join("src/lib.rs")).unwrap();
 
         let cap_val: serde_json::Value = serde_json::from_str(&cap_json).unwrap();
-        let cap_cmds: BTreeSet<String> = cap_val["permissions"]
+        let local_cap_val: serde_json::Value = serde_json::from_str(&local_cap_json).unwrap();
+
+        // Ensure wildcard Tailscale remote origin is removed and local-only commands are isolated.
+        let remote_urls: Vec<&str> = cap_val["remote"]["urls"]
             .as_array()
             .unwrap()
             .iter()
             .filter_map(|v| v.as_str())
-            .filter_map(|s| s.strip_prefix("allow-"))
-            .map(|s| s.replace('-', "_"))
             .collect();
+        assert!(
+            !remote_urls.contains(&"https://*.ts.net/*"),
+            "wildcard https://*.ts.net/* must not be in remote.urls"
+        );
+        assert!(
+            local_cap_val.get("remote").is_none(),
+            "desktop-pos-local.json must not expose remote origins"
+        );
+
+        let extract_cmds = |val: &serde_json::Value| -> BTreeSet<String> {
+            val["permissions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|v| v.as_str())
+                .filter_map(|s| s.strip_prefix("allow-"))
+                .map(|s| s.replace('-', "_"))
+                .collect()
+        };
+
+        let remote_cmds = extract_cmds(&cap_val);
+        let local_cmds = extract_cmds(&local_cap_val);
+        for local_cmd in &local_cmds {
+            assert!(
+                !remote_cmds.contains(local_cmd),
+                "local-only command '{local_cmd}' must not appear in desktop-pos.json"
+            );
+        }
+
+        let mut cap_cmds = remote_cmds;
+        cap_cmds.extend(local_cmds);
 
         let start = build_rs.find(".commands(&[").unwrap();
         let end = build_rs[start..].find("])").unwrap() + start;
@@ -1822,7 +1993,10 @@ mod tests {
             .map(|(_, s)| s.to_string())
             .collect();
 
-        assert_eq!(build_cmds, cap_cmds, "build.rs and desktop-pos.json must match");
+        assert_eq!(
+            build_cmds, cap_cmds,
+            "build.rs and union(desktop-pos.json, desktop-pos-local.json) must match"
+        );
 
         let handler_start = lib_rs.find("tauri::generate_handler![").unwrap();
         let handler_end = lib_rs[handler_start..].find("])").unwrap() + handler_start;
@@ -1849,15 +2023,27 @@ mod tests {
         mgr.set_pin(None, "2468", false).unwrap();
 
         // Rejects exit without PIN or with wrong PIN
-        assert!(verify_kiosk_exit_if_required(true, false, None, &mgr, &logger).is_err());
-        assert!(verify_kiosk_exit_if_required(true, false, Some("9999"), &mgr, &logger).is_err());
+        assert!(verify_kiosk_exit_if_required(true, false, true, None, &mgr, &logger).is_err());
+        assert!(
+            verify_kiosk_exit_if_required(true, false, true, Some("9999"), &mgr, &logger).is_err()
+        );
         // Allows exit with valid PIN
-        assert!(verify_kiosk_exit_if_required(true, false, Some("2468"), &mgr, &logger).is_ok());
+        assert!(
+            verify_kiosk_exit_if_required(true, false, true, Some("2468"), &mgr, &logger).is_ok()
+        );
 
-        // Missing Linux Secret Service vault must NOT trap operator inside fullscreen kiosk
+        // Fresh headless Linux without previously enabled PIN still degrades gracefully.
         let failing_mgr = KioskPinManager::new(Arc::new(FailingVault));
-        assert!(!is_pin_configured_safe(&failing_mgr, &logger));
-        assert!(verify_kiosk_exit_if_required(true, false, None, &failing_mgr, &logger).is_ok());
+        assert!(!is_pin_configured_safe(&failing_mgr, false, &logger));
+        assert!(
+            verify_kiosk_exit_if_required(true, false, false, None, &failing_mgr, &logger).is_ok()
+        );
+
+        // Fail-closed when PIN was previously enabled and vault becomes unavailable.
+        assert!(is_pin_configured_safe(&failing_mgr, true, &logger));
+        assert!(
+            verify_kiosk_exit_if_required(true, false, true, None, &failing_mgr, &logger).is_err()
+        );
 
         let _ = std::fs::remove_dir_all(&log_dir);
     }
@@ -1927,9 +2113,13 @@ mod tests {
         assert!(verify_kiosk_config_change_if_required(&locked, &benign, None, &mgr, &logger).is_ok());
 
         // Opening launcher while kiosk + PIN are active requires valid PIN
-        assert!(verify_kiosk_exit_if_required(true, false, None, &mgr, &logger).is_err());
-        assert!(verify_kiosk_exit_if_required(true, false, Some("1111"), &mgr, &logger).is_err());
-        assert!(verify_kiosk_exit_if_required(true, false, Some("2468"), &mgr, &logger).is_ok());
+        assert!(verify_kiosk_exit_if_required(true, false, true, None, &mgr, &logger).is_err());
+        assert!(
+            verify_kiosk_exit_if_required(true, false, true, Some("1111"), &mgr, &logger).is_err()
+        );
+        assert!(
+            verify_kiosk_exit_if_required(true, false, true, Some("2468"), &mgr, &logger).is_ok()
+        );
 
         let _ = std::fs::remove_dir_all(&log_dir);
     }
@@ -1985,7 +2175,10 @@ mod tests {
         assert_eq!(dynamic_origin_pattern("http://localhost:3000").unwrap(), None);
         assert_eq!(dynamic_origin_pattern("http://127.0.0.1:3000/").unwrap(), None);
         assert_eq!(dynamic_origin_pattern("https://pos.fahinex.com").unwrap(), None);
-        assert_eq!(dynamic_origin_pattern("https://warung.ts.net/app").unwrap(), None);
+        assert_eq!(
+            dynamic_origin_pattern("https://warung.ts.net/app").unwrap(),
+            Some("https://warung.ts.net/*".to_string())
+        );
 
         assert_eq!(
             dynamic_origin_pattern("http://192.168.1.25:3000").unwrap(),

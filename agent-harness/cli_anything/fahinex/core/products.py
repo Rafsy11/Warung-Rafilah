@@ -6,8 +6,13 @@ import csv
 from datetime import datetime
 import os
 from typing import Any
+from urllib.parse import quote
 
 from cli_anything.fahinex.utils.api_backend import FahinexClient
+
+
+def _encode_product_id(product_id: str) -> str:
+    return quote(str(product_id).strip(), safe="")
 
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -79,18 +84,20 @@ def update_product(
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Update product fields via PATCH /api/products/[id] (owner-only)."""
+    encoded_id = _encode_product_id(product_id)
     if dry_run:
-        return {"dry_run": True, "method": "PATCH", "path": f"/api/products/{product_id}", "payload": patch}
-    data = client.patch(f"/api/products/{product_id}", json_body=patch)
+        return {"dry_run": True, "method": "PATCH", "path": f"/api/products/{encoded_id}", "payload": patch}
+    data = client.patch(f"/api/products/{encoded_id}", json_body=patch)
     client.session.record_action(f"product update {product_id}")
     return data
 
 
 def delete_product(client: FahinexClient, product_id: str, *, dry_run: bool = False) -> dict[str, Any]:
     """Soft-delete a product via DELETE /api/products/[id] (owner-only)."""
+    encoded_id = _encode_product_id(product_id)
     if dry_run:
-        return {"dry_run": True, "method": "DELETE", "path": f"/api/products/{product_id}"}
-    data = client.delete(f"/api/products/{product_id}")
+        return {"dry_run": True, "method": "DELETE", "path": f"/api/products/{encoded_id}"}
+    data = client.delete(f"/api/products/{encoded_id}")
     client.session.record_action(f"product delete {product_id}")
     return data
 
@@ -122,12 +129,12 @@ def procurement_list(client: FahinexClient) -> dict[str, Any]:
 
 def list_pricing_tiers(client: FahinexClient, product_id: str) -> dict[str, Any]:
     """List wholesale pricing tiers for a product via GET /api/products/[id]/tiers."""
-    return client.get(f"/api/products/{product_id}/tiers")
+    return client.get(f"/api/products/{_encode_product_id(product_id)}/tiers")
 
 
 def price_history(client: FahinexClient, product_id: str) -> dict[str, Any]:
     """Fetch sell/cost price change history for a product via GET /api/products/[id]/price-history (owner-only)."""
-    return client.get(f"/api/products/{product_id}/price-history")
+    return client.get(f"/api/products/{_encode_product_id(product_id)}/price-history")
 
 
 def import_products_csv(

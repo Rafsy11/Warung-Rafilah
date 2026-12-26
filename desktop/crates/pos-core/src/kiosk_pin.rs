@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 pub const KIOSK_PIN_MIN_LEN: usize = 4;
 pub const KIOSK_PIN_MAX_LEN: usize = 32;
-pub const KIOSK_PIN_PBKDF2_ROUNDS: u32 = 100_000;
+pub const KIOSK_PIN_PBKDF2_ROUNDS: u32 = 600_000;
 pub const KIOSK_PIN_MAX_ATTEMPTS: u32 = 5;
 pub const KIOSK_PIN_LOCKOUT_SECS: u64 = 30;
 const SALT_LEN_BYTES: usize = 16;
@@ -319,10 +319,22 @@ mod tests {
         let h1 = hash_pin("2580").unwrap();
         let h2 = hash_pin("2580").unwrap();
         assert_ne!(h1, h2);
-        assert!(h1.starts_with("pbkdf2_sha256$100000$"));
+        assert!(h1.starts_with("pbkdf2_sha256$600000$"));
         assert!(verify_pin_hash("2580", &h1).unwrap());
         assert!(!verify_pin_hash("2581", &h1).unwrap());
         assert!(!verify_pin_hash("258", &h1).unwrap());
+
+        // Legacy 100,000-round hashes must remain verifiable for seamless upgrade.
+        let salt = [0x42u8; SALT_LEN_BYTES];
+        let mut dk = [0u8; DK_LEN_BYTES];
+        pbkdf2::<Hmac<Sha256>>(b"2580", &salt, 100_000, &mut dk).unwrap();
+        let legacy_hash = format!(
+            "{HASH_SCHEME_PREFIX}$100000${}${}",
+            hex_encode(&salt),
+            hex_encode(&dk)
+        );
+        assert!(verify_pin_hash("2580", &legacy_hash).unwrap());
+        assert!(!verify_pin_hash("9999", &legacy_hash).unwrap());
     }
 
     #[test]

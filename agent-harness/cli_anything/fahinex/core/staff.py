@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import quote
 
 from cli_anything.fahinex.utils.api_backend import FahinexClient
 
@@ -56,13 +57,14 @@ def update_staff(
         raise ValueError("Minimal satu field pembaruan karyawan harus diberikan.")
     if "role" in patch and patch["role"] not in VALID_STAFF_ROLES:
         raise ValueError(f"Role tidak didukung: {patch['role']}. Gunakan salah satu dari {VALID_STAFF_ROLES}.")
+    encoded_id = quote(str(staff_id).strip(), safe="")
     if dry_run:
         return {
             "dry_run": True,
             "method": "PATCH",
-            "path": f"/api/staff/{staff_id}",
+            "path": f"/api/staff/{encoded_id}",
             "payload": patch,
         }
-    data = client.patch(f"/api/staff/{staff_id}", json_body=patch)
+    data = client.patch(f"/api/staff/{encoded_id}", json_body=patch)
     client.session.record_action(f"staff update {staff_id}")
     return data

@@ -5,6 +5,14 @@ Requires=docker.service
 
 [Service]
 Type=oneshot
+User=fahinex-backup
+Group=fahinex-backup
 WorkingDirectory=/opt/fahinex-pos
 EnvironmentFile=-/opt/fahinex-pos/.env
 ExecStart=/usr/bin/env bash /opt/fahinex-pos/scripts/backup-db-scheduled.sh
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/opt/fahinex-pos/backups
+UMask=0077

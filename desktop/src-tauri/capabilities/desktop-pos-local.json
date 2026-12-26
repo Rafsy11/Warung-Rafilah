@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "desktop-pos-local",
+  "description": "Host-privileged local-only capabilities restricted to the bundled Fahinex POS desktop launcher and UI",
+  "windows": ["main", "customer-display"],
+  "local": true,
+  "permissions": [
+    "allow-set-autostart-enabled",
+    "allow-set-kiosk-pin",
+    "allow-clear-kiosk-pin",
+    "allow-exit-app-with-pin",
+    "allow-get-log-diagnostics"
+  ]
+}

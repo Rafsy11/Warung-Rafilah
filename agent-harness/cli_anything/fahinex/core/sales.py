@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from typing import Any
+from urllib.parse import quote
 
 from cli_anything.fahinex.core.reports import validate_not_future_wib_date
 from cli_anything.fahinex.utils.api_backend import FahinexClient
@@ -16,7 +17,7 @@ def list_sales(client: FahinexClient, *, date: str | None = None, limit: int = 5
 
 def get_sale(client: FahinexClient, sale_id: str) -> dict[str, Any]:
     """Get sale detail and receipt snapshot via GET /api/sales/[id]."""
-    return client.get(f"/api/sales/{sale_id}")
+    return client.get(f"/api/sales/{quote(str(sale_id).strip(), safe='')}")
 
 
 def daily_summary(client: FahinexClient, *, date: str | None = None) -> dict[str, Any]:

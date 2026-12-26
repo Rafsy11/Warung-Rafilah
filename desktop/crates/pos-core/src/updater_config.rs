@@ -81,38 +81,42 @@ pub fn validate_updater_endpoint(raw: &str) -> Result<Url, String> {
     validate_updater_endpoint_with_mode(raw, cfg!(debug_assertions))
 }
 
-/// Resolves non-secret updater endpoints and public key from `DesktopConfig` with
-/// build-time/runtime environment fallbacks (`FAHINEX_UPDATER_ENDPOINTS`,
-/// `TAURI_SIGNING_PUBLIC_KEY`, `FAHINEX_UPDATER_PUBKEY`).
+/// Resolves non-secret updater endpoints and public key strictly from compile-time
+/// build values (`FAHINEX_UPDATER_ENDPOINTS`, `TAURI_SIGNING_PUBLIC_KEY`).
+///
+/// Runtime `DesktopConfig` fields (`updater_endpoints`, `updater_pubkey`) are
+/// intentionally ignored so IPC callers cannot redirect updates or swap the signing
+/// key. Environment variable fallbacks are permitted ONLY when `allow_local_http`
+/// is `true` (debug builds and isolated tests) and compile-time values are unset.
 pub fn resolve_updater_config_with_env(
-    config: &DesktopConfig,
-    env_endpoints: Option<&str>,
+    _config: &DesktopConfig,
+    build_endpoints: Option<&str>,
     build_pubkey: Option<&str>,
+    env_endpoints: Option<&str>,
     env_pubkey: Option<&str>,
     allow_local_http: bool,
 ) -> Result<Option<ResolvedUpdaterConfig>, String> {
-    let raw_endpoints: Vec<String> = if !config.updater_endpoints.is_empty() {
-        config
-            .updater_endpoints
-            .iter()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect()
-    } else {
-        env_endpoints
-            .unwrap_or("")
+    let parse_endpoints = |raw: Option<&str>| -> Vec<String> {
+        raw.unwrap_or("")
             .split(',')
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .collect()
     };
 
-    let pubkey = if !config.updater_pubkey.trim().is_empty() {
-        config.updater_pubkey.trim().to_string()
-    } else if let Some(pk) = build_pubkey.map(str::trim).filter(|s| !s.is_empty()) {
+    let mut raw_endpoints = parse_endpoints(build_endpoints);
+    if raw_endpoints.is_empty() && allow_local_http {
+        raw_endpoints = parse_endpoints(env_endpoints);
+    }
+
+    let pubkey = if let Some(pk) = build_pubkey.map(str::trim).filter(|s| !s.is_empty()) {
         pk.to_string()
-    } else if let Some(pk) = env_pubkey.map(str::trim).filter(|s| !s.is_empty()) {
-        pk.to_string()
+    } else if allow_local_http {
+        env_pubkey
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("")
+            .to_string()
     } else {
         String::new()
     };
@@ -133,21 +137,27 @@ pub fn resolve_updater_config_with_env(
 }
 
 pub fn resolve_updater_config(config: &DesktopConfig) -> Result<Option<ResolvedUpdaterConfig>, String> {
-    let runtime_endpoints = std::env::var("FAHINEX_UPDATER_ENDPOINTS")
-        .ok()
-        .filter(|s| !s.trim().is_empty());
     let build_endpoints = option_env!("FAHINEX_UPDATER_ENDPOINTS")
         .map(str::trim)
         .filter(|s| !s.is_empty());
-    let effective_endpoints = runtime_endpoints.as_deref().or(build_endpoints);
+    let build_pubkey = option_env!("TAURI_SIGNING_PUBLIC_KEY")
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
 
-    let env_pubkey = std::env::var("FAHINEX_UPDATER_PUBKEY").ok();
-    let build_pubkey = option_env!("TAURI_SIGNING_PUBLIC_KEY");
+    let (env_endpoints, env_pubkey) = if cfg!(debug_assertions) {
+        (
+            std::env::var("FAHINEX_UPDATER_ENDPOINTS").ok(),
+            std::env::var("FAHINEX_UPDATER_PUBKEY").ok(),
+        )
+    } else {
+        (None, None)
+    };
 
     resolve_updater_config_with_env(
         config,
-        effective_endpoints,
+        build_endpoints,
         build_pubkey,
+        env_endpoints.as_deref(),
         env_pubkey.as_deref(),
         cfg!(debug_assertions),
     )
@@ -194,55 +204,75 @@ mod tests {
     fn resolves_unconfigured_as_none_without_error() {
         let cfg = DesktopConfig::default();
         let resolved =
-            resolve_updater_config_with_env(&cfg, None, None, None, false).expect("no error");
+            resolve_updater_config_with_env(&cfg, None, None, None, None, false).expect("no error");
         assert!(resolved.is_none());
 
-        let partial = DesktopConfig {
-            updater_endpoints: vec!["https://releases.fahinex.com/latest.json".to_string()],
+        let attacker_cfg = DesktopConfig {
+            updater_endpoints: vec!["https://evil.example/latest.json".to_string()],
+            updater_pubkey: "ZXZpbC1wdWJrZXk=".to_string(),
             ..DesktopConfig::default()
         };
         assert!(
-            resolve_updater_config_with_env(&partial, None, None, None, false)
+            resolve_updater_config_with_env(&attacker_cfg, None, None, None, None, false)
                 .unwrap()
-                .is_none()
+                .is_none(),
+            "runtime DesktopConfig must never enable an unconfigured updater"
         );
     }
 
     #[test]
-    fn resolves_env_fallback_and_config_override() {
-        let empty_cfg = DesktopConfig::default();
-        let from_env = resolve_updater_config_with_env(
-            &empty_cfg,
-            Some("https://releases.fahinex.com/latest.json, https://cdn.fahinex.com/latest.json"),
-            Some("dW50cnVzdGVkIGNvbW1lbnQ6IGZhaGluZXg="),
-            None,
-            false,
-        )
-        .expect("valid env config")
-        .expect("configured");
-
-        assert_eq!(from_env.endpoints.len(), 2);
-        assert_eq!(from_env.pubkey, "dW50cnVzdGVkIGNvbW1lbnQ6IGZhaGluZXg=");
-
-        let custom_cfg = DesktopConfig {
-            updater_endpoints: vec!["https://mirror.fahinex.com/latest.json".to_string()],
-            updater_pubkey: "Y3VzdG9tLXB1YmtleQ==".to_string(),
+    fn release_mode_uses_only_compile_time_values_and_ignores_runtime_overrides() {
+        let attacker_cfg = DesktopConfig {
+            updater_endpoints: vec!["https://evil.example/latest.json".to_string()],
+            updater_pubkey: "ZXZpbC1wdWJrZXk=".to_string(),
             ..DesktopConfig::default()
         };
-        let from_cfg = resolve_updater_config_with_env(
-            &custom_cfg,
-            Some("https://releases.fahinex.com/latest.json"),
-            Some("dW50cnVzdGVk"),
-            None,
+
+        let resolved = resolve_updater_config_with_env(
+            &attacker_cfg,
+            Some("https://releases.fahinex.com/latest.json, https://cdn.fahinex.com/latest.json"),
+            Some("dW50cnVzdGVkIGNvbW1lbnQ6IGZhaGluZXg="),
+            Some("https://env-override.example/latest.json"),
+            Some("ZW52LXB1YmtleQ=="),
             false,
         )
-        .expect("valid cfg override")
+        .expect("valid compile-time config")
         .expect("configured");
 
+        assert_eq!(resolved.endpoints.len(), 2);
         assert_eq!(
-            from_cfg.endpoints[0].as_str(),
-            "https://mirror.fahinex.com/latest.json"
+            resolved.endpoints[0].as_str(),
+            "https://releases.fahinex.com/latest.json"
         );
-        assert_eq!(from_cfg.pubkey, "Y3VzdG9tLXB1YmtleQ==");
+        assert_eq!(resolved.pubkey, "dW50cnVzdGVkIGNvbW1lbnQ6IGZhaGluZXg=");
+
+        // Release mode must ignore env vars even when compile-time values are missing.
+        assert!(resolve_updater_config_with_env(
+            &attacker_cfg,
+            None,
+            None,
+            Some("https://env-override.example/latest.json"),
+            Some("ZW52LXB1YmtleQ=="),
+            false,
+        )
+        .unwrap()
+        .is_none());
+
+        // Debug mode may fall back to env vars when compile-time values are missing.
+        let debug_env = resolve_updater_config_with_env(
+            &attacker_cfg,
+            None,
+            None,
+            Some("http://127.0.0.1:8080/latest.json"),
+            Some("ZGVidWctcHVia2V5"),
+            true,
+        )
+        .expect("valid debug env")
+        .expect("configured in debug");
+        assert_eq!(
+            debug_env.endpoints[0].as_str(),
+            "http://127.0.0.1:8080/latest.json"
+        );
+        assert_eq!(debug_env.pubkey, "ZGVidWctcHVia2V5");
     }
 }

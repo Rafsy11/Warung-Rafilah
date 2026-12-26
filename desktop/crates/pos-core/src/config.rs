@@ -99,6 +99,8 @@ pub struct DesktopConfig {
     pub kiosk_hide_decorations: bool,
     #[serde(default = "default_true")]
     pub kiosk_shortcut_guard: bool,
+    #[serde(default)]
+    pub kiosk_pin_enabled: bool,
     #[serde(default = "default_true")]
     pub auto_update_enabled: bool,
     pub updater_endpoints: Vec<String>,
@@ -144,6 +146,7 @@ impl Default for DesktopConfig {
             kiosk_always_on_top: false,
             kiosk_hide_decorations: false,
             kiosk_shortcut_guard: true,
+            kiosk_pin_enabled: false,
             auto_update_enabled: true,
             updater_endpoints: Vec::new(),
             updater_pubkey: String::new(),
@@ -484,6 +487,7 @@ mod tests {
             kiosk_always_on_top: true,
             kiosk_hide_decorations: true,
             kiosk_shortcut_guard: true,
+            kiosk_pin_enabled: false,
             auto_update_enabled: false,
             updater_endpoints: vec![
                 " https://releases.fahinex.com/{{target}}/latest.json ".to_string(),

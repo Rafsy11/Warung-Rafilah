@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import quote
 
 from cli_anything.fahinex.utils.api_backend import FahinexClient
+
+
+def _encode_discount_id(discount_id: str) -> str:
+    return quote(str(discount_id).strip(), safe="")
 
 VALID_DISCOUNT_TYPES = ("global", "product")
 VALID_VALUE_TYPES = ("fixed", "percentage")
@@ -70,14 +75,15 @@ def update_discount(
         raise ValueError(f"value_type harus salah satu dari {VALID_VALUE_TYPES}.")
     if "discount_value" in patch and float(patch["discount_value"]) <= 0:
         raise ValueError("discount_value harus lebih besar dari 0.")
+    encoded_id = _encode_discount_id(discount_id)
     if dry_run:
         return {
             "dry_run": True,
             "method": "PUT",
-            "path": f"/api/discounts/{discount_id}",
+            "path": f"/api/discounts/{encoded_id}",
             "payload": patch,
         }
-    data = client.put(f"/api/discounts/{discount_id}", json_body=patch)
+    data = client.put(f"/api/discounts/{encoded_id}", json_body=patch)
     client.session.record_action(f"discount update {discount_id}")
     return data
 
@@ -89,8 +95,9 @@ def delete_discount(
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Delete a discount rule via DELETE /api/discounts/[id] (owner-only)."""
+    encoded_id = _encode_discount_id(discount_id)
     if dry_run:
-        return {"dry_run": True, "method": "DELETE", "path": f"/api/discounts/{discount_id}"}
-    data = client.delete(f"/api/discounts/{discount_id}")
+        return {"dry_run": True, "method": "DELETE", "path": f"/api/discounts/{encoded_id}"}
+    data = client.delete(f"/api/discounts/{encoded_id}")
     client.session.record_action(f"discount delete {discount_id}")
     return data

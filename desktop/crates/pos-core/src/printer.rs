@@ -198,16 +198,22 @@ fn print_via_spooler(bytes: &[u8], printer_name: &str) -> Result<NativePrintResu
     })
 }
 
-fn print_via_tcp(bytes: &[u8], host: &str, port: u16) -> Result<NativePrintResult, String> {
-    if host.is_empty() {
+const ALLOWED_TCP_PRINTER_PORT_MIN: u16 = 9100;
+const ALLOWED_TCP_PRINTER_PORT_MAX: u16 = 9109;
+
+fn validate_tcp_printer_target(host: &str, port: u16) -> Result<Vec<std::net::SocketAddr>, String> {
+    let trimmed_host = host.trim();
+    if trimmed_host.is_empty() {
         return Err("Host IP/nama printer LAN TCP belum diisi.".to_string());
     }
-    if port == 0 {
-        return Err("Port TCP printer tidak valid.".to_string());
+    if !(ALLOWED_TCP_PRINTER_PORT_MIN..=ALLOWED_TCP_PRINTER_PORT_MAX).contains(&port) {
+        return Err(format!(
+            "Port TCP printer '{port}' ditolak. Hanya port raw ESC/POS {ALLOWED_TCP_PRINTER_PORT_MIN}-{ALLOWED_TCP_PRINTER_PORT_MAX} yang diizinkan."
+        ));
     }
 
-    let target = format!("{host}:{port}");
-    let addrs: Vec<_> = target
+    let target = format!("{trimmed_host}:{port}");
+    let addrs: Vec<std::net::SocketAddr> = target
         .to_socket_addrs()
         .map_err(|err| format!("Gagal resolve alamat printer '{target}': {err}"))?
         .collect();
@@ -215,6 +221,24 @@ fn print_via_tcp(bytes: &[u8], host: &str, port: u16) -> Result<NativePrintResul
     if addrs.is_empty() {
         return Err(format!("Alamat printer '{target}' tidak menghasilkan IP valid."));
     }
+
+    for addr in &addrs {
+        match addr.ip() {
+            std::net::IpAddr::V4(v4) if v4.is_private() => {}
+            other => {
+                return Err(format!(
+                    "Alamat IP printer '{other}' ditolak. Printer TCP hanya diizinkan pada jaringan LAN privat (RFC1918)."
+                ));
+            }
+        }
+    }
+
+    Ok(addrs)
+}
+
+fn print_via_tcp(bytes: &[u8], host: &str, port: u16) -> Result<NativePrintResult, String> {
+    let target = format!("{}:{port}", host.trim());
+    let addrs = validate_tcp_printer_target(host, port)?;
 
     let mut last_err = None;
     let mut stream = None;
@@ -307,9 +331,7 @@ pub fn open_cash_drawer_sync(cfg: &DesktopConfig) -> Result<NativePrintResult, S
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Read;
     use std::net::TcpListener;
-    use std::thread;
 
     #[test]
     fn cash_drawer_command_matches_escpos_spec() {
@@ -354,18 +376,30 @@ mod tests {
     }
 
     #[test]
-    fn tcp_transport_writes_exact_raw_bytes_to_loopback() {
+    fn validates_tcp_printer_target_to_rfc1918_and_escpos_ports() {
+        let ok_addrs = validate_tcp_printer_target("192.168.1.50", 9100).expect("valid LAN printer");
+        assert_eq!(ok_addrs.len(), 1);
+        assert!(validate_tcp_printer_target("10.0.0.12", 9109).is_ok());
+        assert!(validate_tcp_printer_target("172.16.4.8", 9101).is_ok());
+
+        // Disallowed IPs (loopback, link-local metadata, public, unspecified)
+        assert!(validate_tcp_printer_target("127.0.0.1", 9100).is_err());
+        assert!(validate_tcp_printer_target("169.254.169.254", 9100).is_err());
+        assert!(validate_tcp_printer_target("8.8.8.8", 9100).is_err());
+        assert!(validate_tcp_printer_target("0.0.0.0", 9100).is_err());
+        assert!(validate_tcp_printer_target("::1", 9100).is_err());
+
+        // Disallowed non-printer ports
+        assert!(validate_tcp_printer_target("192.168.1.50", 22).is_err());
+        assert!(validate_tcp_printer_target("192.168.1.50", 80).is_err());
+        assert!(validate_tcp_printer_target("192.168.1.50", 5432).is_err());
+        assert!(validate_tcp_printer_target("192.168.1.50", 9110).is_err());
+    }
+
+    #[test]
+    fn tcp_transport_rejects_loopback_ssrf_target() {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
         let port = listener.local_addr().unwrap().port();
-        let expected = b"\x1B@TEST RECEIPT\n\x1Bp\x00\x19\x19".to_vec();
-
-        let server = thread::spawn(move || {
-            let (mut socket, _) = listener.accept().expect("accept client");
-            let mut received = Vec::new();
-            socket.read_to_end(&mut received).expect("read bytes");
-            received
-        });
-
         let cfg = DesktopConfig {
             printer_transport: PrinterTransport::Tcp,
             printer_tcp_host: "127.0.0.1".to_string(),
@@ -373,13 +407,9 @@ mod tests {
             ..DesktopConfig::default()
         };
 
-        let result = print_raw_bytes(&expected, &cfg).expect("tcp print succeeds");
-        assert!(result.ok);
-        assert_eq!(result.transport, PrinterTransport::Tcp);
-        assert_eq!(result.bytes_written, expected.len());
-
-        let received = server.join().expect("server thread finishes");
-        assert_eq!(received, expected);
+        let err = print_raw_bytes(&CASH_DRAWER_KICK_BYTES, &cfg).unwrap_err();
+        assert!(!err.is_empty());
+        drop(listener);
     }
 
     #[test]

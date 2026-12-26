@@ -161,9 +161,18 @@ class ReplSkin:
         if history_file is None:
             hist_dir = Path.home() / f".cli-anything-{self.software}"
             hist_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                os.chmod(hist_dir, 0o700)
+            except OSError:
+                pass
             self.history_file = str(hist_dir / "history")
         else:
             self.history_file = history_file
+        try:
+            if os.path.exists(self.history_file):
+                os.chmod(self.history_file, 0o600)
+        except OSError:
+            pass
 
         # Detect terminal capabilities
         self._color = self._detect_color_support()
