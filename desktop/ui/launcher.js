@@ -59,6 +59,11 @@
     logDiagLines: document.getElementById('log-diag-lines'),
     autoUpdateEnabled: document.getElementById('auto-update-enabled'),
     btnTestConnection: document.getElementById('btn-test-connection'),
+    btnToggleTheme: document.getElementById('btn-toggle-theme'),
+    themeIconSun: document.getElementById('theme-icon-sun'),
+    themeIconMoon: document.getElementById('theme-icon-moon'),
+    saveActionBar: document.getElementById('save-action-bar'),
+    dirtyNotice: document.getElementById('dirty-notice'),
     updateStatus: document.getElementById('update-status'),
     btnOpenOfflinePos: document.getElementById('btn-open-offline-pos'),
     btnRefresh: document.getElementById('btn-refresh-printers'),
@@ -75,6 +80,47 @@
   var loadedConfig = {};
   var secondaryDisplayOpen = false;
   var kioskPinConfigured = false;
+  var THEME_STORAGE_KEY = 'theme';
+  var isDirty = false;
+
+  function showToast(message, tone) {
+    if (window.FahinexToast && typeof window.FahinexToast.show === 'function') {
+      window.FahinexToast.show(message, tone || 'info');
+    }
+  }
+
+  function applyTheme(pref, persist) {
+    var normalized = pref === 'light' || pref === 'system' ? pref : 'dark';
+    var sysDark =
+      typeof window.matchMedia === 'function' &&
+      Boolean(window.matchMedia('(prefers-color-scheme: dark)').matches);
+    var resolved = normalized === 'system' ? (sysDark ? 'dark' : 'light') : normalized;
+    if (persist) {
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, normalized);
+      } catch (e) {}
+    }
+    if (document.documentElement && document.documentElement.classList) {
+      document.documentElement.classList.toggle('dark', resolved === 'dark');
+    }
+    var meta = document.querySelector('meta[name="color-scheme"]');
+    if (meta) meta.setAttribute('content', resolved);
+    if (el.themeIconSun) el.themeIconSun.classList.toggle('hidden', resolved !== 'dark');
+    if (el.themeIconMoon) el.themeIconMoon.classList.toggle('hidden', resolved === 'dark');
+  }
+
+  function setDirty(dirty) {
+    isDirty = Boolean(dirty);
+    if (el.saveActionBar) el.saveActionBar.classList.toggle('is-dirty', isDirty);
+    if (el.dirtyNotice) el.dirtyNotice.classList.toggle('hidden', !isDirty);
+  }
+
+  function syncSwitchAria() {
+    var switches = el.form ? el.form.querySelectorAll('input[role="switch"]') : [];
+    for (var i = 0; i < switches.length; i += 1) {
+      switches[i].setAttribute('aria-checked', switches[i].checked ? 'true' : 'false');
+    }
+  }
 
   function getInvoke() {
     var tauri = window.__TAURI__;
@@ -221,6 +267,8 @@
 
     el.autoUpdateEnabled.checked = cfg.auto_update_enabled !== false;
 
+    syncSwitchAria();
+    setDirty(false);
     updateTransportFields();
   }
 
@@ -231,6 +279,7 @@
     el.kioskAlwaysOnTop.checked = Boolean(kiosk.kiosk_always_on_top);
     el.kioskHideDecorations.checked = Boolean(kiosk.kiosk_hide_decorations);
     el.kioskShortcutGuard.checked = kiosk.kiosk_shortcut_guard !== false;
+    syncSwitchAria();
     el.btnToggleKiosk.textContent = kiosk.kiosk_mode ? 'Keluar Kiosk' : 'Aktifkan Kiosk';
     if (el.kioskPinStatus) {
       var pinLabel = kioskPinConfigured ? 'PIN aktif' : 'PIN belum diatur';
@@ -418,9 +467,13 @@
       var profile = await invoke('get_system_profile');
       applyProfile(profile);
       await refreshPrinters(saved.printer_name, saved.printer_serial_port);
+      setDirty(false);
       setStatus('Konfigurasi desktop berhasil disimpan.', 'ok', 'SAVED');
+      showToast('Pengaturan desktop berhasil disimpan.', 'success');
     } catch (err) {
-      setStatus(String(err), 'error', 'ERROR');
+      var errMsg = String(err);
+      setStatus(errMsg, 'error', 'ERROR');
+      showToast('Gagal menyimpan pengaturan: ' + errMsg, 'error');
     } finally {
       setBusy(false);
     }
@@ -454,8 +507,10 @@
         'ok',
         res.transport.toUpperCase()
       );
+      showToast('Uji cetak terkirim ke ' + res.target + '.', 'success');
     } catch (err) {
       setStatus('Uji cetak gagal: ' + String(err), 'error', 'PRINT');
+      showToast('Uji cetak gagal: ' + String(err), 'error');
     } finally {
       setBusy(false);
     }
@@ -470,8 +525,10 @@
         overrideConfig: readPrinterOverride(),
       });
       setStatus('Perintah buka laci terkirim ke ' + res.target + '.', 'ok', 'DRAWER');
+      showToast('Perintah buka laci terkirim.', 'success');
     } catch (err) {
       setStatus('Gagal membuka laci kasir: ' + String(err), 'error', 'DRAWER');
+      showToast('Gagal membuka laci kasir: ' + String(err), 'error');
     } finally {
       setBusy(false);
     }
@@ -531,8 +588,10 @@
       if (el.kioskCurrentPin) el.kioskCurrentPin.value = '';
       if (el.kioskNewPin) el.kioskNewPin.value = '';
       setStatus('PIN Keluar Mode Kiosk berhasil disimpan.', 'ok', 'KIOSK PIN');
+      showToast('PIN Keluar Mode Kiosk berhasil disimpan.', 'success');
     } catch (err) {
       setStatus('Gagal menyimpan PIN Kiosk: ' + String(err), 'error', 'KIOSK PIN');
+      showToast('Gagal menyimpan PIN Kiosk: ' + String(err), 'error');
     }
   }
 
@@ -548,8 +607,10 @@
       }
       if (el.kioskCurrentPin) el.kioskCurrentPin.value = '';
       setStatus('PIN Keluar Mode Kiosk dihapus.', 'info', 'KIOSK PIN');
+      showToast('PIN Keluar Mode Kiosk dihapus.', 'info');
     } catch (err) {
       setStatus('Gagal menghapus PIN Kiosk: ' + String(err), 'error', 'KIOSK PIN');
+      showToast('Gagal menghapus PIN Kiosk: ' + String(err), 'error');
     }
   }
 
@@ -728,6 +789,37 @@
   }
 
   async function bootstrap() {
+    var savedTheme = 'dark';
+    try {
+      savedTheme = localStorage.getItem(THEME_STORAGE_KEY) || 'dark';
+    } catch (e) {}
+    applyTheme(savedTheme, false);
+    if (el.btnToggleTheme) {
+      el.btnToggleTheme.addEventListener('click', function () {
+        var isDarkNow = document.documentElement.classList.contains('dark');
+        applyTheme(isDarkNow ? 'light' : 'dark', true);
+      });
+    }
+    window.addEventListener('storage', function (e) {
+      if (e && e.key === THEME_STORAGE_KEY) {
+        applyTheme(e.newValue || 'dark', false);
+      }
+    });
+
+    el.form.addEventListener('input', function (ev) {
+      if (ev && ev.target && ev.target.id && (ev.target.id === 'kiosk-current-pin' || ev.target.id === 'kiosk-new-pin')) {
+        return;
+      }
+      setDirty(true);
+    });
+    el.form.addEventListener('change', function (ev) {
+      syncSwitchAria();
+      if (ev && ev.target && ev.target.id && (ev.target.id === 'barcode-device-select' || ev.target.id === 'kiosk-current-pin' || ev.target.id === 'kiosk-new-pin')) {
+        return;
+      }
+      setDirty(true);
+    });
+
     el.printerTransport.addEventListener('change', updateTransportFields);
     el.form.addEventListener('submit', handleSave);
     el.btnRetry.addEventListener('click', handleRetry);

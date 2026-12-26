@@ -9,6 +9,7 @@ fn main() {
         "../ui/customer-display.html",
         "../ui/customer-display.js",
         "../ui/index.html",
+        "../ui/launcher.css",
         "../ui/launcher.js",
     ] {
         println!("cargo:rerun-if-changed={path}");

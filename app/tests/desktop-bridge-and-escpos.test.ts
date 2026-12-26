@@ -830,6 +830,12 @@ test('desktop/ui/pos-app.js runs single-screen cash register, blocks logout with
   assert.equal(indexHtml.includes('id="updater-endpoints"'), false, 'dead updater-endpoints textarea must be removed');
   assert.equal(indexHtml.includes('id="updater-pubkey"'), false, 'dead updater-pubkey textarea must be removed');
   assert.equal(indexHtml.includes('id="btn-test-connection"'), true, 'launcher must include Tes Koneksi button');
+  assert.equal(indexHtml.includes('href="launcher.css"'), true, 'launcher must load launcher.css matching online settings');
+  assert.equal(indexHtml.includes('src="theme-init.js"'), true, 'launcher must load theme-init.js');
+  assert.equal(indexHtml.includes('src="toast-engine.js"'), true, 'launcher must load toast-engine.js');
+  assert.equal(indexHtml.includes('data-slot="toast-viewport"'), true, 'launcher must mount toast viewport');
+  assert.equal(indexHtml.includes('class="fahinex-switch"'), true, 'launcher must use online fahinex-switch toggles');
+  assert.equal(indexHtml.includes('<style>'), false, 'launcher must not contain inline style block');
 
   const outboxPendingRows: Array<Record<string, unknown>> = [
     {
