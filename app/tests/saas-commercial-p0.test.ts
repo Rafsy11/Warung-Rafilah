@@ -30,7 +30,7 @@ import { POST as staffPost } from '../app/api/staff/route';
 const MS_PER_DAY = 86_400_000;
 
 test('plans contract exposes canonical tiers, terms version, and evaluates all subscription states accurately', () => {
-  assert.equal(CURRENT_TERMS_VERSION, '2026-12-v1');
+  assert.equal(CURRENT_TERMS_VERSION, '2026-12-v2');
   assert.equal(DEFAULT_GRACE_DAYS, 3);
   assert.deepEqual(
     {

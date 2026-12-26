@@ -94,6 +94,7 @@ export async function GET(req: Request) {
       const offsetIdx = params.length + 2;
       const { rows } = await client.query(
         `SELECT sm.id, sm.movement_type, sm.qty_change, sm.reference_id, sm.note, sm.created_at,
+                (sm.proof_image_data IS NOT NULL) AS has_proof_image,
                 p.name as product_name, p.barcode as product_barcode,
                 COALESCE(sm.cost_price_snapshot, p.cost_price)::float as cost_price,
                 sm.cost_price_snapshot::float as cost_price_snapshot,

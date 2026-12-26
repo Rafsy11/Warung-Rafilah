@@ -6,6 +6,7 @@ import { requireRole, resolveTenantContext } from '@/lib/rbac';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
 import { apiError } from '@/lib/api/response';
+import { validateProofImageDataUrl } from '@/lib/pos/validate-proof-image';
 
 const DEFAULT_REORDER_THRESHOLD = 5;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -45,6 +46,8 @@ const warehouseReceiveSchema = z.object({
   sell_price: z.number().finite().min(0).max(1e9).optional().default(0),
   cost_price: z.number().finite().min(0).max(1e9).optional().default(0),
   note: z.string().trim().max(200).optional().default(''),
+  proofImageData: z.string().optional(),
+  proof_image_data: z.string().optional(),
 });
 
 /**
@@ -86,10 +89,22 @@ export async function POST(request: NextRequest) {
       sell_price,
       cost_price,
       note,
+      proofImageData,
+      proof_image_data,
     } = parsed.data;
 
     if (nearest_expiry_date === '__INVALID__') {
       return apiError('validation_error', 'Format tanggal kedaluwarsa harus YYYY-MM-DD.', 400);
+    }
+
+    const rawProof = proofImageData ?? proof_image_data;
+    let validatedProofDataUrl: string | null = null;
+    if (!isOwner || (typeof rawProof === 'string' && rawProof.trim() !== '')) {
+      const proofCheck = validateProofImageDataUrl(rawProof);
+      if (!proofCheck.ok) {
+        return apiError('validation_error', proofCheck.message, 400);
+      }
+      validatedProofDataUrl = proofCheck.dataUrl;
     }
 
     const needsPricing = sell_price <= 0 || cost_price <= 0;
@@ -140,17 +155,21 @@ export async function POST(request: NextRequest) {
         productRow = res.rows[0];
       }
 
-      await client.query(
-        `INSERT INTO warung.stock_movements (product_id, movement_type, qty_change, cost_price_snapshot, note, created_by)
-         VALUES ($1, 'restock', $2, $3, $4, $5)`,
+      const movRes = await client.query<{ id: string }>(
+        `INSERT INTO warung.stock_movements
+           (product_id, movement_type, qty_change, cost_price_snapshot, note, proof_image_data, created_by)
+         VALUES ($1, 'restock', $2, $3, $4, $5, $6)
+         RETURNING id`,
         [
           productRow.id,
           stock_qty,
           cost_price,
           note || 'Barang baru diterima oleh Gudang',
+          validatedProofDataUrl,
           userId || null,
         ]
       );
+      const stockMovementId = movRes.rows[0]?.id ?? null;
 
       let actorName = isOwner ? 'Pemilik' : 'Staf Gudang';
       if (userId) {
@@ -183,6 +202,8 @@ export async function POST(request: NextRequest) {
               needs_pricing: needsPricing,
               nearest_expiry_date,
               note: note || null,
+              stock_movement_id: stockMovementId,
+              has_proof_image: Boolean(validatedProofDataUrl),
             }),
           ]
         );

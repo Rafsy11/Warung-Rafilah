@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { Scale, History, X, AlertCircle, Loader2, ArrowRight, RefreshCw, Search, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Scale, History, X, AlertCircle, Loader2, ArrowRight, RefreshCw, Search, ChevronLeft, ChevronRight, Image as ImageIcon } from 'lucide-react';
 import type { Product } from '../AdminWorkspace';
 import type { ShrinkageSummary } from '@/types/api';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
+import ModalDialog from '@/components/ui/ModalDialog';
 
 const SEARCH_DEBOUNCE_MS = 300;
 const MIN_SEARCH_CHARS = 2;
@@ -54,6 +55,7 @@ interface StockMovement {
   product_barcode: string;
   cost_price?: string;
   user_name: string | null;
+  has_proof_image?: boolean;
 }
 
 interface StockAdjustTabProps {
@@ -576,6 +578,40 @@ export function StockHistoryTab({ onToast }: StockHistoryTabProps) {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [shrinkageSummary, setShrinkageSummary] = useState<ShrinkageSummary[]>([]);
   const [loadingShrinkage, setLoadingShrinkage] = useState(false);
+  const [proofModalOpen, setProofModalOpen] = useState(false);
+  const [loadingProof, setLoadingProof] = useState(false);
+  const [proofError, setProofError] = useState('');
+  const [proofPreview, setProofPreview] = useState<{
+    product_name: string;
+    product_barcode: string;
+    qty_change: number;
+    note: string | null;
+    user_name: string | null;
+    created_at: string;
+    proof_image_data: string;
+  } | null>(null);
+
+  const handleOpenProof = useCallback(async (movementId: string) => {
+    setProofModalOpen(true);
+    setLoadingProof(true);
+    setProofError('');
+    setProofPreview(null);
+    try {
+      const res = await fetch(`/api/products/stock-movements/${movementId}/proof`, {
+        cache: 'no-store',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setProofError(data?.error?.message || 'Gagal memuat foto bukti penerimaan.');
+        return;
+      }
+      setProofPreview(data);
+    } catch {
+      setProofError('Koneksi bermasalah saat memuat foto bukti.');
+    } finally {
+      setLoadingProof(false);
+    }
+  }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -779,6 +815,16 @@ export function StockHistoryTab({ onToast }: StockHistoryTabProps) {
                       {m.note}
                     </p>
                   )}
+                  {m.has_proof_image && (
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenProof(m.id)}
+                      className="self-start inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-outline-variant bg-surface-container hover:bg-surface-container-high text-primary dark:text-signal-teal text-xs font-semibold cursor-pointer"
+                    >
+                      <ImageIcon size={13} aria-hidden="true" />
+                      <span>Lihat Bukti</span>
+                    </button>
+                  )}
                 </article>
               ))}
             </div>
@@ -795,6 +841,7 @@ export function StockHistoryTab({ onToast }: StockHistoryTabProps) {
                     <th className="py-2.5 px-2 text-center whitespace-nowrap">Perubahan</th>
                     <th className="py-2.5 px-2 whitespace-nowrap">Pencatat</th>
                     <th className="py-2.5 pl-2 pr-3.5 max-w-[14rem]">Catatan</th>
+                    <th className="py-2.5 pr-3.5 text-center whitespace-nowrap">Bukti</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-outline-variant/40">
@@ -848,6 +895,20 @@ export function StockHistoryTab({ onToast }: StockHistoryTabProps) {
                       <td className="p-3 text-on-surface-variant max-w-[14rem] whitespace-normal break-words" title={m.note || ''}>
                         {m.note || '—'}
                       </td>
+                      <td className="p-3 pr-3.5 text-center whitespace-nowrap">
+                        {m.has_proof_image ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenProof(m.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-outline-variant bg-surface-container hover:bg-surface-container-high text-primary dark:text-signal-teal text-[0.6875rem] font-semibold cursor-pointer"
+                          >
+                            <ImageIcon size={12} aria-hidden="true" />
+                            <span>Lihat Bukti</span>
+                          </button>
+                        ) : (
+                          <span className="text-on-surface-variant/50">—</span>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -888,6 +949,69 @@ export function StockHistoryTab({ onToast }: StockHistoryTabProps) {
           </div>
         </div>
       )}
+      {/* Proof of Receipt Photo Preview Modal */}
+      <ModalDialog
+        id="stock-proof-preview-dialog"
+        open={proofModalOpen}
+        onClose={() => setProofModalOpen(false)}
+        title="Bukti Penerimaan Barang"
+        subtitle={proofPreview ? `${proofPreview.product_name} (${proofPreview.product_barcode})` : undefined}
+        icon={<ImageIcon size={18} className="text-signal-teal" aria-hidden="true" />}
+        maxWidth="36rem"
+        footer={
+          <button
+            type="button"
+            onClick={() => setProofModalOpen(false)}
+            className="px-4 py-2 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant text-on-surface text-xs font-semibold cursor-pointer"
+          >
+            Tutup
+          </button>
+        }
+      >
+        {loadingProof ? (
+          <div className="py-12 flex items-center justify-center gap-2 text-xs text-on-surface-variant">
+            <Loader2 size={18} className="animate-spin" aria-hidden="true" />
+            <span>Memuat foto bukti...</span>
+          </div>
+        ) : proofError ? (
+          <div role="alert" className="p-3 rounded-lg border border-error/30 bg-error-container text-on-error-container text-xs flex items-center gap-2">
+            <AlertCircle size={15} className="shrink-0" aria-hidden="true" />
+            <span>{proofError}</span>
+          </div>
+        ) : proofPreview ? (
+          <div className="flex flex-col gap-3">
+            <div className="rounded-xl overflow-hidden border border-outline-variant bg-surface-dim flex items-center justify-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={proofPreview.proof_image_data}
+                alt={`Foto bukti penerimaan ${proofPreview.product_name}`}
+                className="w-full max-h-[60dvh] object-contain"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-xs text-on-surface-variant bg-surface-container-low rounded-lg border border-outline-variant p-3">
+              <div>
+                <div className="text-[0.6875rem]">Perubahan Stok</div>
+                <div className="font-mono font-semibold text-success tabular-nums">
+                  {proofPreview.qty_change > 0 ? `+${proofPreview.qty_change}` : proofPreview.qty_change}
+                </div>
+              </div>
+              <div>
+                <div className="text-[0.6875rem]">Dicatat Oleh</div>
+                <div className="font-semibold text-on-surface truncate">
+                  {proofPreview.user_name || 'Staf Gudang'}
+                </div>
+              </div>
+              <div className="col-span-2">
+                <div className="text-[0.6875rem]">Waktu &amp; Catatan</div>
+                <div className="text-on-surface break-words">
+                  {new Date(proofPreview.created_at).toLocaleString('id-ID')}
+                  {proofPreview.note ? ` · ${proofPreview.note}` : ''}
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </ModalDialog>
     </div>
   );
 }

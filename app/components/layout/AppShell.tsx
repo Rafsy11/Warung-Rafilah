@@ -20,9 +20,16 @@ import {
   Check,
   Bell,
   AlertTriangle,
+  Sparkles,
   CheckCheck,
   X,
 } from 'lucide-react';
+import {
+  APP_RELEASE_DATE,
+  APP_RELEASE_VERSION,
+  CURRENT_RELEASE_NOTES,
+  RELEASE_NOTES_SEEN_KEY,
+} from '@/lib/release-notes';
 import { useRouter } from 'next/navigation';
 import BottomNav from '@/components/layout/BottomNav';
 import FahinexLogo from '@/components/brand/FahinexLogo';
@@ -45,6 +52,7 @@ type AppShellProps = {
   onReprint?: () => void;
   activeSession?: CashSession | null;
   onCloseSession?: () => void;
+  onCloseSessionForLogout?: () => void;
   isAiOpen?: boolean;
   onToggleAi?: () => void;
   isShortcutsOpen?: boolean;
@@ -80,6 +88,7 @@ export default function AppShell({
   onReprint,
   activeSession,
   onCloseSession,
+  onCloseSessionForLogout,
   isAiOpen = false,
   onToggleAi,
   isShortcutsOpen = false,
@@ -102,6 +111,8 @@ export default function AppShell({
   const [showUtilityMenu, setShowUtilityMenu] = useState(false);
   const [showUserDropdown, setShowUserDropdown] = useState(false);
   const [showShiftLogoutGuard, setShowShiftLogoutGuard] = useState(false);
+  const [showReleaseNotes, setShowReleaseNotes] = useState(false);
+  const [hasUnseenRelease, setHasUnseenRelease] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [notifications, setNotifications] = useState<Array<{
     id: string;
@@ -275,11 +286,40 @@ export default function AppShell({
     }
   }, [fetchOwnerNotifications]);
 
-  const handleLogout = useCallback(async () => {
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let seen: string | null = null;
+    try {
+      seen = window.localStorage.getItem(RELEASE_NOTES_SEEN_KEY);
+    } catch {
+      return;
+    }
+    if (seen === APP_RELEASE_VERSION) return;
+    const timer = setTimeout(() => {
+      setHasUnseenRelease(true);
+      showToast(
+        `Pembaruan Fahinex v${APP_RELEASE_VERSION}: lihat ringkasan perubahan di menu "Apa yang Baru".`,
+        'info'
+      );
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [showToast]);
+
+  const markReleaseNotesSeen = useCallback(() => {
+    setHasUnseenRelease(false);
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(RELEASE_NOTES_SEEN_KEY, APP_RELEASE_VERSION);
+    } catch {
+      // Ignore storage quota / privacy mode restrictions
+    }
+  }, []);
+
+  const handleLogout = useCallback(async (bypassShiftGuard = false) => {
     setShowUserDropdown(false);
 
     // Optimasi #1: Cashier must close active shift before logging out
-    if (userRole === 'cashier' && activeSession) {
+    if (!bypassShiftGuard && userRole === 'cashier' && activeSession) {
       setShowShiftLogoutGuard(true);
       return;
     }
@@ -347,6 +387,15 @@ export default function AppShell({
       router.refresh();
     }
   }, [router, showToast, userRole, activeSession]);
+
+  useEffect(() => {
+    const onRequestLogout = (event: Event) => {
+      const detail = (event as CustomEvent<{ bypassShiftGuard?: boolean } | undefined>).detail;
+      void handleLogout(Boolean(detail?.bypassShiftGuard));
+    };
+    window.addEventListener('fahinex-request-logout', onRequestLogout);
+    return () => window.removeEventListener('fahinex-request-logout', onRequestLogout);
+  }, [handleLogout]);
 
   const closeMenus = useCallback(
     (restoreFocusTo?: 'utility' | 'user' | null) => {
@@ -744,15 +793,15 @@ export default function AppShell({
             </button>
           )}
 
-          {/* Direct Control: Compact Soft-Sync Refresh in Kasir Mode (outside Alat dropdown) */}
-          {mode === 'warung' && onRefreshData && userRole !== 'warehouse' && (
+          {/* Direct Control: Compact Soft-Sync Refresh in Kasir & Admin Mode (outside Alat dropdown) */}
+          {(mode === 'warung' || mode === 'admin') && onRefreshData && userRole !== 'warehouse' && (
             <button
-              id="btn-kasir-refresh-data"
+              id={mode === 'admin' ? 'btn-admin-refresh-data' : 'btn-kasir-refresh-data'}
               type="button"
               onClick={onRefreshData}
               disabled={refreshingData}
-              title="Sinkronkan stok & katalog kasir"
-              aria-label="Sinkronkan stok dan katalog kasir"
+              title={mode === 'admin' ? 'Muat ulang data admin' : 'Sinkronkan stok & katalog kasir'}
+              aria-label={mode === 'admin' ? 'Muat ulang data admin' : 'Sinkronkan stok dan katalog kasir'}
               className="flex items-center justify-center p-2 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high border border-transparent hover:border-outline-variant transition-colors cursor-pointer disabled:opacity-50"
             >
               <RefreshCw
@@ -1081,10 +1130,35 @@ export default function AppShell({
                   </>
                 )}
                 <button
+                  id="btn-release-notes"
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    closeMenus();
+                    setShowReleaseNotes(true);
+                  }}
+                  className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-left text-sm text-on-surface hover:bg-surface-container-low transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Sparkles size={15} className="text-signal-teal" aria-hidden="true" />
+                    <span>Apa yang Baru</span>
+                  </span>
+                  {hasUnseenRelease ? (
+                    <span className="px-1.5 py-0.5 rounded bg-primary text-on-primary text-[0.625rem] font-bold">
+                      BARU
+                    </span>
+                  ) : (
+                    <span className="font-mono text-[0.6875rem] text-on-surface-variant">
+                      v{APP_RELEASE_VERSION}
+                    </span>
+                  )}
+                </button>
+
+                <button
                   id="btn-logout"
                   type="button"
                   role="menuitem"
-                  onClick={handleLogout}
+                  onClick={() => void handleLogout()}
                   className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left hover:bg-error-container hover:text-on-error-container text-on-surface-variant text-sm font-medium transition-colors cursor-pointer"
                 >
                   <LogOut size={14} className="shrink-0" aria-hidden="true" />
@@ -1179,10 +1253,73 @@ export default function AppShell({
             </>
           )}
         </nav>
-        <div id="app-version-indicator" className="font-mono text-[0.6875rem] text-on-surface-variant">
-          Fahinex POS · v2.4.0
-        </div>
+        <button
+          id="app-version-indicator"
+          type="button"
+          onClick={() => setShowReleaseNotes(true)}
+          className="inline-flex items-center gap-1.5 font-mono text-[0.6875rem] text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer"
+          title="Lihat catatan pembaruan"
+        >
+          {hasUnseenRelease && (
+            <span className="w-1.5 h-1.5 rounded-full bg-signal-teal" aria-hidden="true" />
+          )}
+          <span>Fahinex POS · v{APP_RELEASE_VERSION}</span>
+        </button>
       </footer>
+
+      {/* Release Notes / What's New Modal (non-blocking, triggered on demand) */}
+      <ModalDialog
+        id="release-notes-dialog"
+        open={showReleaseNotes}
+        onClose={() => {
+          setShowReleaseNotes(false);
+          markReleaseNotesSeen();
+        }}
+        title={`Pembaruan Fahinex POS v${APP_RELEASE_VERSION}`}
+        subtitle={`Dirilis ${APP_RELEASE_DATE}`}
+        icon={<Sparkles size={18} className="text-signal-teal" aria-hidden="true" />}
+        maxWidth="32rem"
+        footer={
+          <button
+            id="btn-close-release-notes"
+            type="button"
+            onClick={() => {
+              setShowReleaseNotes(false);
+              markReleaseNotesSeen();
+            }}
+            className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold cursor-pointer"
+          >
+            Mengerti
+          </button>
+        }
+      >
+        <ul className="flex flex-col gap-2.5 max-h-[55dvh] overflow-y-auto pr-0.5">
+          {CURRENT_RELEASE_NOTES.map((item) => (
+            <li
+              key={item.title}
+              className="rounded-xl border border-outline-variant bg-surface-container-low p-3 flex flex-col gap-1"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`px-1.5 py-0.5 rounded text-[0.625rem] font-semibold border ${
+                    item.tag === 'Perbaikan'
+                      ? 'bg-warning-container text-on-warning-container border-warning/30'
+                      : item.tag === 'Keamanan'
+                        ? 'bg-success-container text-on-success-container border-success/30'
+                        : 'bg-primary-container text-on-primary-container border-primary/25'
+                  }`}
+                >
+                  {item.tag}
+                </span>
+                <span className="text-xs font-semibold text-on-surface">{item.title}</span>
+              </div>
+              <p className="text-xs text-on-surface-variant leading-relaxed">
+                {item.description}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </ModalDialog>
 
       {/* Optimasi #1: Cashier Open-Shift Logout Guard Modal */}
       <ModalDialog
@@ -1207,7 +1344,7 @@ export default function AppShell({
               type="button"
               onClick={() => {
                 setShowShiftLogoutGuard(false);
-                onCloseSession?.();
+                (onCloseSessionForLogout ?? onCloseSession)?.();
               }}
               className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold cursor-pointer"
             >

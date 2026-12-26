@@ -1,11 +1,16 @@
 "use client";
 
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   AlertTriangle,
   Boxes,
+  CalendarClock,
+  Camera,
   Clock,
+  ImagePlus,
   Loader2,
+  Package,
   PackageCheck,
   PackagePlus,
   PackageX,
@@ -13,16 +18,24 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Tag,
+  Trash2,
   TrendingDown,
   X,
 } from 'lucide-react';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import { classifyStockLevel, getStockAlertBadgeMeta } from '@/lib/pos/stock-alerts';
 import { sanitizeNumericFieldInput } from '@/lib/pos/product-input-validation';
+import { compressProofImage } from '@/lib/pos/compress-proof-image';
 import ExpiryAlertModal, { type ExpiringProductItem } from '@/components/pos/ExpiryAlertModal';
 import LowStockAlertModal from '@/components/pos/LowStockAlertModal';
 import ModalDialog from '@/components/ui/ModalDialog';
+import ProductSearchCombobox from '@/components/ui/ProductSearchCombobox';
 import { useToast } from '@/components/ui/ToastProvider';
+
+const CameraScannerModal = dynamic(() => import('@/components/pos/CameraScannerModal'), {
+  ssr: false,
+});
 
 interface WarehouseProduct {
   id: string;
@@ -40,12 +53,15 @@ interface WarehouseProduct {
 interface ActiveProductDiscount {
   id: string;
   name: string;
-  discount_type: 'global' | 'product';
+  discount_type: 'global' | 'product' | 'category';
   value_type: 'fixed' | 'percentage';
   discount_value: number;
   product_id: string | null;
   product_name?: string | null;
   product_barcode?: string | null;
+  target_category?: string | null;
+  starts_at?: string | null;
+  expires_at?: string | null;
   is_active: boolean;
 }
 
@@ -59,9 +75,13 @@ interface DiscountProposal {
   created_at: string;
   metadata?: {
     name?: string;
-    product_name?: string;
+    target_scope?: 'product' | 'category';
+    product_name?: string | null;
+    target_category?: string | null;
     value_type?: 'fixed' | 'percentage';
     discount_value?: number;
+    starts_at?: string | null;
+    expires_at?: string | null;
   };
 }
 
@@ -70,6 +90,128 @@ type WarehouseTab = 'stock' | 'discounts';
 
 const EXPIRING_SOON_DAYS = 7;
 const MS_PER_DAY = 86_400_000;
+const VALIDITY_PRESET_DAYS = [3, 7, 14, 30] as const;
+
+function startOfDayIso(dateStr: string): string | null {
+  if (!dateStr) return null;
+  return new Date(`${dateStr}T00:00:00+07:00`).toISOString();
+}
+
+function endOfDayIso(dateStr: string): string | null {
+  if (!dateStr) return null;
+  return new Date(`${dateStr}T23:59:59+07:00`).toISOString();
+}
+
+function formatValidityShort(startsAt?: string | null, expiresAt?: string | null): string {
+  if (!startsAt && !expiresAt) return 'Tanpa batas';
+  const fmt = (iso: string) =>
+    new Date(iso).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: '2-digit' });
+  if (startsAt && expiresAt) return `${fmt(startsAt)} – ${fmt(expiresAt)}`;
+  if (expiresAt) return `s/d ${fmt(expiresAt)}`;
+  return `Mulai ${fmt(startsAt!)}`;
+}
+
+interface ProofPhotoState {
+  dataUrl: string;
+  byteSize: number;
+}
+
+interface ProofPhotoFieldProps {
+  id: string;
+  value: ProofPhotoState | null;
+  compressing: boolean;
+  disabled?: boolean;
+  onChange: (file: File | null) => void;
+  onClear: () => void;
+}
+
+function ProofPhotoField({
+  id,
+  value,
+  compressing,
+  disabled = false,
+  onChange,
+  onClear,
+}: ProofPhotoFieldProps) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-xs font-semibold text-on-surface">
+        Foto Bukti Penerimaan (Nota / Fisik Barang) <span className="text-error">*</span>
+      </label>
+      <input
+        ref={inputRef}
+        id={id}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        capture="environment"
+        disabled={disabled || compressing}
+        onChange={e => {
+          const file = e.target.files?.[0] ?? null;
+          e.target.value = '';
+          onChange(file);
+        }}
+        className="sr-only"
+      />
+      {value ? (
+        <div className="rounded-lg border border-outline-variant bg-surface-dim p-2.5 flex items-center gap-3">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={value.dataUrl}
+            alt="Pratinjau foto bukti penerimaan"
+            className="w-16 h-16 rounded-md object-cover border border-outline-variant shrink-0"
+          />
+          <div className="min-w-0 flex-1 text-xs">
+            <div className="font-semibold text-on-surface">Foto bukti siap dikirim</div>
+            <div className="text-[0.6875rem] text-on-surface-variant font-mono tabular-nums mt-0.5">
+              {Math.max(1, Math.round(value.byteSize / 1024))} KB (JPG terkompresi)
+            </div>
+            <div className="flex flex-wrap items-center gap-2 mt-1.5">
+              <button
+                type="button"
+                disabled={disabled || compressing}
+                onClick={() => inputRef.current?.click()}
+                className="text-[0.6875rem] font-semibold text-primary dark:text-signal-teal hover:underline cursor-pointer"
+              >
+                Ganti Foto
+              </button>
+              <button
+                type="button"
+                disabled={disabled || compressing}
+                onClick={onClear}
+                className="inline-flex items-center gap-1 text-[0.6875rem] font-semibold text-error hover:underline cursor-pointer"
+              >
+                <Trash2 size={11} aria-hidden="true" />
+                <span>Hapus</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          disabled={disabled || compressing}
+          onClick={() => inputRef.current?.click()}
+          className="w-full rounded-lg border border-dashed border-outline-variant bg-surface-dim hover:bg-surface-container-high px-3 py-3 text-xs text-on-surface-variant flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+        >
+          {compressing ? (
+            <>
+              <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+              <span>Mengompres foto bukti...</span>
+            </>
+          ) : (
+            <>
+              <ImagePlus size={16} className="text-signal-teal shrink-0" aria-hidden="true" />
+              <span className="font-medium text-on-surface">
+                Ambil Foto Kamera / Pilih Gambar (Maks. 450 KB setelah kompres)
+              </span>
+            </>
+          )}
+        </button>
+      )}
+    </div>
+  );
+}
 
 function getDaysUntilExpiry(expiryDate?: string | null): number | null {
   if (!expiryDate) return null;
@@ -82,16 +224,18 @@ function getDaysUntilExpiry(expiryDate?: string | null): number | null {
 
 interface WarehouseStockViewProps {
   outletName?: string;
+  scannedBarcode?: { code: string; timestamp: number } | null;
 }
 
 /**
  * Warehouse operations workspace (`warehouse` role):
  * - Monitor stock levels (including Approaching Minimum alerts) & expiry
- * - Receive incoming stock (`+ Terima Stok`) and newly arrived SKUs (`+ Barang Baru`, Opsi 3A)
- * - View active product discounts & submit product-only discount proposals for Owner approval (Opsi 5A)
+ * - Scan barcodes via camera or USB HID scanner
+ * - Receive incoming stock (`+ Terima Stok`) and newly arrived SKUs (`+ Barang Baru`) with mandatory receipt photo proof
+ * - View active product/category discounts & submit proposals with validity duration to Owner
  * Financial metrics, HPP, destructive stock shrinkage, and global promos remain restricted to Owners.
  */
-export default function WarehouseStockView({ outletName }: WarehouseStockViewProps) {
+export default function WarehouseStockView({ outletName, scannedBarcode }: WarehouseStockViewProps) {
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState<WarehouseTab>('stock');
   const [products, setProducts] = useState<WarehouseProduct[]>([]);
@@ -106,11 +250,17 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
   const [expiryModalOpen, setExpiryModalOpen] = useState(false);
   const [lowStockModalOpen, setLowStockModalOpen] = useState(false);
 
+  // Camera scanner modal target
+  const [scannerTarget, setScannerTarget] = useState<'search' | 'new_product' | null>(null);
+  const lastHandledScanRef = useRef<number>(0);
+
   // Restock modal (+ Terima Stok)
   const [restockTarget, setRestockTarget] = useState<WarehouseProduct | null>(null);
   const [restockQty, setRestockQty] = useState('');
   const [restockExpiry, setRestockExpiry] = useState('');
   const [restockNote, setRestockNote] = useState('');
+  const [restockProof, setRestockProof] = useState<ProofPhotoState | null>(null);
+  const [restockCompressing, setRestockCompressing] = useState(false);
   const [restockError, setRestockError] = useState('');
   const [restockBusy, setRestockBusy] = useState(false);
 
@@ -126,15 +276,21 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
   const [npSellPrice, setNpSellPrice] = useState('');
   const [npCostPrice, setNpCostPrice] = useState('');
   const [npNote, setNpNote] = useState('');
+  const [npProof, setNpProof] = useState<ProofPhotoState | null>(null);
+  const [npCompressing, setNpCompressing] = useState(false);
   const [npError, setNpError] = useState('');
   const [npBusy, setNpBusy] = useState(false);
 
-  // Discount proposal modal (Opsi 5A)
+  // Discount proposal modal (product / category + validity duration)
   const [proposalOpen, setProposalOpen] = useState(false);
-  const [propProductId, setPropProductId] = useState('');
+  const [propScope, setPropScope] = useState<'product' | 'category'>('product');
+  const [propSelectedProduct, setPropSelectedProduct] = useState<WarehouseProduct | null>(null);
+  const [propCategory, setPropCategory] = useState('');
   const [propName, setPropName] = useState('');
   const [propValueType, setPropValueType] = useState<'percentage' | 'fixed'>('percentage');
   const [propValue, setPropValue] = useState('');
+  const [propStartsDate, setPropStartsDate] = useState('');
+  const [propExpiresDate, setPropExpiresDate] = useState('');
   const [propReason, setPropReason] = useState('');
   const [propError, setPropError] = useState('');
   const [propBusy, setPropBusy] = useState(false);
@@ -162,10 +318,11 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
       }
       if (discRes.ok) {
         const discData = await discRes.json();
-        const onlyProduct = (Array.isArray(discData.items) ? discData.items : []).filter(
-          (d: ActiveProductDiscount) => d.discount_type === 'product'
+        const visibleDiscounts = (Array.isArray(discData.items) ? discData.items : []).filter(
+          (d: ActiveProductDiscount) =>
+            d.discount_type === 'product' || d.discount_type === 'category'
         );
-        setDiscounts(onlyProduct);
+        setDiscounts(visibleDiscounts);
       }
       if (propRes.ok) {
         const propData = await propRes.json();
@@ -235,12 +392,80 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
     });
   }, [products, searchQuery, categoryFilter, statusFilter]);
 
-  const handleOpenRestock = (prod: WarehouseProduct) => {
+  const handleOpenRestock = useCallback((prod: WarehouseProduct) => {
     setRestockTarget(prod);
     setRestockQty('');
     setRestockExpiry(prod.nearest_expiry_date ? prod.nearest_expiry_date.slice(0, 10) : '');
     setRestockNote('');
+    setRestockProof(null);
     setRestockError('');
+  }, []);
+
+  const handleBarcodeMatch = useCallback(
+    (rawCode: string, target: 'search' | 'new_product') => {
+      const code = rawCode.trim();
+      if (!code) return;
+      if (target === 'new_product') {
+        setNpBarcode(code);
+        setNpError('');
+        showToast(`Barcode ${code} terisi.`, 'info');
+        return;
+      }
+      setActiveTab('stock');
+      setSearchQuery(code);
+      const exact = products.find(p => p.barcode.trim().toLowerCase() === code.toLowerCase());
+      if (exact) {
+        handleOpenRestock(exact);
+        showToast(`Produk ditemukan: ${exact.name}`, 'success');
+      } else {
+        setNpBarcode(code);
+        setNpProof(null);
+        setNpError('');
+        setNewProdOpen(true);
+        showToast(`Barcode ${code} belum terdaftar. Silakan lengkapi barang baru.`, 'info');
+      }
+    },
+    [products, handleOpenRestock, showToast]
+  );
+
+  useEffect(() => {
+    if (!scannedBarcode?.code || scannedBarcode.timestamp <= lastHandledScanRef.current) return;
+    lastHandledScanRef.current = scannedBarcode.timestamp;
+    handleBarcodeMatch(scannedBarcode.code, newProdOpen ? 'new_product' : 'search');
+  }, [scannedBarcode, newProdOpen, handleBarcodeMatch]);
+
+  const handleProofFileChange = useCallback(
+    async (
+      file: File | null,
+      setProof: React.Dispatch<React.SetStateAction<ProofPhotoState | null>>,
+      setCompressing: React.Dispatch<React.SetStateAction<boolean>>,
+      setErr: React.Dispatch<React.SetStateAction<string>>
+    ) => {
+      if (!file) return;
+      setErr('');
+      setCompressing(true);
+      try {
+        const compressed = await compressProofImage(file);
+        setProof(compressed);
+      } catch (err) {
+        setErr(err instanceof Error ? err.message : 'Gagal memproses foto bukti.');
+      } finally {
+        setCompressing(false);
+      }
+    },
+    []
+  );
+
+  const applyProposalPreset = (days: number | null) => {
+    if (days === null) {
+      setPropStartsDate('');
+      setPropExpiresDate('');
+      return;
+    }
+    const start = new Date();
+    const end = new Date(start.getTime() + days * MS_PER_DAY);
+    setPropStartsDate(start.toISOString().slice(0, 10));
+    setPropExpiresDate(end.toISOString().slice(0, 10));
   };
 
   const handleSubmitRestock = async (e: React.FormEvent) => {
@@ -249,6 +474,10 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
     const qtyNum = Number(restockQty);
     if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
       setRestockError('Jumlah barang masuk harus lebih dari 0.');
+      return;
+    }
+    if (!restockProof?.dataUrl) {
+      setRestockError('Lampirkan foto bukti penerimaan barang (nota atau fisik) terlebih dahulu.');
       return;
     }
     setRestockBusy(true);
@@ -263,6 +492,7 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
           qtyChange: qtyNum,
           note: restockNote.trim(),
           nearestExpiryDate: restockExpiry.trim() || undefined,
+          proofImageData: restockProof.dataUrl,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -271,10 +501,11 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
         return;
       }
       showToast(
-        `Stok "${restockTarget.name}" bertambah +${qtyNum} ${restockTarget.unit}. Owner telah diberi notifikasi.`,
+        `Stok "${restockTarget.name}" bertambah +${qtyNum} ${restockTarget.unit}. Foto bukti & notifikasi dikirim ke Owner.`,
         'success'
       );
       setRestockTarget(null);
+      setRestockProof(null);
       await loadInventory();
     } catch {
       setRestockError('Koneksi ke server bermasalah.');
@@ -294,6 +525,10 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
       setNpError('Jumlah barang masuk harus lebih dari 0.');
       return;
     }
+    if (!npProof?.dataUrl) {
+      setNpError('Lampirkan foto bukti penerimaan barang (nota atau fisik) terlebih dahulu.');
+      return;
+    }
     setNpBusy(true);
     setNpError('');
     try {
@@ -311,6 +546,7 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
           sell_price: npSellPrice ? Number(npSellPrice) : 0,
           cost_price: npCostPrice ? Number(npCostPrice) : 0,
           note: npNote.trim(),
+          proofImageData: npProof.dataUrl,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -320,7 +556,7 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
       }
       showToast(
         data.needs_pricing
-          ? `"${npName.trim()}" masuk gudang. Menunggu Pemilik melengkapi harga jual.`
+          ? `"${npName.trim()}" masuk gudang dengan foto bukti. Menunggu Pemilik melengkapi harga jual.`
           : `"${npName.trim()}" berhasil ditambahkan ke katalog & stok.`,
         'success'
       );
@@ -335,6 +571,7 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
       setNpSellPrice('');
       setNpCostPrice('');
       setNpNote('');
+      setNpProof(null);
       await loadInventory();
     } catch {
       setNpError('Koneksi ke server bermasalah.');
@@ -346,8 +583,12 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
   const handleSubmitProposal = async (e: React.FormEvent) => {
     e.preventDefault();
     const valNum = Number(propValue);
-    if (!propProductId) {
+    if (propScope === 'product' && !propSelectedProduct?.id) {
       setPropError('Pilih produk yang akan diberi promo.');
+      return;
+    }
+    if (propScope === 'category' && !propCategory.trim()) {
+      setPropError('Pilih kategori produk yang akan diberi promo.');
       return;
     }
     if (propName.trim().length < 2) {
@@ -362,6 +603,12 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
       setPropError('Diskon persentase maksimal 100%.');
       return;
     }
+    const startsAtIso = startOfDayIso(propStartsDate);
+    const expiresAtIso = endOfDayIso(propExpiresDate);
+    if (startsAtIso && expiresAtIso && new Date(expiresAtIso).getTime() <= new Date(startsAtIso).getTime()) {
+      setPropError('Tanggal berakhir harus lebih lambat dari tanggal mulai.');
+      return;
+    }
     setPropBusy(true);
     setPropError('');
     try {
@@ -370,11 +617,15 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           operation: 'create',
-          product_id: propProductId,
+          target_scope: propScope,
+          product_id: propScope === 'product' ? propSelectedProduct!.id : null,
+          target_category: propScope === 'category' ? propCategory.trim() : null,
           name: propName.trim(),
           value_type: propValueType,
           discount_value: valNum,
           is_active: true,
+          starts_at: startsAtIso,
+          expires_at: expiresAtIso,
           reason: propReason.trim(),
         }),
       });
@@ -383,15 +634,21 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
         setPropError(data?.error?.message || 'Gagal mengirim pengajuan diskon.');
         return;
       }
-      showToast('Pengajuan diskon dikirim ke Pemilik untuk persetujuan.', 'success');
+      showToast('Pengajuan diskon berhasil dikirim ke Pemilik.', 'success');
+      if (data?.proposal) {
+        setProposals(prev => [data.proposal as DiscountProposal, ...prev]);
+      }
       setProposalOpen(false);
-      setPropProductId('');
+      setPropScope('product');
+      setPropSelectedProduct(null);
+      setPropCategory('');
       setPropName('');
       setPropValue('');
+      setPropStartsDate('');
+      setPropExpiresDate('');
       setPropReason('');
-      await loadInventory();
     } catch {
-      setPropError('Koneksi ke server bermasalah.');
+      setPropError('Gagal mengirim pengajuan diskon. Periksa koneksi jaringan.');
     } finally {
       setPropBusy(false);
     }
@@ -631,18 +888,28 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
                 onChange={e => setSearchQuery(e.target.value)}
                 placeholder="Cari nama barang, kategori, atau barcode..."
                 aria-label="Cari barang di gudang"
-                className="w-full min-h-[40px] bg-surface-dim border border-outline-variant rounded-lg pl-9 pr-9 py-2 text-sm text-on-surface focus:border-primary outline-none placeholder:text-on-surface-variant/70"
+                className="w-full min-h-[40px] bg-surface-dim border border-outline-variant rounded-lg pl-9 pr-16 py-2 text-sm text-on-surface focus:border-primary outline-none placeholder:text-on-surface-variant/70"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
                   aria-label="Bersihkan pencarian"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-on-surface-variant hover:text-on-surface cursor-pointer"
+                  className="absolute right-9 top-1/2 -translate-y-1/2 p-1 rounded text-on-surface-variant hover:text-on-surface cursor-pointer"
                 >
                   <X size={14} aria-hidden="true" />
                 </button>
               )}
+              <button
+                id="btn-warehouse-scan-camera"
+                type="button"
+                onClick={() => setScannerTarget('search')}
+                title="Pindai barcode dengan kamera"
+                aria-label="Pindai barcode dengan kamera"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high cursor-pointer"
+              >
+                <Camera size={16} aria-hidden="true" />
+              </button>
             </div>
 
             <select
@@ -872,11 +1139,11 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
 
           <div className="rounded-xl border border-outline-variant bg-surface-container-low p-4">
             <h3 className="text-sm font-semibold text-on-surface mb-2">
-              Diskon Produk Aktif Saat Ini (Hanya Lihat)
+              Diskon Produk &amp; Kategori Aktif (Hanya Lihat)
             </h3>
             {discounts.length === 0 ? (
               <p className="text-xs text-on-surface-variant py-4 text-center border border-dashed border-outline-variant rounded-lg">
-                Belum ada diskon per produk yang aktif.
+                Belum ada diskon produk atau kategori yang aktif.
               </p>
             ) : (
               <div className="divide-y divide-outline-variant/50 rounded-lg border border-outline-variant bg-surface-container-lowest overflow-hidden">
@@ -884,8 +1151,13 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
                   <div key={d.id} className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
                     <div className="min-w-0">
                       <div className="font-semibold text-on-surface truncate" title={d.name}>{d.name}</div>
-                      <div className="text-on-surface-variant truncate" title={d.product_name || ''}>
-                        {d.product_name || '—'} {d.product_barcode ? `· ${d.product_barcode}` : ''}
+                      <div className="text-on-surface-variant truncate" title={d.discount_type === 'category' ? d.target_category || '' : d.product_name || ''}>
+                        {d.discount_type === 'category'
+                          ? `Kategori: ${d.target_category || '—'}`
+                          : `${d.product_name || '—'}${d.product_barcode ? ` · ${d.product_barcode}` : ''}`}
+                      </div>
+                      <div className="text-[0.6875rem] font-mono text-on-surface-variant/80">
+                        {formatValidityShort(d.starts_at, d.expires_at)}
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
@@ -984,6 +1256,14 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
               className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm text-on-surface focus:border-primary outline-none"
             />
           </div>
+          <ProofPhotoField
+            id="wh-restock-proof"
+            value={restockProof}
+            compressing={restockCompressing}
+            disabled={restockBusy}
+            onChange={file => void handleProofFileChange(file, setRestockProof, setRestockCompressing, setRestockError)}
+            onClear={() => setRestockProof(null)}
+          />
           {restockError && (
             <div role="alert" className="text-xs text-error font-medium">{restockError}</div>
           )}
@@ -1027,7 +1307,27 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
               <label htmlFor="wh-np-barcode" className="text-xs font-semibold text-on-surface">
                 Barcode <span className="text-error">*</span>
               </label>
-              <input id="wh-np-barcode" type="text" required value={npBarcode} onChange={e => setNpBarcode(e.target.value)} placeholder="Scan / ketik barcode" className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm font-mono text-on-surface focus:border-primary outline-none" />
+              <div className="relative">
+                <input
+                  id="wh-np-barcode"
+                  type="text"
+                  required
+                  value={npBarcode}
+                  onChange={e => setNpBarcode(e.target.value)}
+                  placeholder="Scan / ketik barcode"
+                  className="w-full bg-surface-dim border border-outline-variant rounded-lg pl-3 pr-9 py-2 text-sm font-mono text-on-surface focus:border-primary outline-none"
+                />
+                <button
+                  id="btn-wh-np-scan-camera"
+                  type="button"
+                  onClick={() => setScannerTarget('new_product')}
+                  title="Pindai barcode dengan kamera"
+                  aria-label="Pindai barcode barang baru dengan kamera"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high cursor-pointer"
+                >
+                  <Camera size={15} aria-hidden="true" />
+                </button>
+              </div>
             </div>
             <div className="flex flex-col gap-1">
               <label htmlFor="wh-np-name" className="text-xs font-semibold text-on-surface">
@@ -1070,6 +1370,14 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
             <label htmlFor="wh-np-note" className="text-xs font-semibold text-on-surface">Catatan supplier / faktur (opsional)</label>
             <input id="wh-np-note" type="text" value={npNote} onChange={e => setNpNote(e.target.value)} placeholder="Contoh: Barang datang pagi" className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm text-on-surface focus:border-primary outline-none" />
           </div>
+          <ProofPhotoField
+            id="wh-np-proof"
+            value={npProof}
+            compressing={npCompressing}
+            disabled={npBusy}
+            onChange={file => void handleProofFileChange(file, setNpProof, setNpCompressing, setNpError)}
+            onClear={() => setNpProof(null)}
+          />
           {npError && <div role="alert" className="text-xs text-error font-medium">{npError}</div>}
         </form>
       </ModalDialog>
@@ -1106,25 +1414,75 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
         }
       >
         <form id="warehouse-proposal-form" onSubmit={handleSubmitProposal} className="flex flex-col gap-3">
-          <div className="flex flex-col gap-1">
-            <label htmlFor="wh-prop-product" className="text-xs font-semibold text-on-surface">
-              Produk <span className="text-error">*</span>
-            </label>
-            <select
-              id="wh-prop-product"
-              required
-              value={propProductId}
-              onChange={e => setPropProductId(e.target.value)}
-              className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm text-on-surface focus:border-primary outline-none"
-            >
-              <option value="">Pilih produk...</option>
-              {products.map(p => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({p.barcode})
-                </option>
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-semibold text-on-surface">Target Diskon</span>
+            <div className="grid grid-cols-2 gap-2">
+              {(['product', 'category'] as const).map(scope => (
+                <button
+                  key={scope}
+                  type="button"
+                  aria-pressed={propScope === scope}
+                  disabled={propBusy}
+                  onClick={() => {
+                    setPropScope(scope);
+                    if (scope !== 'product') setPropSelectedProduct(null);
+                    if (scope !== 'category') setPropCategory('');
+                  }}
+                  className={`border rounded-lg py-2 text-xs cursor-pointer transition-colors inline-flex items-center justify-center gap-1.5 ${
+                    propScope === scope
+                      ? 'bg-surface-container-highest border-outline text-on-surface font-semibold'
+                      : 'bg-surface-dim border-outline-variant text-on-surface-variant hover:bg-surface-container-high font-medium'
+                  }`}
+                >
+                  {scope === 'product' ? (
+                    <>
+                      <Package size={13} aria-hidden="true" />
+                      <span>Per Produk</span>
+                    </>
+                  ) : (
+                    <>
+                      <Tag size={13} aria-hidden="true" />
+                      <span>Per Kategori</span>
+                    </>
+                  )}
+                </button>
               ))}
-            </select>
+            </div>
           </div>
+
+          {propScope === 'product' ? (
+            <ProductSearchCombobox
+              id="wh-prop-product"
+              label="Produk *"
+              placeholder="Cari nama atau barcode produk..."
+              products={products}
+              selectedProduct={propSelectedProduct}
+              disabled={propBusy}
+              onSelect={p => setPropSelectedProduct(p)}
+              onClear={() => setPropSelectedProduct(null)}
+            />
+          ) : (
+            <div className="flex flex-col gap-1">
+              <label htmlFor="wh-prop-category" className="text-xs font-semibold text-on-surface">
+                Kategori Produk <span className="text-error">*</span>
+              </label>
+              <select
+                id="wh-prop-category"
+                value={propCategory}
+                onChange={e => setPropCategory(e.target.value)}
+                disabled={propBusy}
+                className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm text-on-surface focus:border-primary outline-none"
+              >
+                <option value="">-- Pilih kategori --</option>
+                {categories.filter(c => c !== 'Semua').map(cat => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           <div className="flex flex-col gap-1">
             <label htmlFor="wh-prop-name" className="text-xs font-semibold text-on-surface">
               Nama promo <span className="text-error">*</span>
@@ -1160,6 +1518,47 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
               />
             </div>
           </div>
+
+          <div className="flex flex-col gap-2 rounded-lg border border-outline-variant bg-surface-container-low p-3">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <span className="text-xs font-semibold text-on-surface inline-flex items-center gap-1.5">
+                <CalendarClock size={13} className="text-signal-teal" aria-hidden="true" />
+                <span>Durasi / Masa Berlaku</span>
+              </span>
+              <div className="flex flex-wrap items-center gap-1">
+                {VALIDITY_PRESET_DAYS.map(days => (
+                  <button
+                    key={days}
+                    type="button"
+                    disabled={propBusy}
+                    onClick={() => applyProposalPreset(days)}
+                    className="px-2 py-0.5 rounded border border-outline-variant bg-surface-container-lowest hover:bg-surface-container-high text-[0.6875rem] font-semibold text-on-surface cursor-pointer"
+                  >
+                    {days}h
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={propBusy}
+                  onClick={() => applyProposalPreset(null)}
+                  className="px-2 py-0.5 rounded border border-outline-variant bg-surface-container-lowest hover:bg-surface-container-high text-[0.6875rem] text-on-surface-variant cursor-pointer"
+                >
+                  Bebas
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="flex flex-col gap-1">
+                <label htmlFor="wh-prop-starts" className="text-[0.6875rem] text-on-surface-variant">Mulai</label>
+                <input id="wh-prop-starts" type="date" value={propStartsDate} onChange={e => setPropStartsDate(e.target.value)} className="bg-surface-dim border border-outline-variant rounded-lg px-2 py-1.5 text-xs text-on-surface focus:border-primary outline-none" />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label htmlFor="wh-prop-expires" className="text-[0.6875rem] text-on-surface-variant">Berakhir</label>
+                <input id="wh-prop-expires" type="date" value={propExpiresDate} onChange={e => setPropExpiresDate(e.target.value)} className="bg-surface-dim border border-outline-variant rounded-lg px-2 py-1.5 text-xs text-on-surface focus:border-primary outline-none" />
+              </div>
+            </div>
+          </div>
+
           <div className="flex flex-col gap-1">
             <label htmlFor="wh-prop-reason" className="text-xs font-semibold text-on-surface">Alasan pengajuan (opsional)</label>
             <input id="wh-prop-reason" type="text" maxLength={200} value={propReason} onChange={e => setPropReason(e.target.value)} placeholder="Contoh: Stok banyak / mendekati kedaluwarsa" className="bg-surface-dim border border-outline-variant rounded-lg px-3 py-2 text-sm text-on-surface focus:border-primary outline-none" />
@@ -1167,6 +1566,17 @@ export default function WarehouseStockView({ outletName }: WarehouseStockViewPro
           {propError && <div role="alert" className="text-xs text-error font-medium">{propError}</div>}
         </form>
       </ModalDialog>
+
+      {scannerTarget && (
+        <CameraScannerModal
+          onScanSuccess={code => {
+            const target = scannerTarget;
+            setScannerTarget(null);
+            handleBarcodeMatch(code, target);
+          }}
+          onClose={() => setScannerTarget(null)}
+        />
+      )}
 
       <ExpiryAlertModal
         open={expiryModalOpen && expiringItems.length > 0}

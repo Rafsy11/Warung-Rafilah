@@ -154,6 +154,7 @@ interface AdminWorkspaceProps {
   outletId?: string;
   onSwitchOutlet?: (outletId: string) => void;
   onOutletsChanged?: () => void;
+  refreshSignal?: number;
 }
 
 interface NavItem {
@@ -182,6 +183,7 @@ export default function AdminWorkspace({
   outletId,
   onSwitchOutlet,
   onOutletsChanged,
+  refreshSignal = 0,
 }: AdminWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
   const [loyaltyEnabled, setLoyaltyEnabled] = useState(true);
@@ -390,7 +392,7 @@ export default function AdminWorkspace({
     if (activeTab === 'products' || activeTab === 'convert') {
       fetchProducts();
     }
-  }, [activeTab, fetchProducts]);
+  }, [activeTab, fetchProducts, refreshSignal]);
 
   const handleOpenTiersModal = async (prod: Product) => {
     setSelectedTiersProduct(prod);
@@ -672,6 +674,7 @@ export default function AdminWorkspace({
       {/* Lazy-Loaded Tab Contents */}
       <div
         id="admin-main-content-area"
+        key={`admin-tab-${activeTab}-${refreshSignal}`}
         className="flex-1 min-w-0 flex flex-col lg:flex-row gap-3.5 lg:overflow-hidden lg:h-full max-w-[1440px] w-full"
       >
         {activeTab === 'settings' && (

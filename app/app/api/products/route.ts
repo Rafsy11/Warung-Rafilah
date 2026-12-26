@@ -96,11 +96,20 @@ export async function GET(req: Request) {
                 'name', d.name,
                 'discount_type', d.discount_type,
                 'value_type', d.value_type,
-                'discount_value', d.discount_value::float
+                'discount_value', d.discount_value::float,
+                'target_category', d.target_category,
+                'starts_at', d.starts_at,
+                'expires_at', d.expires_at
               )
               FROM warung.discounts d
-              WHERE d.product_id = p.id AND d.is_active = true
-              ORDER BY d.created_at, d.id
+              WHERE d.is_active = true
+                AND (d.starts_at IS NULL OR d.starts_at <= NOW())
+                AND (d.expires_at IS NULL OR d.expires_at >= NOW())
+                AND (
+                  (d.discount_type = 'product' AND d.product_id = p.id)
+                  OR (d.discount_type = 'category' AND LOWER(d.target_category) = LOWER(p.category))
+                )
+              ORDER BY CASE WHEN d.discount_type = 'product' THEN 0 ELSE 1 END, d.created_at, d.id
               LIMIT 1
              ) as active_discount
       FROM warung.products p

@@ -6,14 +6,14 @@ import {
   Plus,
   Edit2,
   Trash2,
-  X,
   Save,
   AlertCircle,
   Loader2,
-  Search,
   Globe,
   Package,
   Banknote,
+  Tag,
+  CalendarClock,
 } from 'lucide-react';
 import type { Product } from '../AdminWorkspace';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
@@ -24,23 +24,58 @@ import {
 } from '@/lib/format-currency-input';
 import ModalDialog from '@/components/ui/ModalDialog';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import ProductSearchCombobox from '@/components/ui/ProductSearchCombobox';
 
-const PRODUCT_SEARCH_DEBOUNCE_MS = 300;
-const MIN_SEARCH_CHARS = 2;
 const MAX_PERCENTAGE_DISCOUNT = 100;
+const VALIDITY_PRESET_DAYS = [3, 7, 14, 30] as const;
 
 interface Discount {
   id: string;
   name: string;
-  discount_type: 'global' | 'product';
+  discount_type: 'global' | 'product' | 'category';
   value_type: 'fixed' | 'percentage';
   discount_value: number;
   product_id: string | null;
   product_name?: string | null;
   product_barcode?: string | null;
+  target_category?: string | null;
   min_purchase_amount: number;
   is_active: boolean;
+  starts_at?: string | null;
+  expires_at?: string | null;
   created_at: string;
+}
+
+function toDateInputValue(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toISOString().slice(0, 10);
+}
+
+function formatValidityShort(startsAt?: string | null, expiresAt?: string | null): string {
+  if (!startsAt && !expiresAt) return 'Tanpa batas';
+  const fmt = (iso: string) =>
+    new Date(iso).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: '2-digit' });
+  if (startsAt && expiresAt) return `${fmt(startsAt)} – ${fmt(expiresAt)}`;
+  if (expiresAt) return `s/d ${fmt(expiresAt)}`;
+  return `Mulai ${fmt(startsAt!)}`;
+}
+
+function isDiscountExpired(expiresAt?: string | null): boolean {
+  if (!expiresAt) return false;
+  const t = new Date(expiresAt).getTime();
+  return Number.isFinite(t) && t < Date.now();
+}
+
+function endOfDayIso(dateStr: string): string | null {
+  if (!dateStr) return null;
+  return new Date(`${dateStr}T23:59:59+07:00`).toISOString();
+}
+
+function startOfDayIso(dateStr: string): string | null {
+  if (!dateStr) return null;
+  return new Date(`${dateStr}T00:00:00+07:00`).toISOString();
 }
 
 interface DiscountsTabProps {
@@ -56,16 +91,18 @@ interface DiscountsTabProps {
  */
 export default function DiscountsTab({ onToast }: DiscountsTabProps) {
   const [discounts, setDiscounts] = useState<Discount[]>([]);
+  const [catalogProducts, setCatalogProducts] = useState<Product[]>([]);
   const [loadingDiscounts, setLoadingDiscounts] = useState(false);
   const [showDiscountForm, setShowDiscountForm] = useState(false);
   const [editingDiscount, setEditingDiscount] = useState<Discount | null>(null);
   const [discountName, setDiscountName] = useState('');
-  const [discountType, setDiscountType] = useState<'global' | 'product'>('global');
+  const [discountType, setDiscountType] = useState<'global' | 'product' | 'category'>('global');
   const [discountValueType, setDiscountValueType] = useState<'fixed' | 'percentage'>('fixed');
   const [discountValue, setDiscountValue] = useState('');
-  const [discountProductId, setDiscountProductId] = useState<string | null>(null);
-  const [discountProductSearch, setDiscountProductSearch] = useState('');
-  const [discountProductSuggestions, setDiscountProductSuggestions] = useState<Product[]>([]);
+  const [selectedDiscountProduct, setSelectedDiscountProduct] = useState<Product | null>(null);
+  const [discountCategory, setDiscountCategory] = useState('');
+  const [discountStartsDate, setDiscountStartsDate] = useState('');
+  const [discountExpiresDate, setDiscountExpiresDate] = useState('');
   const [discountMinPurchase, setDiscountMinPurchase] = useState('0');
   const [discountIsActive, setDiscountIsActive] = useState(true);
   const [discountFormError, setDiscountFormError] = useState('');
@@ -73,6 +110,26 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
 
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  const availableCategories = React.useMemo(() => {
+    const set = new Set<string>();
+    for (const p of catalogProducts) {
+      if (p.category && p.category.trim()) set.add(p.category.trim());
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'id'));
+  }, [catalogProducts]);
+
+  const fetchCatalogProducts = useCallback(async () => {
+    try {
+      const res = await fetch('/api/products?limit=1000');
+      if (res.ok) {
+        const data = await res.json();
+        setCatalogProducts(Array.isArray(data.items) ? data.items : []);
+      }
+    } catch {
+      // Non-fatal fallback for combobox & category list
+    }
+  }, []);
 
   const fetchDiscounts = useCallback(async () => {
     setLoadingDiscounts(true);
@@ -93,27 +150,20 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
 
   useDeferredEffect(() => {
     fetchDiscounts();
-  }, [fetchDiscounts]);
+    void fetchCatalogProducts();
+  }, [fetchDiscounts, fetchCatalogProducts]);
 
-  useDeferredEffect(() => {
-    if (!showDiscountForm || discountType !== 'product') return;
-    if (discountProductSearch.trim().length < MIN_SEARCH_CHARS) {
-      setDiscountProductSuggestions([]);
+  const applyValidityPreset = (days: number | null) => {
+    if (days === null) {
+      setDiscountStartsDate('');
+      setDiscountExpiresDate('');
       return;
     }
-    const timer = setTimeout(async () => {
-      try {
-        const res = await fetch(`/api/products?search=${encodeURIComponent(discountProductSearch)}&limit=10`);
-        if (res.ok) {
-          const data = await res.json();
-          setDiscountProductSuggestions(data.items || []);
-        }
-      } catch {
-        // silent network lookup
-      }
-    }, PRODUCT_SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [discountProductSearch, discountType, showDiscountForm]);
+    const start = new Date();
+    const end = new Date(start.getTime() + days * 86_400_000);
+    setDiscountStartsDate(start.toISOString().slice(0, 10));
+    setDiscountExpiresDate(end.toISOString().slice(0, 10));
+  };
 
   const handleOpenAddDiscountForm = () => {
     setEditingDiscount(null);
@@ -121,9 +171,10 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
     setDiscountType('global');
     setDiscountValueType('fixed');
     setDiscountValue('');
-    setDiscountProductId(null);
-    setDiscountProductSearch('');
-    setDiscountProductSuggestions([]);
+    setSelectedDiscountProduct(null);
+    setDiscountCategory('');
+    setDiscountStartsDate('');
+    setDiscountExpiresDate('');
     setDiscountMinPurchase('0');
     setDiscountIsActive(true);
     setDiscountFormError('');
@@ -140,9 +191,27 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
         ? String(Math.round(Number(d.discount_value) || 0))
         : String(d.discount_value)
     );
-    setDiscountProductId(d.product_id);
-    setDiscountProductSearch(d.product_name || '');
-    setDiscountProductSuggestions([]);
+    if (d.discount_type === 'product' && d.product_id) {
+      const found = catalogProducts.find(p => p.id === d.product_id);
+      setSelectedDiscountProduct(
+        found ?? {
+          id: d.product_id,
+          name: d.product_name || 'Produk dipilih',
+          barcode: d.product_barcode || '',
+          category: '',
+          unit: 'pcs',
+          cost_price: '0',
+          sell_price: '0',
+          stock_qty: '0',
+          reorder_threshold: '0',
+        }
+      );
+    } else {
+      setSelectedDiscountProduct(null);
+    }
+    setDiscountCategory(d.target_category || '');
+    setDiscountStartsDate(toDateInputValue(d.starts_at));
+    setDiscountExpiresDate(toDateInputValue(d.expires_at));
     setDiscountMinPurchase(String(Math.round(Number(d.min_purchase_amount) || 0)));
     setDiscountIsActive(d.is_active);
     setDiscountFormError('');
@@ -180,8 +249,18 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
       setDiscountFormError('Diskon persentase tidak boleh melebihi 100%.');
       return;
     }
-    if (discountType === 'product' && !discountProductId) {
+    if (discountType === 'product' && !selectedDiscountProduct?.id) {
       setDiscountFormError('Pilih produk untuk diskon per-produk.');
+      return;
+    }
+    if (discountType === 'category' && !discountCategory.trim()) {
+      setDiscountFormError('Pilih kategori produk untuk diskon per-kategori.');
+      return;
+    }
+    const startsAtIso = startOfDayIso(discountStartsDate);
+    const expiresAtIso = endOfDayIso(discountExpiresDate);
+    if (startsAtIso && expiresAtIso && new Date(expiresAtIso).getTime() <= new Date(startsAtIso).getTime()) {
+      setDiscountFormError('Tanggal berakhir harus lebih lambat dari tanggal mulai.');
       return;
     }
 
@@ -193,9 +272,12 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
       discount_type: discountType,
       value_type: discountValueType,
       discount_value: parsedDiscountValue,
-      product_id: discountType === 'product' ? discountProductId : null,
+      product_id: discountType === 'product' ? selectedDiscountProduct!.id : null,
+      target_category: discountType === 'category' ? discountCategory.trim() : null,
       min_purchase_amount: discountType === 'global' ? parseCurrencyDigits(discountMinPurchase) : 0,
       is_active: discountIsActive,
+      starts_at: startsAtIso,
+      expires_at: expiresAtIso,
     };
 
     try {
@@ -213,7 +295,7 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
         fetchDiscounts();
       } else {
         const err = await res.json();
-        setDiscountFormError(err.error || 'Gagal menyimpan diskon.');
+        setDiscountFormError(err?.error?.message || err?.error || 'Gagal menyimpan diskon.');
       }
     } catch {
       setDiscountFormError('Koneksi bermasalah. Coba lagi.');
@@ -304,7 +386,8 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
                   <th className="p-3 pl-4">Nama diskon</th>
                   <th className="p-3">Tipe</th>
                   <th className="p-3">Nilai</th>
-                  <th className="p-3">Produk / min. beli</th>
+                  <th className="p-3">Target / min. beli</th>
+                  <th className="p-3">Masa berlaku</th>
                   <th className="p-3 text-center">Status</th>
                   <th className="p-3 text-center">Aksi</th>
                 </tr>
@@ -316,11 +399,15 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
                       <div className="max-w-[14rem] truncate font-semibold text-on-surface" title={d.name}>{d.name}</div>
                     </td>
                     <td className="p-3">
-                      <span className="px-2 py-0.5 rounded-full text-[0.6875rem] font-medium bg-surface-container-high text-on-surface border border-outline-variant">
-                        {d.discount_type === 'global' ? 'Global' : 'Per produk'}
+                      <span className="px-2 py-0.5 rounded-full text-[0.6875rem] font-medium bg-surface-container-high text-on-surface border border-outline-variant whitespace-nowrap">
+                        {d.discount_type === 'global'
+                          ? 'Global'
+                          : d.discount_type === 'category'
+                            ? 'Per kategori'
+                            : 'Per produk'}
                       </span>
                     </td>
-                    <td className="p-3 font-mono font-semibold text-on-surface tabular-nums">
+                    <td className="p-3 font-mono font-semibold text-on-surface tabular-nums whitespace-nowrap">
                       {d.value_type === 'percentage'
                         ? `${d.discount_value}%`
                         : `Rp ${d.discount_value.toLocaleString('id-ID')}`}
@@ -339,9 +426,35 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
                             )}
                           </div>
                         )
-                        : d.min_purchase_amount > 0
-                          ? `Min. Rp ${d.min_purchase_amount.toLocaleString('id-ID')}`
-                          : <span>Semua transaksi</span>}
+                        : d.discount_type === 'category'
+                          ? (
+                            <span className="inline-flex items-center gap-1 font-medium text-on-surface">
+                              <Tag size={12} className="text-signal-teal shrink-0" aria-hidden="true" />
+                              <span className="max-w-[12rem] truncate" title={d.target_category || undefined}>
+                                {d.target_category || '—'}
+                              </span>
+                            </span>
+                          )
+                          : d.min_purchase_amount > 0
+                            ? `Min. Rp ${d.min_purchase_amount.toLocaleString('id-ID')}`
+                            : <span>Semua transaksi</span>}
+                    </td>
+                    <td className="p-3 text-xs whitespace-nowrap">
+                      <span
+                        className={`inline-flex items-center gap-1 font-mono text-[0.6875rem] ${
+                          isDiscountExpired(d.expires_at)
+                            ? 'text-error font-semibold'
+                            : 'text-on-surface-variant'
+                        }`}
+                      >
+                        <CalendarClock size={12} aria-hidden="true" />
+                        <span>{formatValidityShort(d.starts_at, d.expires_at)}</span>
+                        {isDiscountExpired(d.expires_at) && (
+                          <span className="ml-1 px-1.5 py-0.5 rounded bg-error-container text-on-error-container border border-error/25 text-[0.625rem]">
+                            Berakhir
+                          </span>
+                        )}
+                      </span>
                     </td>
                     <td className="p-3 text-center">
                       <button
@@ -456,14 +569,18 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
 
           <div className="flex flex-col gap-1.5">
             <span className="text-xs font-medium text-on-surface-variant">Tipe diskon *</span>
-            <div className="grid grid-cols-2 gap-2">
-              {(['global', 'product'] as const).map(t => (
+            <div className="grid grid-cols-3 gap-2">
+              {(['global', 'product', 'category'] as const).map(t => (
                 <button
                   key={t}
                   type="button"
                   aria-pressed={discountType === t}
                   disabled={savingDiscount}
-                  onClick={() => { setDiscountType(t); setDiscountProductId(null); setDiscountProductSearch(''); }}
+                  onClick={() => {
+                    setDiscountType(t);
+                    if (t !== 'product') setSelectedDiscountProduct(null);
+                    if (t !== 'category') setDiscountCategory('');
+                  }}
                   className={`border rounded-lg py-2.5 text-xs cursor-pointer transition-colors flex items-center justify-center gap-1.5 ${
                     discountType === t
                       ? 'bg-surface-container-highest border-outline text-on-surface font-semibold'
@@ -475,10 +592,15 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
                       <Globe size={14} aria-hidden="true" />
                       <span>Global</span>
                     </>
-                  ) : (
+                  ) : t === 'product' ? (
                     <>
                       <Package size={14} aria-hidden="true" />
-                      <span>Per produk</span>
+                      <span>Produk</span>
+                    </>
+                  ) : (
+                    <>
+                      <Tag size={14} aria-hidden="true" />
+                      <span>Kategori</span>
                     </>
                   )}
                 </button>
@@ -486,64 +608,43 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
             </div>
             <p className="text-xs text-on-surface-variant">
               {discountType === 'global'
-                ? 'Berlaku untuk semua produk dalam transaksi.'
-                : 'Hanya berlaku untuk produk tertentu yang dipilih.'}
+                ? 'Berlaku untuk seluruh transaksi.'
+                : discountType === 'category'
+                  ? 'Berlaku otomatis untuk semua produk dalam satu kategori (diskon produk spesifik tetap prioritas).'
+                  : 'Hanya berlaku untuk produk tertentu yang dipilih.'}
             </p>
           </div>
 
           {discountType === 'product' && (
+            <ProductSearchCombobox
+              id="discount-modal-product-search"
+              label="Produk *"
+              placeholder="Cari nama atau barcode produk..."
+              products={catalogProducts}
+              selectedProduct={selectedDiscountProduct}
+              disabled={savingDiscount}
+              onSelect={p => setSelectedDiscountProduct(p)}
+              onClear={() => setSelectedDiscountProduct(null)}
+            />
+          )}
+
+          {discountType === 'category' && (
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="discount-modal-product-search" className="text-xs font-medium text-on-surface-variant">
-                Produk *
+              <label htmlFor="discount-modal-category" className="text-xs font-medium text-on-surface-variant">
+                Kategori Produk *
               </label>
-              {discountProductId ? (
-                <div className="flex justify-between items-center gap-2 bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5">
-                  <span className="font-medium text-sm text-on-surface min-w-0 truncate" title={discountProductSearch || undefined}>
-                    {discountProductSearch || 'Produk dipilih'}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={savingDiscount}
-                    onClick={() => { setDiscountProductId(null); setDiscountProductSearch(''); }}
-                    aria-label="Hapus pilihan produk"
-                    className="text-on-surface-variant hover:text-error transition-colors cursor-pointer shrink-0"
-                  >
-                    <X size={15} />
-                  </button>
-                </div>
-              ) : (
-                <div className="relative">
-                  <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant" aria-hidden="true" />
-                  <input
-                    id="discount-modal-product-search"
-                    type="text"
-                    value={discountProductSearch}
-                    onChange={e => setDiscountProductSearch(e.target.value)}
-                    placeholder="Ketik minimal 2 karakter nama / barcode produk..."
-                    disabled={savingDiscount}
-                    className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 pl-9 text-on-surface text-sm focus:border-primary outline-none transition-colors placeholder:text-on-surface-variant/50"
-                  />
-                  {discountProductSuggestions.length > 0 && (
-                    <div className="absolute top-full left-0 right-0 z-50 bg-surface-container-lowest border border-outline-variant rounded-lg mt-1 max-h-48 overflow-y-auto">
-                      {discountProductSuggestions.map(p => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => {
-                            setDiscountProductId(p.id);
-                            setDiscountProductSearch(p.name);
-                            setDiscountProductSuggestions([]);
-                          }}
-                          className="w-full text-left px-3.5 py-2 cursor-pointer hover:bg-surface-container-high transition-colors text-xs flex items-center justify-between gap-2"
-                        >
-                          <span className="font-semibold text-on-surface min-w-0 truncate" title={p.name}>{p.name}</span>
-                          <span className="font-mono text-on-surface-variant shrink-0">{p.barcode}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
+              <select
+                id="discount-modal-category"
+                value={discountCategory}
+                onChange={e => setDiscountCategory(e.target.value)}
+                disabled={savingDiscount}
+                className="w-full bg-surface-dim border border-outline-variant rounded-lg px-3 py-2.5 text-on-surface text-sm focus:border-primary outline-none"
+              >
+                <option value="">-- Pilih kategori --</option>
+                {availableCategories.map(cat => (
+                  <option key={cat} value={cat}>{cat}</option>
+                ))}
+              </select>
             </div>
           )}
 
@@ -641,6 +742,65 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
                 <p className="text-[0.6875rem] text-on-surface-variant">Isi 0 agar berlaku tanpa minimal pembelian.</p>
               </div>
             )}
+          </div>
+
+          {/* Validity Period */}
+          <div className="flex flex-col gap-2 rounded-lg border border-outline-variant bg-surface-container-low p-3">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <span className="text-xs font-medium text-on-surface flex items-center gap-1.5">
+                <CalendarClock size={14} className="text-signal-teal" aria-hidden="true" />
+                <span>Masa Berlaku (opsional)</span>
+              </span>
+              <div className="flex flex-wrap items-center gap-1">
+                {VALIDITY_PRESET_DAYS.map(days => (
+                  <button
+                    key={days}
+                    type="button"
+                    disabled={savingDiscount}
+                    onClick={() => applyValidityPreset(days)}
+                    className="px-2 py-0.5 rounded border border-outline-variant bg-surface-container-lowest hover:bg-surface-container-high text-[0.6875rem] font-semibold text-on-surface cursor-pointer"
+                  >
+                    {days} Hari
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={savingDiscount}
+                  onClick={() => applyValidityPreset(null)}
+                  className="px-2 py-0.5 rounded border border-outline-variant bg-surface-container-lowest hover:bg-surface-container-high text-[0.6875rem] text-on-surface-variant cursor-pointer"
+                >
+                  Tanpa Batas
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="flex flex-col gap-1">
+                <label htmlFor="discount-modal-starts-at" className="text-[0.6875rem] text-on-surface-variant">
+                  Mulai Berlaku
+                </label>
+                <input
+                  id="discount-modal-starts-at"
+                  type="date"
+                  value={discountStartsDate}
+                  onChange={e => setDiscountStartsDate(e.target.value)}
+                  disabled={savingDiscount}
+                  className="bg-surface-dim border border-outline-variant rounded-lg px-2.5 py-2 text-xs text-on-surface focus:border-primary outline-none"
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label htmlFor="discount-modal-expires-at" className="text-[0.6875rem] text-on-surface-variant">
+                  Berakhir Pada
+                </label>
+                <input
+                  id="discount-modal-expires-at"
+                  type="date"
+                  value={discountExpiresDate}
+                  onChange={e => setDiscountExpiresDate(e.target.value)}
+                  disabled={savingDiscount}
+                  className="bg-surface-dim border border-outline-variant rounded-lg px-2.5 py-2 text-xs text-on-surface focus:border-primary outline-none"
+                />
+              </div>
+            </div>
           </div>
 
           <div className="flex items-center justify-between bg-surface-dim border border-outline-variant rounded-lg px-3.5 py-2.5">

@@ -5,6 +5,7 @@ import { requireRole, resolveTenantContext } from '@/lib/rbac';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
 import { apiError, parseUuidParam } from '@/lib/api/response';
+import { validateProofImageDataUrl } from '@/lib/pos/validate-proof-image';
 
 const ALLOWED_MOVEMENT_TYPES = new Set(['restock', 'adjustment', 'damaged', 'expired', 'stolen']);
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -25,7 +26,15 @@ export async function POST(req: Request) {
 
   try {
     const body = await req.json();
-    const { productId: rawProductId, movementType, qtyChange, note, nearestExpiryDate } = body ?? {};
+    const {
+      productId: rawProductId,
+      movementType,
+      qtyChange,
+      note,
+      nearestExpiryDate,
+      proofImageData,
+      proof_image_data,
+    } = body ?? {};
     const productId = parseUuidParam(rawProductId);
     const parsedQty = Number(qtyChange);
 
@@ -43,6 +52,16 @@ export async function POST(req: Request) {
         'Staf Gudang hanya diizinkan mencatat stok masuk (restok) bernilai positif.',
         403
       );
+    }
+
+    const rawProof = proofImageData ?? proof_image_data;
+    let validatedProofDataUrl: string | null = null;
+    if (userRole === 'warehouse' || (typeof rawProof === 'string' && rawProof.trim() !== '')) {
+      const proofCheck = validateProofImageDataUrl(rawProof);
+      if (!proofCheck.ok) {
+        return apiError('validation_error', proofCheck.message, 400);
+      }
+      validatedProofDataUrl = proofCheck.dataUrl;
     }
 
     const cleanedExpiry =
@@ -98,11 +117,14 @@ export async function POST(req: Request) {
         );
       }
 
-      await client.query(
-        `INSERT INTO warung.stock_movements (product_id, movement_type, qty_change, cost_price_snapshot, note, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [productId, movementType, finalQtyChange, costPrice, cleanedNote, userId || null]
+      const movRes = await client.query<{ id: string }>(
+        `INSERT INTO warung.stock_movements
+           (product_id, movement_type, qty_change, cost_price_snapshot, note, proof_image_data, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING id`,
+        [productId, movementType, finalQtyChange, costPrice, cleanedNote, validatedProofDataUrl, userId || null]
       );
+      const stockMovementId = movRes.rows[0]?.id ?? null;
 
       if (userRole === 'warehouse') {
         let actorName = 'Staf Gudang';
@@ -133,6 +155,8 @@ export async function POST(req: Request) {
               unit,
               nearest_expiry_date: cleanedExpiry,
               note: cleanedNote || null,
+              stock_movement_id: stockMovementId,
+              has_proof_image: Boolean(validatedProofDataUrl),
             }),
           ]
         );

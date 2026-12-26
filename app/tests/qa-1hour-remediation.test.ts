@@ -174,7 +174,9 @@ test('PGlite integration: warehouse restock/receive (3A), Rp0 checkout guard, sh
       'x-outlet-id': DEFAULT_OUTLET_ID,
     };
 
-    // 1. Warehouse adds a brand-new unpriced SKU (Opsi 3A)
+    const TINY_PNG =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    // 1. Warehouse adds a brand-new unpriced SKU (Opsi 3A) with mandatory proof photo
     const recvRes = await warehouseReceivePost(
       new NextRequest('http://localhost:3000/api/products/warehouse-receive', {
         method: 'POST',
@@ -186,6 +188,7 @@ test('PGlite integration: warehouse restock/receive (3A), Rp0 checkout guard, sh
           unit: 'botol',
           stock_qty: 10,
           reorder_threshold: 4,
+          proofImageData: TINY_PNG,
         }),
       })
     );
@@ -195,7 +198,7 @@ test('PGlite integration: warehouse restock/receive (3A), Rp0 checkout guard, sh
     assert.equal('cost_price' in recvData.product, false, 'warehouse must not receive cost_price');
     const newProdId = String(recvData.product.id);
 
-    // 2. Warehouse CAN restock positive qty, CANNOT post shrinkage or negative qty
+    // 2. Warehouse CAN restock positive qty with proof photo, CANNOT post shrinkage or negative qty
     const restockOk = await adjustStockPost(
       new Request('http://localhost:3000/api/products/adjust-stock', {
         method: 'POST',
@@ -205,6 +208,7 @@ test('PGlite integration: warehouse restock/receive (3A), Rp0 checkout guard, sh
           movementType: 'restock',
           qtyChange: 5,
           note: 'SJ-101',
+          proofImageData: TINY_PNG,
         }),
       })
     );

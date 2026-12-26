@@ -276,6 +276,7 @@ export async function POST(request: NextRequest) {
       type ProductRow = {
         id: string;
         name: string;
+        category: string | null;
         sell_price: string | number;
         cost_price: string | number;
         stock_qty: string | number;
@@ -286,11 +287,12 @@ export async function POST(request: NextRequest) {
       const productMap = new Map<string, ProductRow>();
       const tiersByProduct = new Map<string, Array<{ min_qty: number; tier_price: number }>>();
       const promoByProduct = new Map<string, { value_type: string; discount_value: number }>();
+      const promoByCategory = new Map<string, { value_type: string; discount_value: number }>();
 
       if (catalogIds.length > 0) {
         const [prodRes, tierRes, promoRes] = await Promise.all([
           client.query(
-            `SELECT id, name, sell_price, cost_price, stock_qty, is_consignment, consignment_supplier_name, consignment_cost_share
+            `SELECT id, name, category, sell_price, cost_price, stock_qty, is_consignment, consignment_supplier_name, consignment_cost_share
              FROM warung.products
              WHERE id = ANY($1::uuid[]) AND is_active = true
              ORDER BY id ASC
@@ -305,10 +307,16 @@ export async function POST(request: NextRequest) {
             [catalogIds]
           ),
           client.query(
-            `SELECT DISTINCT ON (product_id) product_id, value_type, discount_value::float AS discount_value
+            `SELECT discount_type, product_id, target_category, value_type, discount_value::float AS discount_value
              FROM warung.discounts
-             WHERE product_id = ANY($1::uuid[]) AND is_active = true
-             ORDER BY product_id, created_at, id`,
+             WHERE is_active = true
+               AND (starts_at IS NULL OR starts_at <= NOW())
+               AND (expires_at IS NULL OR expires_at >= NOW())
+               AND (
+                 (discount_type = 'product' AND product_id = ANY($1::uuid[]))
+                 OR (discount_type = 'category' AND target_category IS NOT NULL)
+               )
+             ORDER BY created_at, id`,
             [catalogIds]
           ),
         ]);
@@ -321,8 +329,27 @@ export async function POST(request: NextRequest) {
           list.push({ min_qty: Number(row.min_qty), tier_price: Number(row.tier_price) });
           tiersByProduct.set(row.product_id, list);
         }
-        for (const row of promoRes.rows as Array<{ product_id: string; value_type: string; discount_value: number }>) {
-          promoByProduct.set(row.product_id, { value_type: row.value_type, discount_value: Number(row.discount_value) });
+        for (const row of promoRes.rows as Array<{
+          discount_type: string;
+          product_id: string | null;
+          target_category: string | null;
+          value_type: string;
+          discount_value: number;
+        }>) {
+          if (row.discount_type === 'product' && row.product_id && !promoByProduct.has(row.product_id)) {
+            promoByProduct.set(row.product_id, {
+              value_type: row.value_type,
+              discount_value: Number(row.discount_value),
+            });
+          } else if (row.discount_type === 'category' && row.target_category) {
+            const key = row.target_category.trim().toLowerCase();
+            if (!promoByCategory.has(key)) {
+              promoByCategory.set(key, {
+                value_type: row.value_type,
+                discount_value: Number(row.discount_value),
+              });
+            }
+          }
         }
       }
 
@@ -386,7 +413,9 @@ export async function POST(request: NextRequest) {
         const matchedTier = tiers.find(t => t.min_qty <= item.quantity);
         let unitPrice = Number(matchedTier?.tier_price ?? prod.sell_price);
 
-        const promo = promoByProduct.get(prod.id);
+        const promo =
+          promoByProduct.get(prod.id) ??
+          (prod.category ? promoByCategory.get(prod.category.trim().toLowerCase()) : undefined);
         if (promo) {
           unitPrice = Math.round(
             Math.max(

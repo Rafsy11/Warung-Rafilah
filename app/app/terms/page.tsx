@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeft, ShieldCheck } from 'lucide-react';
 import FahinexLogo from '@/components/brand/FahinexLogo';
+import SupportEmailLinks from '@/components/legal/SupportEmailLinks';
 import { CURRENT_TERMS_VERSION, PLAN_LIMITS } from '@/lib/saas/plans';
 
 export const metadata: Metadata = {
@@ -10,7 +11,7 @@ export const metadata: Metadata = {
     'Syarat dan Ketentuan Penggunaan layanan Point of Sale (POS) SaaS Fahinex POS untuk pelaku usaha ritel dan UMKM.',
 };
 
-const EFFECTIVE_DATE_ID = '21 Desember 2026';
+const EFFECTIVE_DATE_ID = '25 Desember 2026';
 
 /**
  * Public Terms & Conditions page for Fahinex POS (Bahasa Indonesia).
@@ -57,7 +58,7 @@ export default function TermsPage() {
               Syarat &amp; Ketentuan Penggunaan Fahinex POS
             </h1>
             <p className="text-sm sm:text-base text-on-surface-variant leading-relaxed">
-              Dokumen ini mengatur hak, kewajiban, dan batasan penggunaan layanan perangkat lunak kasir (Point of Sale) berbasis SaaS dan aplikasi desktop pendamping <strong>Fahinex POS</strong>. Dengan mendaftar atau menggunakan layanan, Anda menyatakan telah membaca dan menyetujui seluruh ketentuan berikut.
+              Dokumen ini mengatur hak, kewajiban, dan batasan penggunaan layanan perangkat lunak kasir (Point of Sale) berbasis SaaS dan aplikasi desktop pendamping <strong>Fahinex POS</strong>. Dengan mendaftar atau menggunakan layanan, Pengguna menyatakan telah membaca dan menyetujui seluruh ketentuan berikut.
             </p>
           </header>
 
@@ -85,8 +86,9 @@ export default function TermsPage() {
             </h3>
             <ul className="list-disc pl-5 text-sm text-on-surface-variant leading-relaxed flex flex-col gap-1.5">
               <li>Pemilik usaha (<em>Owner</em>) wajib memberikan data pendaftaran yang akurat dan aktif serta menjaga kerahasiaan kata sandi maupun PIN staf.</li>
-              <li>Seluruh aktivitas yang dilakukan melalui akun pemilik dan akun staf (kasir/gudang) dalam ruang kerja toko (<em>tenant</em>) menjadi tanggung jawab pemilik usaha.</li>
-              <li>Anda wajib segera mengganti kata sandi atau menonaktifkan staf terkait apabila terindikasi akses tanpa izin.</li>
+              <li><strong>Kerahasiaan &amp; Tanggung Jawab Kredensial Akun:</strong> Baik Pemilik usaha (<em>Owner</em>) maupun setiap karyawan (<em>Kasir</em> dan <em>Gudang</em>) wajib menjaga kerahasiaan <em>username</em>, kata sandi (<em>password</em>), dan PIN masing-masing secara mandiri serta <strong>sangat tidak disarankan untuk membagikan kredensial akun kepada pihak lain</strong> (termasuk sesama staf).</li>
+              <li>Seluruh aktivitas dan transaksi yang dilakukan melalui akun pemilik maupun akun staf (kasir/gudang) dalam ruang kerja toko (<em>tenant</em>) tercatat pada jejak audit dan menjadi tanggung jawab pemegang akun serta pemilik usaha.</li>
+              <li>Pengguna wajib segera mengganti kata sandi atau menonaktifkan akun staf terkait apabila terindikasi kebocoran kredensial atau akses tanpa izin.</li>
             </ul>
 
             <h3 className="font-heading text-sm sm:text-base font-semibold text-on-surface pt-1">
@@ -95,7 +97,7 @@ export default function TermsPage() {
             <ul className="list-disc pl-5 text-sm text-on-surface-variant leading-relaxed flex flex-col gap-1.5">
               <li>Akun usaha baru memperoleh masa uji coba gratis selama <strong>14 hari</strong> pada paket Starter tanpa kewajiban kartu kredit.</li>
               <li>
-                Batas kuota aktif mengikuti paket langganan toko Anda:
+                Batas kuota aktif mengikuti paket langganan toko Pengguna:
                 {' '}<strong>{PLAN_LIMITS.starter.label}</strong> (maks. {PLAN_LIMITS.starter.maxOutlets} cabang, {PLAN_LIMITS.starter.maxStaff} staf),
                 {' '}<strong>{PLAN_LIMITS.pro.label}</strong> (maks. {PLAN_LIMITS.pro.maxOutlets} cabang, {PLAN_LIMITS.pro.maxStaff} staf), dan
                 {' '}<strong>{PLAN_LIMITS.enterprise.label}</strong> (maks. {PLAN_LIMITS.enterprise.maxOutlets} cabang, {PLAN_LIMITS.enterprise.maxStaff} staf).
@@ -110,7 +112,7 @@ export default function TermsPage() {
               3. Penggunaan yang Diperbolehkan &amp; Larangan
             </h2>
             <p className="text-sm text-on-surface-variant leading-relaxed">
-              Layanan hanya boleh digunakan untuk kegiatan usaha ritel/UMKM yang sah menurut hukum Republik Indonesia. Anda dilarang:
+              Layanan hanya boleh digunakan untuk kegiatan usaha ritel/UMKM yang sah menurut hukum Republik Indonesia. Pengguna dilarang:
             </p>
             <ul className="list-disc pl-5 text-sm text-on-surface-variant leading-relaxed flex flex-col gap-1.5">
               <li>Mencoba mengakses data toko (<em>tenant</em>) lain, memanipulasi sesi otentikasi, atau melewati batas kuota dan kontrol akses.</li>
@@ -125,7 +127,7 @@ export default function TermsPage() {
               4. Kepemilikan Data, Ekspor, dan Penutupan Akun
             </h2>
             <p className="text-sm text-on-surface-variant leading-relaxed">
-              Seluruh data bisnis yang Anda masukkan (produk, transaksi, laporan, dan data pelanggan loyalty) tetap menjadi milik usaha Anda. Pemilik usaha dapat mengunduh snapshot data toko dalam format JSON serta menonaktifkan akun usaha secara mandiri melalui tab <strong>Pengaturan Toko &amp; Operasional</strong>. Pemrosesan data pribadi diatur lebih lanjut dalam{' '}
+              Seluruh data bisnis yang Pengguna masukkan (produk, transaksi, laporan, dan data pelanggan loyalty) tetap menjadi milik usaha Pengguna. Pemilik usaha dapat mengunduh snapshot data toko dalam format JSON serta menonaktifkan akun usaha secara mandiri melalui tab <strong>Pengaturan Toko &amp; Operasional</strong>. Pemrosesan data pribadi diatur lebih lanjut dalam{' '}
               <Link href="/privacy" className="text-primary dark:text-signal-teal font-medium hover:underline underline-offset-4">
                 Kebijakan Privasi
               </Link>.
@@ -146,7 +148,7 @@ export default function TermsPage() {
               5.2 Batasan Tanggung Jawab Hukum
             </h3>
             <p className="text-sm text-on-surface-variant leading-relaxed">
-              Sejauh diizinkan hukum yang berlaku, Fahinex POS disediakan sebagaimana adanya (<em>as is</em>). Kami tidak bertanggung jawab atas kerugian tidak langsung, kehilangan keuntungan bisnis, selisih fisik kas akibat kelalaian operasional, atau kesalahan pencatatan pajak/pembukuan yang bersumber dari input pengguna. Anda disarankan melakukan ekspor data dan rekonsiliasi kas secara berkala.
+              Sejauh diizinkan hukum yang berlaku, Fahinex POS disediakan sebagaimana adanya (<em>as is</em>). Kami tidak bertanggung jawab atas kerugian tidak langsung, kehilangan keuntungan bisnis, selisih fisik kas akibat kelalaian operasional, atau kesalahan pencatatan pajak/pembukuan yang bersumber dari input pengguna. Pengguna disarankan melakukan ekspor data dan rekonsiliasi kas secara berkala.
             </p>
           </section>
 
@@ -155,13 +157,8 @@ export default function TermsPage() {
               6. Perubahan Ketentuan, Hukum yang Berlaku, dan Kontak
             </h2>
             <p className="text-sm text-on-surface-variant leading-relaxed">
-              Kami dapat memperbarui Syarat &amp; Ketentuan ini sewaktu-waktu dengan memperbarui nomor versi dan tanggal berlaku di bagian atas halaman. Ketentuan ini diatur dan ditafsirkan berdasarkan hukum Republik Indonesia. Pertanyaan, permintaan perpanjangan paket, atau pelaporan kendala dapat disampaikan melalui email{' '}
-              <a
-                href="mailto:support@fahinex.com"
-                className="text-primary dark:text-signal-teal font-medium hover:underline underline-offset-4"
-              >
-                support@fahinex.com
-              </a>.
+              Kami dapat memperbarui Syarat &amp; Ketentuan ini sewaktu-waktu dengan memperbarui nomor versi dan tanggal berlaku di bagian atas halaman. Ketentuan ini diatur dan ditafsirkan berdasarkan hukum Republik Indonesia. Pertanyaan, permintaan perpanjangan paket, atau pelaporan kendala dapat disampaikan melalui menu <strong>Hubungi Admin</strong> di dalam aplikasi atau email berikut:{' '}
+              <SupportEmailLinks subject="Pertanyaan Syarat & Ketentuan Fahinex POS" compact />
             </p>
           </section>
 

@@ -13,12 +13,16 @@ const patchSchema = z.object({
 
 interface ProposalMetadata {
   operation?: 'create' | 'update' | 'toggle';
+  target_scope?: 'product' | 'category';
   discount_id?: string | null;
-  product_id?: string;
+  product_id?: string | null;
+  target_category?: string | null;
   name?: string;
   value_type?: 'fixed' | 'percentage';
   discount_value?: number;
   is_active?: boolean;
+  starts_at?: string | null;
+  expires_at?: string | null;
 }
 
 /**
@@ -107,10 +111,19 @@ export async function PATCH(
         return { kind: 'ok' as const, notification: upd.rows[0], discount: null };
       }
 
-      // action === 'approve' — strictly apply product-scoped discount atomically
+      // action === 'approve' — apply product- or category-scoped discount atomically
       const meta = notif.metadata || {};
-      const productId = parseUuidParam(meta.product_id);
-      if (!productId || !meta.name || !meta.value_type || !Number.isFinite(Number(meta.discount_value))) {
+      const scope = meta.target_scope === 'category' ? 'category' : 'product';
+      const productId = scope === 'product' ? parseUuidParam(meta.product_id ?? undefined) : null;
+      const targetCategory = scope === 'category' ? (meta.target_category?.trim() || null) : null;
+
+      if (
+        (scope === 'product' && !productId) ||
+        (scope === 'category' && !targetCategory) ||
+        !meta.name ||
+        !meta.value_type ||
+        !Number.isFinite(Number(meta.discount_value))
+      ) {
         return { kind: 'invalid_meta' as const, message: 'Data pengajuan diskon tidak lengkap.' };
       }
 
@@ -119,15 +132,35 @@ export async function PATCH(
         return { kind: 'invalid_meta' as const, message: 'Nilai diskon pengajuan di luar batas aman.' };
       }
 
+      const startsAtIso =
+        meta.starts_at && !Number.isNaN(new Date(meta.starts_at).getTime())
+          ? new Date(meta.starts_at).toISOString()
+          : null;
+      const expiresAtIso =
+        meta.expires_at && !Number.isNaN(new Date(meta.expires_at).getTime())
+          ? new Date(meta.expires_at).toISOString()
+          : null;
+
       let appliedDiscount: Record<string, unknown> | null = null;
       const op = meta.operation || 'create';
       if (op === 'create') {
         const ins = await client.query(
           `INSERT INTO warung.discounts
-             (name, discount_type, value_type, discount_value, product_id, min_purchase_amount, is_active)
-           VALUES ($1, 'product', $2, $3, $4, 0, $5)
-           RETURNING id, name, discount_type, value_type, discount_value::float AS discount_value, product_id, is_active`,
-          [meta.name, meta.value_type, discountValue, productId, meta.is_active !== false]
+             (name, discount_type, value_type, discount_value, product_id, target_category, min_purchase_amount, is_active, starts_at, expires_at)
+           VALUES ($1, $2, $3, $4, $5, $6, 0, $7, $8, $9)
+           RETURNING id, name, discount_type, value_type, discount_value::float AS discount_value,
+                     product_id, target_category, is_active, starts_at, expires_at`,
+          [
+            meta.name,
+            scope,
+            meta.value_type,
+            discountValue,
+            productId,
+            targetCategory,
+            meta.is_active !== false,
+            startsAtIso,
+            expiresAtIso,
+          ]
         );
         appliedDiscount = ins.rows[0];
       } else {
@@ -141,13 +174,25 @@ export async function PATCH(
                value_type = $2,
                discount_value = $3,
                is_active = $4,
+               starts_at = $5,
+               expires_at = $6,
                updated_at = now()
-           WHERE id = $5 AND discount_type = 'product' AND product_id = $6
-           RETURNING id, name, discount_type, value_type, discount_value::float AS discount_value, product_id, is_active`,
-          [meta.name, meta.value_type, discountValue, meta.is_active !== false, discountId, productId]
+           WHERE id = $7 AND discount_type = $8
+           RETURNING id, name, discount_type, value_type, discount_value::float AS discount_value,
+                     product_id, target_category, is_active, starts_at, expires_at`,
+          [
+            meta.name,
+            meta.value_type,
+            discountValue,
+            meta.is_active !== false,
+            startsAtIso,
+            expiresAtIso,
+            discountId,
+            scope,
+          ]
         );
         if (updDisc.rows.length === 0) {
-          return { kind: 'conflict' as const, message: 'Diskon produk target sudah dihapus atau berubah.' };
+          return { kind: 'conflict' as const, message: 'Diskon target sudah dihapus atau berubah.' };
         }
         appliedDiscount = updDisc.rows[0];
       }

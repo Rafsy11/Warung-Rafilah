@@ -6,15 +6,35 @@ import { enforceRateLimit } from '@/lib/rate-limiter';
 import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
 import { apiError } from '@/lib/api/response';
 
+function parseOptionalTimestamp(raw: string | null | undefined): string | null | 'invalid' {
+  if (raw === null || raw === undefined || raw.trim() === '') return null;
+  const parsed = new Date(raw.trim());
+  if (Number.isNaN(parsed.getTime())) return 'invalid';
+  return parsed.toISOString();
+}
+
+function formatValidityLabel(startsAt: string | null, expiresAt: string | null): string {
+  if (!startsAt && !expiresAt) return 'Tanpa batas waktu';
+  const fmt = (iso: string) =>
+    new Date(iso).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+  if (startsAt && expiresAt) return `${fmt(startsAt)} – ${fmt(expiresAt)}`;
+  if (expiresAt) return `s/d ${fmt(expiresAt)}`;
+  return `mulai ${fmt(startsAt!)}`;
+}
+
 const proposalSchema = z
   .object({
     operation: z.enum(['create', 'update', 'toggle']).default('create'),
-    product_id: z.string().uuid('Produk harus dipilih dengan benar.'),
+    target_scope: z.enum(['product', 'category']).optional().default('product'),
+    product_id: z.string().uuid('Produk harus dipilih dengan benar.').nullable().optional(),
+    target_category: z.string().trim().max(50).nullable().optional(),
     discount_id: z.string().uuid().nullable().optional(),
     name: z.string().trim().min(2, 'Nama promo minimal 2 karakter.').max(120),
     value_type: z.enum(['fixed', 'percentage']),
     discount_value: z.number().finite().positive('Nilai diskon harus lebih besar dari 0.'),
     is_active: z.boolean().optional().default(true),
+    starts_at: z.string().nullable().optional(),
+    expires_at: z.string().nullable().optional(),
     reason: z.string().trim().max(200).optional().default(''),
   })
   .superRefine((val, ctx) => {
@@ -25,6 +45,20 @@ const proposalSchema = z
         message: 'Diskon persentase maksimal 100%.',
       });
     }
+    if (val.target_scope === 'product' && !val.product_id) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['product_id'],
+        message: 'Pilih produk target pengajuan diskon.',
+      });
+    }
+    if (val.target_scope === 'category' && !val.target_category?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['target_category'],
+        message: 'Pilih kategori target pengajuan diskon.',
+      });
+    }
     if ((val.operation === 'update' || val.operation === 'toggle') && !val.discount_id) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -32,11 +66,36 @@ const proposalSchema = z
         message: 'ID diskon wajib disertakan untuk perubahan atau toggle.',
       });
     }
+    const startIso = parseOptionalTimestamp(val.starts_at);
+    const endIso = parseOptionalTimestamp(val.expires_at);
+    if (startIso === 'invalid') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['starts_at'],
+        message: 'Tanggal mulai berlaku tidak valid.',
+      });
+    }
+    if (endIso === 'invalid') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['expires_at'],
+        message: 'Tanggal berakhir tidak valid.',
+      });
+    }
+    if (startIso && startIso !== 'invalid' && endIso && endIso !== 'invalid') {
+      if (new Date(endIso).getTime() <= new Date(startIso).getTime()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['expires_at'],
+          message: 'Tanggal berakhir harus lebih lambat dari tanggal mulai.',
+        });
+      }
+    }
   });
 
 /**
  * GET /api/discounts/proposals
- * Lists recent product discount proposals submitted by Warehouse (or Owner) for transparency.
+ * Lists recent product/category discount proposals submitted by Warehouse (or Owner).
  */
 export async function GET(req: NextRequest) {
   const forbidden = requireRole(req, ['owner', 'warehouse']);
@@ -67,8 +126,8 @@ export async function GET(req: NextRequest) {
 
 /**
  * POST /api/discounts/proposals
- * Submits a product-only discount proposal into `warung.owner_notifications` (`approval_status = 'pending'`)
- * so the Owner can approve or reject with 1 click (Opsi 5A).
+ * Submits a product or category discount proposal (with optional validity window)
+ * into `warung.owner_notifications` (`approval_status = 'pending'`) for Owner review.
  */
 export async function POST(req: NextRequest) {
   const forbidden = requireRole(req, ['owner', 'warehouse']);
@@ -95,15 +154,35 @@ export async function POST(req: NextRequest) {
     }
 
     const input = parsed.data;
+    const startsAtIso = parseOptionalTimestamp(input.starts_at);
+    const expiresAtIso = parseOptionalTimestamp(input.expires_at);
+    const normalizedStartsAt = startsAtIso === 'invalid' ? null : startsAtIso;
+    const normalizedExpiresAt = expiresAtIso === 'invalid' ? null : expiresAtIso;
+    const normalizedCategory = input.target_scope === 'category' ? (input.target_category?.trim() || null) : null;
+
     const outcome = await withTenantTransaction(tenantCtx, async client => {
-      const prodRes = await client.query<{ id: string; name: string; barcode: string; sell_price: string }>(
-        'SELECT id, name, barcode, sell_price FROM warung.products WHERE id = $1 AND is_active = true LIMIT 1',
-        [input.product_id]
-      );
-      if (prodRes.rows.length === 0) {
-        return { kind: 'product_not_found' as const };
+      let product: { id: string; name: string; barcode: string; sell_price: string } | null = null;
+      let categoryProductCount = 0;
+
+      if (input.target_scope === 'product') {
+        const prodRes = await client.query<{ id: string; name: string; barcode: string; sell_price: string }>(
+          'SELECT id, name, barcode, sell_price FROM warung.products WHERE id = $1 AND is_active = true LIMIT 1',
+          [input.product_id]
+        );
+        if (prodRes.rows.length === 0) {
+          return { kind: 'product_not_found' as const };
+        }
+        product = prodRes.rows[0];
+      } else {
+        const catRes = await client.query<{ cnt: number }>(
+          'SELECT COUNT(*)::int AS cnt FROM warung.products WHERE is_active = true AND LOWER(category) = LOWER($1)',
+          [normalizedCategory]
+        );
+        categoryProductCount = Number(catRes.rows[0]?.cnt ?? 0);
+        if (categoryProductCount === 0) {
+          return { kind: 'category_empty' as const };
+        }
       }
-      const product = prodRes.rows[0];
 
       let previous: Record<string, unknown> | null = null;
       if (input.discount_id) {
@@ -118,7 +197,7 @@ export async function POST(req: NextRequest) {
           'SELECT id, name, discount_type, value_type, discount_value::float AS discount_value, is_active FROM warung.discounts WHERE id = $1 LIMIT 1',
           [input.discount_id]
         );
-        if (discRes.rows.length === 0 || discRes.rows[0].discount_type !== 'product') {
+        if (discRes.rows.length === 0 || discRes.rows[0].discount_type === 'global') {
           return { kind: 'discount_not_found' as const };
         }
         previous = discRes.rows[0];
@@ -145,21 +224,34 @@ export async function POST(req: NextRequest) {
           : input.operation === 'update'
             ? 'Ubah diskon'
             : 'Diskon baru';
+      const targetLabel =
+        input.target_scope === 'category'
+          ? `kategori "${normalizedCategory}" (${categoryProductCount} produk)`
+          : `produk "${product!.name}"`;
+      const validityLabel = formatValidityLabel(normalizedStartsAt, normalizedExpiresAt);
 
       const metadata = {
         operation: input.operation,
+        target_scope: input.target_scope,
         discount_id: input.discount_id ?? null,
-        product_id: product.id,
-        product_name: product.name,
-        product_barcode: product.barcode,
-        product_sell_price: Number(product.sell_price),
+        product_id: product?.id ?? null,
+        product_name: product?.name ?? null,
+        product_barcode: product?.barcode ?? null,
+        product_sell_price: product ? Number(product.sell_price) : null,
+        target_category: normalizedCategory,
+        category_product_count: input.target_scope === 'category' ? categoryProductCount : null,
         name: input.name,
         value_type: input.value_type,
         discount_value: input.discount_value,
         is_active: input.is_active,
+        starts_at: normalizedStartsAt,
+        expires_at: normalizedExpiresAt,
         reason: input.reason || null,
         previous,
       };
+
+      const titleTarget =
+        input.target_scope === 'category' ? `Kategori ${normalizedCategory}` : product!.name;
 
       const insertRes = await client.query(
         `INSERT INTO warung.owner_notifications
@@ -169,8 +261,8 @@ export async function POST(req: NextRequest) {
         [
           userId || null,
           actorName,
-          `${opLabel}: ${product.name}`,
-          `${actorName} mengajukan "${input.name}" (${valueLabel}) untuk produk "${product.name}".${input.reason ? ` Alasan: ${input.reason}.` : ''}`,
+          `${opLabel}: ${titleTarget}`,
+          `${actorName} mengajukan "${input.name}" (${valueLabel}) untuk ${targetLabel}. Masa berlaku: ${validityLabel}.${input.reason ? ` Alasan: ${input.reason}.` : ''}`,
           JSON.stringify(metadata),
         ]
       );
@@ -181,8 +273,11 @@ export async function POST(req: NextRequest) {
     if (outcome.kind === 'product_not_found') {
       return apiError('not_found', 'Produk tidak ditemukan atau tidak aktif.', 404);
     }
+    if (outcome.kind === 'category_empty') {
+      return apiError('validation_error', 'Tidak ada produk aktif pada kategori yang dipilih.', 400);
+    }
     if (outcome.kind === 'discount_not_found') {
-      return apiError('not_found', 'Diskon produk tidak ditemukan.', 404);
+      return apiError('not_found', 'Diskon target tidak ditemukan.', 404);
     }
 
     void logAudit({
@@ -194,7 +289,15 @@ export async function POST(req: NextRequest) {
       ip_address: getClientIp(req),
       user_agent: getUserAgent(req),
       status: 'success',
-      metadata: { product_id: input.product_id, operation: input.operation, value: input.discount_value },
+      metadata: {
+        target_scope: input.target_scope,
+        product_id: input.product_id ?? null,
+        target_category: normalizedCategory,
+        operation: input.operation,
+        value: input.discount_value,
+        starts_at: normalizedStartsAt,
+        expires_at: normalizedExpiresAt,
+      },
     });
 
     return NextResponse.json({ ok: true, proposal: outcome.proposal }, { status: 202 });

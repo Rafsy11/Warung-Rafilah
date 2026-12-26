@@ -298,6 +298,10 @@
     }
   }
   input, textarea { caret-color: var(--signal-teal); }
+  input[type="password"]::-ms-reveal,
+  input[type="password"]::-ms-clear {
+    display: none;
+  }
   ::selection { background: var(--primary-container); color: var(--on-primary-container); }
   input::placeholder, textarea::placeholder { color: var(--on-surface-variant); opacity: 0.72; }
 }

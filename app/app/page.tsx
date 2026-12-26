@@ -287,6 +287,8 @@ export default function PosDashboard() {
   const [activeSession, setActiveSession] = useState<CashSession | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
   const [showCloseSessionModal, setShowCloseSessionModal] = useState(false);
+  const [logoutAfterShiftClose, setLogoutAfterShiftClose] = useState(false);
+  const [adminRefreshSignal, setAdminRefreshSignal] = useState(0);
 
   const [cashStatus, setCashStatus] = useState<{
     session_id?: string;
@@ -837,6 +839,26 @@ export default function PosDashboard() {
       setRefreshingKasir(false);
     }
   }, [refreshingKasir, syncCartStockFromCatalog, fetchActiveDiscounts, activeSession, fetchCashStatus, showToast]);
+
+  const handleSoftRefreshAdmin = useCallback(() => {
+    setAdminRefreshSignal(prev => prev + 1);
+    showToast('Data Admin diperbarui.', 'success');
+  }, [showToast]);
+
+  const handleCloseSessionForLogout = useCallback(() => {
+    setLogoutAfterShiftClose(true);
+    setShowCloseSessionModal(true);
+  }, []);
+
+  const handleLogoutFromSessionModal = useCallback(() => {
+    setLogoutAfterShiftClose(false);
+    setActiveSession(null);
+    setShowCloseSessionModal(false);
+    setCashStatus(null);
+    window.dispatchEvent(
+      new CustomEvent('fahinex-request-logout', { detail: { bypassShiftGuard: true } })
+    );
+  }, []);
 
   // ── Scoped right-click decrement on QuickPick tiles (fine-pointer mouse) ───
   const handleDecrementProductById = useCallback((productId: string) => {
@@ -1802,7 +1824,11 @@ export default function PosDashboard() {
       userRole={userRole}
       onReprint={handleReprint}
       activeSession={activeSession}
-      onCloseSession={() => setShowCloseSessionModal(true)}
+      onCloseSession={() => {
+        setLogoutAfterShiftClose(false);
+        setShowCloseSessionModal(true);
+      }}
+      onCloseSessionForLogout={handleCloseSessionForLogout}
       isAiOpen={isAiOpen}
       onToggleAi={() => setIsAiOpen(prev => !prev)}
       isShortcutsOpen={isShortcutsOpen}
@@ -1811,7 +1837,13 @@ export default function PosDashboard() {
       onToggleCalculator={() => setIsCalculatorOpen(prev => !prev)}
       onOpenShiftHistory={() => setIsShiftHistoryOpen(true)}
       onCancel={() => applyCart([])}
-      onRefreshData={mode === 'warung' ? () => void handleSoftRefreshKasir() : undefined}
+      onRefreshData={
+        mode === 'warung'
+          ? () => void handleSoftRefreshKasir()
+          : mode === 'admin'
+            ? handleSoftRefreshAdmin
+            : undefined
+      }
       refreshingData={refreshingKasir}
       outlets={outlets}
       activeOutletId={outletId}
@@ -2054,6 +2086,7 @@ export default function PosDashboard() {
           {userRole === 'warehouse' || mode === 'warehouse' ? (
             <WarehouseStockView
               outletName={outlets.find(o => o.id === outletId)?.name || storeSettings.store_name}
+              scannedBarcode={scannedBarcode}
             />
           ) : mode === 'warung' ? (
         <>
@@ -2155,6 +2188,7 @@ export default function PosDashboard() {
           outletId={outletId}
           onSwitchOutlet={id => void handleSwitchOutlet(id)}
           onOutletsChanged={() => void refreshOutlets()}
+          refreshSignal={adminRefreshSignal}
         />
       )}
         </div>
@@ -2220,9 +2254,11 @@ export default function PosDashboard() {
         <CashSessionModal
           mode="open"
           onSuccess={(session) => {
+            setLogoutAfterShiftClose(false);
             setActiveSession(session);
             fetchCashStatus();
           }}
+          onLogout={handleLogoutFromSessionModal}
           onSwitchToAdmin={
             userRole === 'owner'
               ? () => handleModeChange('admin')
@@ -2235,12 +2271,18 @@ export default function PosDashboard() {
       {showCloseSessionModal && (
         <CashSessionModal
           mode="close"
+          logoutIntent={logoutAfterShiftClose}
+          onLogout={handleLogoutFromSessionModal}
           onSuccess={() => {
+            setLogoutAfterShiftClose(false);
             setActiveSession(null);
             setShowCloseSessionModal(false);
             setCashStatus(null);
           }}
-          onClose={() => setShowCloseSessionModal(false)}
+          onClose={() => {
+            setLogoutAfterShiftClose(false);
+            setShowCloseSessionModal(false);
+          }}
         />
       )}
 

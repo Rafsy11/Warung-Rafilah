@@ -31,6 +31,9 @@ interface CashSessionModalProps {
   onSuccess: (session: CashSession | null) => void;
   onClose?: () => void;
   onSwitchToAdmin?: () => void;
+  onLogout?: () => void;
+  logoutIntent?: boolean;
+  loggingOut?: boolean;
 }
 
 export default function CashSessionModal({
@@ -38,6 +41,9 @@ export default function CashSessionModal({
   onSuccess,
   onClose,
   onSwitchToAdmin,
+  onLogout,
+  logoutIntent = false,
+  loggingOut = false,
 }: CashSessionModalProps) {
   const [amount, setAmount] = useState('');
   const [notes, setNotes] = useState('');
@@ -123,23 +129,66 @@ export default function CashSessionModal({
       maxWidth="28rem"
       footer={
         closedSummary ? (
-          <button
-            id="btn-confirm-close-summary"
-            type="button"
-            autoFocus
-            onClick={() => onSuccess(null)}
-            className="w-full bg-primary hover:bg-primary-hover text-on-primary font-semibold text-sm rounded-lg px-5 py-2.5 transition-colors cursor-pointer"
-          >
-            Selesai &amp; Buka Shift Baru
-          </button>
+          <div className="w-full flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+            <button
+              id="btn-session-closed-open-new"
+              type="button"
+              disabled={loggingOut}
+              onClick={() => onSuccess(null)}
+              className={`font-semibold text-xs sm:text-sm rounded-lg px-4 py-2.5 transition-colors cursor-pointer disabled:opacity-50 ${
+                logoutIntent && onLogout
+                  ? 'bg-surface-container-highest border border-outline-variant text-on-surface hover:bg-surface-container-high'
+                  : 'bg-primary hover:bg-primary-hover text-on-primary'
+              }`}
+            >
+              Buka Shift Baru
+            </button>
+            {onLogout && (
+              <button
+                id="btn-session-closed-logout"
+                type="button"
+                autoFocus={logoutIntent}
+                disabled={loggingOut}
+                onClick={onLogout}
+                className={`font-semibold text-xs sm:text-sm rounded-lg px-4 py-2.5 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 ${
+                  logoutIntent
+                    ? 'bg-primary hover:bg-primary-hover text-on-primary'
+                    : 'bg-surface-container-highest border border-outline-variant text-on-surface hover:bg-surface-container-high'
+                }`}
+              >
+                {loggingOut ? (
+                  <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <LogOut size={15} aria-hidden="true" />
+                )}
+                <span>Selesai &amp; Keluar Akun</span>
+              </button>
+            )}
+          </div>
         ) : (
-          <>
+          <div className="w-full flex flex-wrap items-center justify-end gap-2">
+            {mode === 'open' && onLogout && (
+              <button
+                id="btn-session-open-logout"
+                type="button"
+                onClick={onLogout}
+                disabled={loading || loggingOut}
+                className="mr-auto inline-flex items-center gap-1.5 bg-transparent hover:bg-error-container hover:text-on-error-container border border-outline-variant text-on-surface-variant text-xs font-semibold rounded-lg px-3.5 py-2.5 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {loggingOut ? (
+                  <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <LogOut size={14} aria-hidden="true" />
+                )}
+                <span>Keluar Akun</span>
+              </button>
+            )}
             {mode === 'open' && onSwitchToAdmin && (
               <button
                 id="btn-open-admin-without-shift"
                 type="button"
                 onClick={onSwitchToAdmin}
-                disabled={loading}
+                disabled={loading || loggingOut}
                 className="bg-surface-container-highest border border-outline-variant text-on-surface text-xs font-semibold rounded-lg px-4 py-2.5 hover:bg-surface-container-high transition-colors cursor-pointer"
               >
                 Kelola Admin Saja
@@ -151,7 +200,7 @@ export default function CashSessionModal({
                 type="button"
                 onClick={onClose}
                 className="bg-surface-container-highest border border-outline-variant text-on-surface text-xs font-semibold rounded-lg px-4 py-2.5 hover:bg-surface-container-high transition-colors cursor-pointer"
-                disabled={loading}
+                disabled={loading || loggingOut}
               >
                 Batal
               </button>
@@ -160,7 +209,7 @@ export default function CashSessionModal({
               id="btn-submit-cash-session"
               type="submit"
               form="cash-session-form"
-              disabled={loading}
+              disabled={loading || loggingOut}
               className="bg-primary hover:bg-primary-hover text-on-primary text-xs font-bold rounded-lg px-5 py-2.5 flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
             >
               {loading ? (
@@ -173,7 +222,7 @@ export default function CashSessionModal({
                 </>
               )}
             </button>
-          </>
+          </div>
         )
       }
     >

@@ -40,7 +40,7 @@ export const PLAN_LIMITS: Record<PlanTier, PlanLimitDefinition> = {
   },
 };
 
-export const CURRENT_TERMS_VERSION = '2026-12-v1';
+export const CURRENT_TERMS_VERSION = '2026-12-v2';
 export const DEFAULT_GRACE_DAYS = 3;
 
 const MS_PER_DAY = 86_400_000;

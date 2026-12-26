@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeft, Lock } from 'lucide-react';
 import FahinexLogo from '@/components/brand/FahinexLogo';
+import SupportEmailLinks from '@/components/legal/SupportEmailLinks';
 import { CURRENT_TERMS_VERSION } from '@/lib/saas/plans';
 
 export const metadata: Metadata = {
@@ -10,7 +11,7 @@ export const metadata: Metadata = {
     'Kebijakan Privasi Fahinex POS sesuai prinsip Undang-Undang Pelindungan Data Pribadi (UU PDP) No. 27 Tahun 2022.',
 };
 
-const EFFECTIVE_DATE_ID = '21 Desember 2026';
+const EFFECTIVE_DATE_ID = '25 Desember 2026';
 
 /**
  * Public Privacy Policy page for Fahinex POS aligned with Indonesia's UU PDP No. 27/2022.
@@ -94,7 +95,7 @@ export default function PrivacyPage() {
               2. Tujuan Pemrosesan &amp; Keamanan Isolasi Multi-Tenant
             </h2>
             <p className="text-sm text-on-surface-variant leading-relaxed">
-              Data digunakan semata-mata untuk mengoperasikan layanan kasir, menjaga keamanan sesi, mengirim tautan pengaturan ulang kata sandi apabila diminta, menyediakan laporan bisnis usaha Anda, serta mematuhi kewajiban hukum yang berlaku. Kami tidak menjual atau menyewakan data usaha maupun data pelanggan Anda kepada pihak ketiga.
+              Data digunakan semata-mata untuk mengoperasikan layanan kasir, menjaga keamanan sesi, mengirim tautan pengaturan ulang kata sandi apabila diminta, menyediakan laporan bisnis usaha Pengguna, serta mematuhi kewajiban hukum yang berlaku. Kami tidak menjual atau menyewakan data usaha maupun data pelanggan Pengguna kepada pihak ketiga.
             </p>
             <h3 className="font-heading text-sm sm:text-base font-semibold text-on-surface pt-1">
               2.1 Isolasi Ketat PostgreSQL Row-Level Security (FORCE RLS)
@@ -102,7 +103,8 @@ export default function PrivacyPage() {
             <ul className="list-disc pl-5 text-sm text-on-surface-variant leading-relaxed flex flex-col gap-1.5">
               <li>Seluruh data bisnis multi-tenant diisolasi pada tingkat basis data menggunakan PostgreSQL <strong>Row-Level Security dengan penegakan <code>FORCE RLS</code></strong> sehingga setiap kueri terikat pada konteks <code>tenant_id</code> dan cabang yang sah.</li>
               <li>Token sesi login disimpan dalam bentuk hash di basis data serta dikirim melalui cookie <code>HttpOnly</code>, sementara token pemulihan kata sandi hanya disimpan sebagai hash SHA-256 dengan masa berlaku terbatas dan tidak dapat diakses oleh peran basis data aplikasi umum.</li>
-              <li>Preferensi perangkat lokal (seperti ukuran kertas printer lokal, tema tampilan, dan konfigurasi printer desktop) disimpan di perangkat Anda sendiri.</li>
+              <li><strong>Kerahasiaan Kredensial Pengguna:</strong> Untuk menjaga keamanan data pribadi dan data usaha, Pemilik maupun setiap karyawan (Kasir/Gudang) wajib menjaga kerahasiaan <em>username</em>, kata sandi, dan PIN masing-masing serta sangat tidak disarankan membagikannya kepada pihak lain (lihat juga <em>Syarat &amp; Ketentuan §2.1</em>).</li>
+              <li>Preferensi perangkat lokal (seperti ukuran kertas printer lokal, tema tampilan, dan konfigurasi printer desktop) disimpan di perangkat Pengguna sendiri.</li>
             </ul>
           </section>
 
@@ -120,7 +122,7 @@ export default function PrivacyPage() {
               4. Hak Subjek Data &amp; Kendali Mandiri (UU PDP No. 27/2022)
             </h2>
             <p className="text-sm text-on-surface-variant leading-relaxed">
-              Sesuai prinsip UU PDP, Anda memiliki hak untuk mengakses, memperbarui, memperoleh salinan, serta menghentikan pemrosesan data Anda:
+              Sesuai prinsip UU PDP, Pengguna memiliki hak untuk mengakses, memperbarui, memperoleh salinan, serta menghentikan pemrosesan data Pengguna:
             </p>
             <ul className="list-disc pl-5 text-sm text-on-surface-variant leading-relaxed flex flex-col gap-1.5">
               <li>
@@ -152,13 +154,8 @@ export default function PrivacyPage() {
               6. Kontak Dukungan &amp; Privasi
             </h2>
             <p className="text-sm text-on-surface-variant leading-relaxed">
-              Untuk pertanyaan terkait kebijakan privasi, pelaporan insiden keamanan data, atau permintaan terkait UU PDP, hubungi tim dukungan Fahinex POS melalui email{' '}
-              <a
-                href="mailto:support@fahinex.com"
-                className="text-primary dark:text-signal-teal font-medium hover:underline underline-offset-4"
-              >
-                support@fahinex.com
-              </a>.
+              Untuk pertanyaan terkait kebijakan privasi, pelaporan insiden keamanan data, atau permintaan terkait UU PDP, hubungi tim dukungan Fahinex POS melalui menu <strong>Hubungi Admin</strong> di dalam aplikasi atau email berikut:{' '}
+              <SupportEmailLinks subject="Pertanyaan Kebijakan Privasi Fahinex POS" compact />
             </p>
           </section>
 

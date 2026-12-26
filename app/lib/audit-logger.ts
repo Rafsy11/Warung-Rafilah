@@ -47,7 +47,8 @@ export type AuditAction =
   | "discount_proposal_approve"
   | "discount_proposal_reject"
   | "session_revoked_single_device"
-  | "logout_blocked_open_shift";
+  | "logout_blocked_open_shift"
+  | "support_report_submitted";
 
 export interface AuditLogEntry {
   tenant_id?: string | null;
