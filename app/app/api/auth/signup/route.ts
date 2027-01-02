@@ -148,7 +148,7 @@ export async function POST(req: Request) {
            id, tenant_id, name, subtitle, is_default, is_active,
            receipt_paper_width, split_payment_enabled, transfer_payment_enabled
          )
-         VALUES ($1, $2, $3, 'Sistem Kasir & Operasional', true, true, 58, false, false)`,
+         VALUES ($1, $2, $3, 'Sistem Kasir & Operasional', true, true, 58, true, false)`,
         [outletId, tenantId, storeName]
       );
 
@@ -160,8 +160,8 @@ export async function POST(req: Request) {
 
       await client.query(
         `INSERT INTO core.tenant_memberships (tenant_id, user_id, outlet_id, role, is_active)
-         VALUES ($1, $2, $3, 'owner', true)`,
-        [tenantId, userId, outletId]
+         VALUES ($1, $2, NULL, 'owner', true)`,
+        [tenantId, userId]
       );
 
       const signed = signSessionJwt(

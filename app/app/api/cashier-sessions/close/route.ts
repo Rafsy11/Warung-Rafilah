@@ -6,41 +6,9 @@ import { KASIR_OPERATOR_ROLES, requireAuth, requireRole } from '@/lib/rbac';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
 import { apiError } from '@/lib/api/response';
+import { evaluateEarlyShiftClose } from '@/lib/shift-early-close';
 
 const WEBHOOK_TIMEOUT_MS = 5_000;
-const MINUTES_PER_DAY = 1440;
-const MAX_EARLY_CLOSE_WINDOW_MINUTES = 12 * 60;
-
-function parseHhMmToMinutes(value: string | null | undefined): number | null {
-  if (!value || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return null;
-  const [hh, mm] = value.split(':').map(Number);
-  return hh * 60 + mm;
-}
-
-function getCurrentJakartaMinutes(now: Date): { hhmm: string; minutes: number } {
-  try {
-    const parts = new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'Asia/Jakarta',
-      hour12: false,
-      hour: '2-digit',
-      minute: '2-digit',
-    }).formatToParts(now);
-    const hh = Number(parts.find(p => p.type === 'hour')?.value ?? '0') % 24;
-    const mm = Number(parts.find(p => p.type === 'minute')?.value ?? '0');
-    return {
-      hhmm: `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`,
-      minutes: hh * 60 + mm,
-    };
-  } catch {
-    const wib = new Date(now.getTime() + 7 * 60 * 60 * 1000);
-    const hh = wib.getUTCHours();
-    const mm = wib.getUTCMinutes();
-    return {
-      hhmm: `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`,
-      minutes: hh * 60 + mm,
-    };
-  }
-}
 
 class SessionBusinessError extends Error {
   readonly code: string;
@@ -204,42 +172,19 @@ export async function POST(req: NextRequest) {
         if (policy) {
           const closedAtDate = new Date(updateRes.rows[0].closed_at as string | Date);
           const openedAtDate = new Date(session.opened_at as string | Date);
-          const durationMinutes = Math.max(
-            0,
-            Math.floor((closedAtDate.getTime() - openedAtDate.getTime()) / 60_000)
-          );
-          const { minutes: openedMinutes } = getCurrentJakartaMinutes(openedAtDate);
-          const { hhmm: closedAtHhMm, minutes: closedMinutes } = getCurrentJakartaMinutes(closedAtDate);
-          const scheduledMinutes = parseHhMmToMinutes(policy.shift_closing_time);
+          const evaluation = evaluateEarlyShiftClose({
+            openedAt: openedAtDate,
+            closedAt: closedAtDate,
+            shiftClosingTime: policy.shift_closing_time,
+            minDurationMinutes: policy.shift_min_duration_minutes,
+            thresholdMinutes: policy.shift_early_close_threshold_minutes,
+          });
+          const wibClosed = new Date(closedAtDate.getTime() + 7 * 60 * 60 * 1000);
+          const closedAtHhMm = `${String(wibClosed.getUTCHours()).padStart(2, '0')}:${String(wibClosed.getUTCMinutes()).padStart(2, '0')}`;
           const thresholdMinutes = Number(policy.shift_early_close_threshold_minutes ?? 30);
           const minDurationMinutes = Number(policy.shift_min_duration_minutes ?? 0);
 
-          const reasons: string[] = [];
-          let minutesEarly = 0;
-          if (scheduledMinutes !== null) {
-            const minutesUntilScheduledClose =
-              (scheduledMinutes - closedMinutes + MINUTES_PER_DAY) % MINUTES_PER_DAY;
-            const scheduledWindowFromOpen =
-              (scheduledMinutes - openedMinutes + MINUTES_PER_DAY) % MINUTES_PER_DAY;
-            if (
-              scheduledWindowFromOpen > 0 &&
-              durationMinutes < scheduledWindowFromOpen &&
-              minutesUntilScheduledClose > thresholdMinutes &&
-              minutesUntilScheduledClose <= MAX_EARLY_CLOSE_WINDOW_MINUTES
-            ) {
-              minutesEarly = minutesUntilScheduledClose;
-              reasons.push(
-                `ditutup ${minutesUntilScheduledClose} menit lebih awal dari jadwal ${policy.shift_closing_time} WIB (pukul ${closedAtHhMm} WIB)`
-              );
-            }
-          }
-          if (minDurationMinutes > 0 && durationMinutes < minDurationMinutes) {
-            reasons.push(
-              `durasi shift ${durationMinutes} menit lebih singkat dari minimum ${minDurationMinutes} menit`
-            );
-          }
-
-          if (reasons.length > 0) {
+          if (evaluation.isEarly) {
             const actorRes = await client.query<{ actor_name: string }>(
               `SELECT COALESCE(NULLIF(full_name, ''), username, 'Kasir') AS actor_name
                FROM core.users WHERE id = $1 LIMIT 1`,
@@ -247,7 +192,7 @@ export async function POST(req: NextRequest) {
             );
             const actorName = actorRes.rows[0]?.actor_name || 'Kasir';
             const title = `Shift ditutup lebih awal oleh ${actorName}`;
-            const message = `${actorName} menutup shift lebih awal: ${reasons.join('; ')}.`;
+            const message = `${actorName} menutup shift lebih awal: ${evaluation.reasons.join('; ')} (pukul ${closedAtHhMm} WIB).`;
             await client.query(
               `INSERT INTO warung.owner_notifications (
                  tenant_id, outlet_id, actor_user_id, actor_name, category,
@@ -264,20 +209,20 @@ export async function POST(req: NextRequest) {
                   session_id: sessionId,
                   closed_at_wib: closedAtHhMm,
                   scheduled_closing_time: policy.shift_closing_time,
-                  minutes_early: minutesEarly,
+                  minutes_early: evaluation.minutesEarly,
                   threshold_minutes: thresholdMinutes,
-                  duration_minutes: durationMinutes,
+                  duration_minutes: evaluation.elapsedMinutes,
                   min_duration_minutes: minDurationMinutes,
                   cash_difference: cashDifference,
                 }),
               ]
             );
             earlyCloseAlert = {
-              reasons,
+              reasons: evaluation.reasons,
               closedAtHhMm,
               scheduledClosingTime: policy.shift_closing_time,
-              minutesEarly,
-              durationMinutes,
+              minutesEarly: evaluation.minutesEarly,
+              durationMinutes: evaluation.elapsedMinutes,
             };
           }
         }

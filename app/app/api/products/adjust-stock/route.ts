@@ -154,6 +154,7 @@ export async function POST(req: Request) {
       );
 
       let resolvedExpiryForNotif = cleanedExpiry;
+      let createdBatchId: string | null = null;
       if (finalQtyChange > 0) {
         const bRes = await createOrIncrementBatch(client, {
           productId,
@@ -164,6 +165,7 @@ export async function POST(req: Request) {
           note: cleanedNote || `Penyesuaian (${movementType})`,
           userId: userId || null,
         });
+        createdBatchId = bRes.batchId || null;
         resolvedExpiryForNotif = cleanedExpiry ?? bRes.nearestExpiryDate;
       } else {
         const dRes = await deductStockFefo(client, {
@@ -176,10 +178,10 @@ export async function POST(req: Request) {
 
       const movRes = await client.query<{ id: string }>(
         `INSERT INTO warung.stock_movements
-           (product_id, movement_type, qty_change, cost_price_snapshot, note, proof_image_data, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+           (product_id, batch_id, movement_type, qty_change, cost_price_snapshot, note, proof_image_data, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          RETURNING id`,
-        [productId, movementType, finalQtyChange, costPrice, cleanedNote, validatedProofDataUrl, userId || null]
+        [productId, createdBatchId, movementType, finalQtyChange, costPrice, cleanedNote, validatedProofDataUrl, userId || null]
       );
       const stockMovementId = movRes.rows[0]?.id ?? null;
 

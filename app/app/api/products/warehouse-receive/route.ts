@@ -173,23 +173,7 @@ export async function POST(request: NextRequest) {
         productRow = res.rows[0];
       }
 
-      const movRes = await client.query<{ id: string }>(
-        `INSERT INTO warung.stock_movements
-           (product_id, movement_type, qty_change, cost_price_snapshot, note, proof_image_data, created_by)
-         VALUES ($1, 'restock', $2, $3, $4, $5, $6)
-         RETURNING id`,
-        [
-          productRow.id,
-          stock_qty,
-          effectiveCostPrice,
-          note || 'Barang baru diterima oleh Gudang',
-          validatedProofDataUrl,
-          userId || null,
-        ]
-      );
-      const stockMovementId = movRes.rows[0]?.id ?? null;
-
-      await createOrIncrementBatch(client, {
+      const createdBatch = await createOrIncrementBatch(client, {
         productId: String(productRow.id),
         qty: stock_qty,
         expiryDate: nearest_expiry_date,
@@ -198,6 +182,23 @@ export async function POST(request: NextRequest) {
         note: note || 'Barang baru diterima oleh Gudang',
         userId: userId || null,
       });
+
+      const movRes = await client.query<{ id: string }>(
+        `INSERT INTO warung.stock_movements
+           (product_id, batch_id, movement_type, qty_change, cost_price_snapshot, note, proof_image_data, created_by)
+         VALUES ($1, $2, 'restock', $3, $4, $5, $6, $7)
+         RETURNING id`,
+        [
+          productRow.id,
+          createdBatch.batchId || null,
+          stock_qty,
+          effectiveCostPrice,
+          note || 'Barang baru diterima oleh Gudang',
+          validatedProofDataUrl,
+          userId || null,
+        ]
+      );
+      const stockMovementId = movRes.rows[0]?.id ?? null;
 
       let actorName =
         userRole === 'owner' ? 'Pemilik' : userRole === 'admin' ? 'Admin Toko' : 'Staf Gudang';

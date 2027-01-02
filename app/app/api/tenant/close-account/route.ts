@@ -6,6 +6,7 @@ import { closeAccountSchema, validateRequest } from '@/lib/validation';
 import { clearSessionCookie } from '@/lib/auth/session-token';
 import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
 import { enforceRateLimit } from '@/lib/rate-limiter';
+import { TENANT_BACKUP_RETENTION_DAYS, evaluateTenantRetention } from '@/lib/saas/plans';
 
 /**
  * Self-service account/tenant closure endpoint (owner-only).
@@ -50,11 +51,11 @@ export async function POST(req: NextRequest) {
         return { kind: 'invalid_password' as const };
       }
 
-      const archived = await client.query<{ id: string; status: string }>(
+      const archived = await client.query<{ id: string; status: string; deleted_at: string | Date }>(
         `UPDATE core.tenants
          SET status = 'archived', deleted_at = NOW(), updated_at = NOW()
          WHERE id = $1
-         RETURNING id, status`,
+         RETURNING id, status, deleted_at`,
         [tenantContext.tenantId]
       );
 
@@ -63,7 +64,7 @@ export async function POST(req: NextRequest) {
       }
 
       await client.query('DELETE FROM core.sessions WHERE tenant_id = $1', [tenantContext.tenantId]);
-      return { kind: 'archived' as const };
+      return { kind: 'archived' as const, deleted_at: archived.rows[0].deleted_at };
     });
 
     if (outcome.kind === 'invalid_password') {
@@ -88,7 +89,14 @@ export async function POST(req: NextRequest) {
       // Non-blocking audit log
     }
 
-    const res = NextResponse.json({ ok: true, status: 'archived' });
+    const retention = evaluateTenantRetention('archived', outcome.deleted_at);
+    const res = NextResponse.json({
+      ok: true,
+      status: 'archived',
+      deleted_at: retention.archived_at,
+      retention_days: TENANT_BACKUP_RETENTION_DAYS,
+      retention_ends_at: retention.retention_ends_at,
+    });
     clearSessionCookie(res, req);
     return res;
   } catch (err) {

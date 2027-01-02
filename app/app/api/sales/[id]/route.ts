@@ -85,8 +85,17 @@ export async function GET(
       );
       const stampsTarget = Number(progRes.rows[0]?.stamps_target ?? DEFAULT_LOYALTY_PROGRAM.stamps_target);
 
-      const itemsRes = await client.query(
+      const itemsRes = await client.query<{
+        id: number;
+        product_id: string | null;
+        name: string;
+        qty: number;
+        unit_price: number;
+        subtotal: number;
+      }>(
         `SELECT
+           si.id,
+           si.product_id,
            COALESCE(p.name, si.custom_name, 'Item Manual') AS name,
            si.qty::float AS qty,
            si.unit_price::float AS unit_price,
@@ -98,7 +107,52 @@ export async function GET(
         [id]
       );
 
-      return { sale: saleRes.rows[0], itemRows: itemsRes.rows, stampsTarget };
+      const batchAllocRes = await client.query<{
+        sale_item_id: number | null;
+        product_id: string;
+        batch_id: string;
+        batch_code: string;
+        expiry_date: string | null;
+        qty: number;
+      }>(
+        `SELECT
+           siba.sale_item_id,
+           siba.product_id,
+           siba.batch_id,
+           pb.batch_code,
+           TO_CHAR(pb.expiry_date, 'YYYY-MM-DD') AS expiry_date,
+           siba.qty::float AS qty
+         FROM warung.sale_item_batch_allocations siba
+         JOIN warung.product_batches pb ON pb.id = siba.batch_id
+         WHERE siba.sale_id = $1
+         ORDER BY siba.id ASC`,
+        [id]
+      );
+
+      const batchesByItemId = new Map<number, Array<{ batch_id: string; batch_code: string; expiry_date: string | null; qty: number }>>();
+      for (const b of batchAllocRes.rows) {
+        if (b.sale_item_id === null) continue;
+        const list = batchesByItemId.get(b.sale_item_id) ?? [];
+        list.push({
+          batch_id: b.batch_id,
+          batch_code: b.batch_code,
+          expiry_date: b.expiry_date,
+          qty: Number(b.qty),
+        });
+        batchesByItemId.set(b.sale_item_id, list);
+      }
+
+      const hydratedItems = itemsRes.rows.map(row => ({
+        id: row.id,
+        product_id: row.product_id,
+        name: row.name,
+        qty: row.qty,
+        unit_price: row.unit_price,
+        subtotal: row.subtotal,
+        batches: batchesByItemId.get(Number(row.id)) ?? [],
+      }));
+
+      return { sale: saleRes.rows[0], itemRows: hydratedItems, stampsTarget };
     });
 
     if (!result) {

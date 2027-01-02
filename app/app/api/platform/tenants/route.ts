@@ -3,8 +3,10 @@ import { db } from '@/lib/db';
 import { requirePlatformAdmin } from '@/lib/auth/platform-admin';
 import {
   PLAN_LIMITS,
+  evaluateTenantRetention,
   evaluateTenantSubscription,
   type PlanTier,
+  type TenantRetentionSummary,
   type TenantSubscriptionSummary,
 } from '@/lib/saas/plans';
 
@@ -24,6 +26,7 @@ interface RawTenantRow {
   terms_accepted_at: string | Date | null;
   terms_version: string | null;
   created_at: string | Date;
+  deleted_at: string | Date | null;
   owner_name: string | null;
   owner_email: string | null;
   owner_username: string | null;
@@ -44,6 +47,8 @@ interface EnrichedTenantRow {
   terms_accepted_at: string | null;
   terms_version: string | null;
   created_at: string;
+  deleted_at: string | null;
+  retention: TenantRetentionSummary;
   owner_name: string | null;
   owner_email: string | null;
   owner_username: string | null;
@@ -82,6 +87,7 @@ export async function GET(req: Request) {
          t.terms_accepted_at,
          t.terms_version,
          t.created_at,
+         t.deleted_at,
          owner_info.full_name AS owner_name,
          owner_info.email AS owner_email,
          owner_info.username AS owner_username,
@@ -136,6 +142,8 @@ export async function GET(req: Request) {
         terms_accepted_at: toIsoOrNull(row.terms_accepted_at),
         terms_version: row.terms_version ? String(row.terms_version) : null,
         created_at: toIsoOrNull(row.created_at) ?? now.toISOString(),
+        deleted_at: toIsoOrNull(row.deleted_at),
+        retention: evaluateTenantRetention(row.status, row.deleted_at, now),
         owner_name: row.owner_name ? String(row.owner_name) : null,
         owner_email: row.owner_email ? String(row.owner_email) : null,
         owner_username: row.owner_username ? String(row.owner_username) : null,

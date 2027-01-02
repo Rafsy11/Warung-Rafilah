@@ -29,6 +29,7 @@ import {
   type MemberBenefitRecord,
 } from '@/lib/loyalty/benefits';
 import { createOrIncrementBatch, deductStockFefo } from '@/lib/products/batches';
+import { computeGlobalDiscountAmount } from '@/lib/pos/discounts';
 
 const DEFAULT_MAX_CASHIER_DISCOUNT_PCT = 25;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -79,6 +80,7 @@ const saleRequestSchema = z.object({
   checkout_key: z.string().uuid(),
   total_amount: z.number().finite().nonnegative(),
   discount: z.number().finite().nonnegative().optional().default(0),
+  global_discount_id: z.string().uuid().nullable().optional(),
   payment_method: z.enum(['CASH', 'QRIS', 'TRANSFER', 'transfer', 'SPLIT']),
   payment_received: z.number().finite().nonnegative().default(0),
   change_given: z.number().finite().nonnegative().default(0),
@@ -237,6 +239,7 @@ export async function POST(request: NextRequest) {
       total_amount: submittedTotal,
       checkout_key,
       discount = 0,
+      global_discount_id,
       payment_method,
       payment_received,
       change_given,
@@ -406,7 +409,18 @@ export async function POST(request: NextRequest) {
       }
 
       let total_amount = 0;
-      const receiptItems: Array<{ name: string; qty: number; unit_price: number; subtotal: number }> = [];
+      const receiptItems: Array<{
+        name: string;
+        qty: number;
+        unit_price: number;
+        subtotal: number;
+        batches?: Array<{
+          batch_id: string;
+          batch_code: string;
+          qty: number;
+          expiry_date: string | null;
+        }>;
+      }> = [];
       const preparedLineItems: Array<{
         isManual: boolean;
         productId: string | null;
@@ -539,13 +553,69 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      // Enforce cashier manual discount policy (default max 25% unless covered by active global promo or owner/admin role)
+      // Validate explicit global promo if provided and enforce cashier manual discount cap
+      let appliedGlobalDiscount: { id: string; name: string; amount: number } | null = null;
+      if (global_discount_id) {
+        const gpRes = await client.query<{
+          id: string;
+          name: string;
+          discount_type: string;
+          value_type: string;
+          discount_value: number;
+          min_purchase_amount: number | null;
+          is_active: boolean;
+          starts_at: string | Date | null;
+          expires_at: string | Date | null;
+        }>(
+          `SELECT id, name, discount_type, value_type,
+                  discount_value::float AS discount_value,
+                  COALESCE(min_purchase_amount, 0)::float AS min_purchase_amount,
+                  is_active, starts_at, expires_at
+           FROM warung.discounts
+           WHERE id = $1 AND discount_type = 'global'
+           LIMIT 1`,
+          [global_discount_id]
+        );
+        const gpRow = gpRes.rows[0];
+        if (!gpRow) {
+          throw new SaleBusinessError(
+            'global_discount_invalid',
+            'Promo diskon global tidak ditemukan.',
+            409
+          );
+        }
+        const computedAmount = computeGlobalDiscountAmount(
+          {
+            discount_type: 'global',
+            value_type: gpRow.value_type === 'percentage' ? 'percentage' : 'fixed',
+            discount_value: Number(gpRow.discount_value) || 0,
+            min_purchase_amount: Number(gpRow.min_purchase_amount) || 0,
+            is_active: Boolean(gpRow.is_active),
+            starts_at: gpRow.starts_at ? new Date(gpRow.starts_at).toISOString() : null,
+            expires_at: gpRow.expires_at ? new Date(gpRow.expires_at).toISOString() : null,
+          },
+          total_amount
+        );
+        if (computedAmount <= 0) {
+          throw new SaleBusinessError(
+            'global_discount_invalid',
+            `Promo "${gpRow.name}" sudah tidak aktif atau belum memenuhi minimum belanja.`,
+            409
+          );
+        }
+        appliedGlobalDiscount = {
+          id: gpRow.id,
+          name: gpRow.name,
+          amount: computedAmount,
+        };
+      }
+
       if (discount > 0 && !isManagementRole(userRole)) {
         const maxPct = getMaxCashierDiscountPct();
         const pctCapAmount = Math.round(((total_amount * maxPct) / 100) * 100) / 100;
-        let maxAllowedDiscount = pctCapAmount;
+        let maxAllowedDiscount = Math.max(pctCapAmount, appliedGlobalDiscount?.amount ?? 0);
 
-        if (discount > pctCapAmount) {
+        if (!appliedGlobalDiscount && discount > pctCapAmount) {
           const globalPromoRes = await client.query(
             `SELECT value_type, discount_value::float AS discount_value
              FROM warung.discounts
@@ -1042,6 +1112,18 @@ export async function POST(request: NextRequest) {
       }
 
       // Batch-deduct stock & record stock_movements for catalog items
+      const itemBatches: Array<{
+        sale_item_id: number;
+        product_id: string;
+        product_name: string;
+        batches: Array<{
+          batch_id: string;
+          batch_code: string;
+          qty: number;
+          expiry_date: string | null;
+        }>;
+      }> = [];
+
       if (catalogPrepared.length > 0) {
         const catIds = catalogPrepared.map(li => li.productId!);
         const catQtys = catalogPrepared.map(li => li.qty);
@@ -1077,12 +1159,27 @@ export async function POST(request: NextRequest) {
           const sRow = insertedItemsRes.rows[idx];
           const li = preparedLineItems[idx];
           if (li && !li.isManual && li.productId) {
-            await deductStockFefo(client, {
+            const deduction = await deductStockFefo(client, {
               productId: li.productId,
               qty: li.qty,
               saleId,
               saleItemId: Number(sRow.id),
             });
+            const formatted = deduction.allocations.map(a => ({
+              batch_id: a.batch_id,
+              batch_code: a.batch_code,
+              qty: a.qty,
+              expiry_date: a.expiry_date,
+            }));
+            if (formatted.length > 0) {
+              receiptItems[idx].batches = formatted;
+              itemBatches.push({
+                sale_item_id: Number(sRow.id),
+                product_id: li.productId,
+                product_name: li.productName,
+                batches: formatted,
+              });
+            }
           }
         }
       }
@@ -1138,17 +1235,32 @@ export async function POST(request: NextRequest) {
            VALUES ($1, 'sale', $2, $3, $4, $5)`,
           [fp.id, -fi.qty, saleId, `Free item member (${transaction_code})`, cashier_id]
         );
-        await deductStockFefo(client, {
+        const freeDeduction = await deductStockFefo(client, {
           productId: fp.id,
           qty: fi.qty,
           saleId,
           saleItemId: Number(freeIns.rows[0].id),
         });
+        const freeFormattedBatches = freeDeduction.allocations.map(a => ({
+          batch_id: a.batch_id,
+          batch_code: a.batch_code,
+          qty: a.qty,
+          expiry_date: a.expiry_date,
+        }));
+        if (freeFormattedBatches.length > 0) {
+          itemBatches.push({
+            sale_item_id: Number(freeIns.rows[0].id),
+            product_id: fp.id,
+            product_name: `[GRATIS] ${fp.name}`,
+            batches: freeFormattedBatches,
+          });
+        }
         receiptItems.push({
           name: `[GRATIS] ${fp.name}`,
           qty: fi.qty,
           unit_price: 0,
           subtotal: 0,
+          ...(freeFormattedBatches.length > 0 ? { batches: freeFormattedBatches } : {}),
         });
         grantedFreeItems.push({ ...fi, product_name: fp.name });
         actualStampsCostFreeItems += fi.stamps_cost;
@@ -1260,6 +1372,9 @@ export async function POST(request: NextRequest) {
         total_amount: finalAmount,
         split_cash_amount: dbSplitCash,
         split_qris_amount: dbSplitQris,
+        item_batches: itemBatches,
+        global_discount_id: appliedGlobalDiscount?.id ?? null,
+        global_discount_name: appliedGlobalDiscount?.name ?? null,
         loyalty: loyaltyCustomer
           ? {
               customer_id: loyaltyCustomer.id,
@@ -1291,6 +1406,12 @@ export async function POST(request: NextRequest) {
           items: receiptItems,
           total: finalAmount,
           discount,
+          ...(appliedGlobalDiscount
+            ? {
+                global_discount_id: appliedGlobalDiscount.id,
+                global_discount_name: appliedGlobalDiscount.name,
+              }
+            : {}),
           payment_method: normalizedMethod,
           payment_received: recordedReceived,
           split_cash_amount: dbSplitCash,

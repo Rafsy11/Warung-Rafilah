@@ -50,7 +50,21 @@ export async function GET(req: NextRequest) {
          JOIN core.users u ON u.id = m.user_id
          LEFT JOIN core.outlets o ON o.id = m.outlet_id AND o.tenant_id = m.tenant_id
          WHERE m.tenant_id = $1
-           AND ($2::uuid IS NULL OR m.outlet_id = $2 OR (m.role = 'owner' AND m.outlet_id IS NULL))
+           AND (
+             $2::uuid IS NULL
+             OR m.outlet_id = $2
+             OR (m.role = 'owner' AND m.outlet_id IS NULL)
+             OR (
+               m.role = 'owner'
+               AND EXISTS (
+                 SELECT 1
+                 FROM core.outlets def_o
+                 WHERE def_o.id = m.outlet_id
+                   AND def_o.tenant_id = m.tenant_id
+                   AND def_o.is_default = true
+               )
+             )
+           )
          ORDER BY (u.is_active AND m.is_active) DESC, m.role DESC, u.created_at ASC`,
         [tenantContext.tenantId, outletFilter]
       );

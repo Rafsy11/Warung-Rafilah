@@ -4,7 +4,7 @@ import { db } from '@/lib/db';
 import { requirePlatformAdmin } from '@/lib/auth/platform-admin';
 import { getClientIp, getUserAgent, logAudit } from '@/lib/audit-logger';
 import { DEFAULT_TENANT_ID, isValidUuid } from '@/lib/tenant';
-import { evaluateTenantSubscription } from '@/lib/saas/plans';
+import { evaluateTenantRetention, evaluateTenantSubscription } from '@/lib/saas/plans';
 
 const MS_PER_DAY = 86_400_000;
 const MIN_EXTEND_DAYS = 1;
@@ -316,6 +316,12 @@ export async function PATCH(
           billing_note: String(updated.billing_note ?? ''),
           terms_accepted_at: toIsoOrNull(updated.terms_accepted_at),
           terms_version: updated.terms_version ? String(updated.terms_version) : null,
+          deleted_at: toIsoOrNull(updated.deleted_at),
+          retention: evaluateTenantRetention(
+            String(updated.status),
+            updated.deleted_at as string | Date | null,
+            now
+          ),
           updated_at: toIsoOrNull(updated.updated_at),
           subscription,
         },
@@ -386,8 +392,14 @@ export async function DELETE(
     await client.query('BEGIN');
     inTx = true;
 
-    const existingRes = await client.query<{ id: string; name: string; slug: string; status: string }>(
-      'SELECT id, name, slug, status FROM core.tenants WHERE id = $1 FOR UPDATE',
+    const existingRes = await client.query<{
+      id: string;
+      name: string;
+      slug: string;
+      status: string;
+      deleted_at: string | Date | null;
+    }>(
+      'SELECT id, name, slug, status, deleted_at FROM core.tenants WHERE id = $1 FOR UPDATE',
       [tenantId]
     );
     const existing = existingRes.rows[0];
@@ -397,6 +409,37 @@ export async function DELETE(
       return NextResponse.json(
         { error: { code: 'tenant_not_found', message: 'Tenant tidak ditemukan.' } },
         { status: 404 }
+      );
+    }
+
+    if (existing.status !== 'archived') {
+      await client.query('ROLLBACK');
+      inTx = false;
+      return NextResponse.json(
+        {
+          error: {
+            code: 'tenant_must_be_archived',
+            message:
+              'Arsipkan toko terlebih dahulu dan tunggu masa retensi backup 60 hari sebelum menghapus permanen.',
+          },
+        },
+        { status: 409 }
+      );
+    }
+
+    const retention = evaluateTenantRetention(existing.status, existing.deleted_at, new Date());
+    if (!retention.can_permanent_delete) {
+      await client.query('ROLLBACK');
+      inTx = false;
+      return NextResponse.json(
+        {
+          error: {
+            code: 'retention_period_active',
+            message: `Data toko masih dalam masa backup wajib ${retention.retention_days} hari (${retention.days_remaining} hari tersisa). Belum dapat dihapus permanen.`,
+            details: retention,
+          },
+        },
+        { status: 409 }
       );
     }
 

@@ -131,6 +131,19 @@ export async function POST(req: NextRequest) {
         };
       }
 
+      const defaultOutletRes = await client.query<{
+        shift_closing_time: string | null;
+        shift_min_duration_minutes: number | null;
+        shift_early_close_threshold_minutes: number | null;
+      }>(
+        `SELECT shift_closing_time, shift_min_duration_minutes, shift_early_close_threshold_minutes
+         FROM core.outlets
+         WHERE tenant_id = $1 AND is_default = true
+         LIMIT 1`,
+        [tenantContext.tenantId]
+      );
+      const defShift = defaultOutletRes.rows[0];
+
       const inserted = await client.query(
         `INSERT INTO core.outlets (
            tenant_id,
@@ -141,10 +154,13 @@ export async function POST(req: NextRequest) {
            receipt_paper_width,
            split_payment_enabled,
            transfer_payment_enabled,
+           shift_closing_time,
+           shift_min_duration_minutes,
+           shift_early_close_threshold_minutes,
            is_default,
            is_active
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, false, true)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, false, true)
          RETURNING
            id,
            tenant_id,
@@ -170,8 +186,11 @@ export async function POST(req: NextRequest) {
           data.address || '',
           data.phone || '',
           data.receipt_paper_width ?? 58,
-          data.split_payment_enabled ?? false,
+          data.split_payment_enabled ?? true,
           data.transfer_payment_enabled ?? false,
+          defShift?.shift_closing_time ?? null,
+          defShift?.shift_min_duration_minutes ?? null,
+          defShift?.shift_early_close_threshold_minutes ?? 30,
         ]
       );
       return { quotaExceeded: false as const, outlet: inserted.rows[0] };

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { MANAGEMENT_ROLES, requireRole, resolveTenantContext } from '@/lib/rbac';
+import { isOwnerRole, MANAGEMENT_ROLES, requireRole, resolveTenantContext } from '@/lib/rbac';
 import { withTenantTransaction } from '@/lib/transaction';
 import { enforceRateLimit } from '@/lib/rate-limiter';
 import { logAudit, getClientIp, getUserAgent } from '@/lib/audit-logger';
@@ -50,6 +50,10 @@ export async function PATCH(
   }
 
   const userId = req.headers.get('x-user-id') ?? undefined;
+  const userRole = req.headers.get('x-user-role');
+  const writeScope = isOwnerRole(userRole)
+    ? { tenantId: tenantCtx.tenantId, outletId: '' }
+    : tenantCtx;
 
   try {
     const body = await req.json();
@@ -60,14 +64,15 @@ export async function PATCH(
 
     const { action, resolution_note } = parsed.data;
 
-    const result = await withTenantTransaction(tenantCtx, async client => {
+    const result = await withTenantTransaction(writeScope, async client => {
       const curRes = await client.query<{
         id: string;
+        outlet_id: string;
         category: string;
         approval_status: string;
         metadata: ProposalMetadata;
       }>(
-        `SELECT id, category, approval_status, metadata
+        `SELECT id, outlet_id, category, approval_status, metadata
          FROM warung.owner_notifications
          WHERE id = $1
          FOR UPDATE`,
@@ -146,11 +151,13 @@ export async function PATCH(
       if (op === 'create') {
         const ins = await client.query(
           `INSERT INTO warung.discounts
-             (name, discount_type, value_type, discount_value, product_id, target_category, min_purchase_amount, is_active, starts_at, expires_at)
-           VALUES ($1, $2, $3, $4, $5, $6, 0, $7, $8, $9)
+             (tenant_id, outlet_id, name, discount_type, value_type, discount_value, product_id, target_category, min_purchase_amount, is_active, starts_at, expires_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, $9, $10, $11)
            RETURNING id, name, discount_type, value_type, discount_value::float AS discount_value,
                      product_id, target_category, is_active, starts_at, expires_at`,
           [
+            tenantCtx.tenantId,
+            notif.outlet_id,
             meta.name,
             scope,
             meta.value_type,

@@ -278,7 +278,7 @@ export async function POST(req: Request) {
         `INSERT INTO core.tenant_memberships (tenant_id, user_id, outlet_id, role, is_active)
          VALUES ($1, $2, $3, $4, true)
          ON CONFLICT (tenant_id, user_id) DO NOTHING`,
-        [DEFAULT_TENANT_ID, user.id, DEFAULT_OUTLET_ID, defaultRole]
+        [DEFAULT_TENANT_ID, user.id, defaultRole === 'owner' ? null : DEFAULT_OUTLET_ID, defaultRole]
       );
       membershipRows = await queryUserMemberships(user.id);
     }

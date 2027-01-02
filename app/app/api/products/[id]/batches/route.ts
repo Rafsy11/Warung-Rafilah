@@ -16,6 +16,7 @@ import {
   deductStockFefo,
   syncProductNearestExpiry,
 } from '@/lib/products/batches';
+import { validateProofImageDataUrl } from '@/lib/pos/validate-proof-image';
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -32,6 +33,8 @@ const batchMutationSchema = z.discriminatedUnion('action', [
     batch_code: z.string().trim().max(64).optional(),
     cost_price: z.number().finite().min(0).max(1_000_000_000).optional(),
     note: z.string().trim().max(250).optional().default(''),
+    proofImageData: z.string().optional(),
+    proof_image_data: z.string().optional(),
   }),
   z.object({
     action: z.literal('adjust'),
@@ -104,28 +107,40 @@ export async function GET(
         cost_price: number;
         received_at: string;
         note: string;
+        proof_movement_id: string | null;
+        has_proof_image: boolean;
       }>(
-        `SELECT id,
-                product_id,
-                batch_code,
-                TO_CHAR(expiry_date, 'YYYY-MM-DD') AS expiry_date,
+        `SELECT b.id,
+                b.product_id,
+                b.batch_code,
+                TO_CHAR(b.expiry_date, 'YYYY-MM-DD') AS expiry_date,
                 CASE
-                  WHEN expiry_date IS NOT NULL
-                  THEN (expiry_date - (NOW() AT TIME ZONE 'Asia/Jakarta')::date)::int
+                  WHEN b.expiry_date IS NOT NULL
+                  THEN (b.expiry_date - (NOW() AT TIME ZONE 'Asia/Jakarta')::date)::int
                   ELSE NULL
                 END AS days_until_expiry,
-                qty_initial::float AS qty_initial,
-                qty_remaining::float AS qty_remaining,
-                cost_price::float AS cost_price,
-                received_at,
-                note
-         FROM warung.product_batches
-         WHERE product_id = $1
-           ${includeEmpty ? '' : 'AND qty_remaining > 0'}
-         ORDER BY (qty_remaining > 0) DESC,
-                  expiry_date ASC NULLS LAST,
-                  received_at ASC,
-                  id ASC`,
+                b.qty_initial::float AS qty_initial,
+                b.qty_remaining::float AS qty_remaining,
+                b.cost_price::float AS cost_price,
+                b.received_at,
+                b.note,
+                proof.id AS proof_movement_id,
+                (proof.id IS NOT NULL) AS has_proof_image
+         FROM warung.product_batches b
+         LEFT JOIN LATERAL (
+           SELECT sm.id::text AS id
+           FROM warung.stock_movements sm
+           WHERE sm.batch_id = b.id
+             AND sm.proof_image_data IS NOT NULL
+           ORDER BY sm.created_at DESC, sm.id DESC
+           LIMIT 1
+         ) proof ON true
+         WHERE b.product_id = $1
+           ${includeEmpty ? '' : 'AND b.qty_remaining > 0'}
+         ORDER BY (b.qty_remaining > 0) DESC,
+                  b.expiry_date ASC NULLS LAST,
+                  b.received_at ASC,
+                  b.batch_seq ASC`,
         [productId]
       );
 
@@ -199,6 +214,17 @@ export async function POST(
   if (payload.action === 'add' && payload.expiry_date === '__INVALID__') {
     return apiError('validation_error', 'Format tanggal kedaluwarsa harus YYYY-MM-DD.', 400);
   }
+  let validatedProofDataUrl: string | null = null;
+  if (payload.action === 'add') {
+    const rawProof = payload.proofImageData ?? payload.proof_image_data;
+    if (userRole === 'warehouse' || (typeof rawProof === 'string' && rawProof.trim() !== '')) {
+      const proofCheck = validateProofImageDataUrl(rawProof);
+      if (!proofCheck.ok) {
+        return apiError('validation_error', proofCheck.message, 400);
+      }
+      validatedProofDataUrl = proofCheck.dataUrl;
+    }
+  }
   if (payload.action === 'adjust' && userRole === 'warehouse') {
     return apiError(
       'forbidden',
@@ -244,6 +270,13 @@ export async function POST(
         userRole !== 'warehouse' && payload.cost_price !== undefined
           ? payload.cost_price
           : Number(prod.cost_price) || 0;
+      const nextStockRes = await client.query<{ stock_qty: string | number }>(
+        `UPDATE warung.products
+         SET stock_qty = stock_qty + $2, updated_at = now()
+         WHERE id = $1
+         RETURNING stock_qty`,
+        [productId, payload.qty]
+      );
       const created = await createOrIncrementBatch(client, {
         productId,
         qty: payload.qty,
@@ -253,26 +286,62 @@ export async function POST(
         note: payload.note || 'Penerimaan batch baru',
         userId,
       });
-
-      const nextStockRes = await client.query<{ stock_qty: string | number }>(
-        `UPDATE warung.products
-         SET stock_qty = stock_qty + $2, updated_at = now()
-         WHERE id = $1
-         RETURNING stock_qty`,
-        [productId, payload.qty]
-      );
-      await client.query(
+      const movRes = await client.query<{ id: string }>(
         `INSERT INTO warung.stock_movements
-           (product_id, movement_type, qty_change, cost_price_snapshot, note, created_by)
-         VALUES ($1, 'restock', $2, $3, $4, $5)`,
+           (product_id, batch_id, movement_type, qty_change, cost_price_snapshot, note, proof_image_data, created_by)
+         VALUES ($1, $2, 'restock', $3, $4, $5, $6, $7)
+         RETURNING id::text AS id`,
         [
           productId,
+          created.batchId || null,
           payload.qty,
           unitCost,
           `Batch ${created.batchCode}${payload.note ? ` · ${payload.note}` : ''}`.slice(0, 250),
+          validatedProofDataUrl,
           userId,
         ]
       );
+      const stockMovementId = movRes.rows[0]?.id ?? null;
+
+      if (userRole === 'warehouse') {
+        let actorName = 'Staf Gudang';
+        if (userId) {
+          const actorRes = await client.query<{ full_name: string }>(
+            'SELECT full_name FROM core.users WHERE id = $1 LIMIT 1',
+            [userId]
+          );
+          if (actorRes.rows[0]?.full_name) actorName = actorRes.rows[0].full_name;
+        }
+        const prevStock = Number(prod.stock_qty) || 0;
+        const newStockVal = Number(nextStockRes.rows[0].stock_qty);
+        const expText = payload.expiry_date ? ` · Exp: ${payload.expiry_date}` : '';
+        const detail = payload.note ? ` · Catatan: ${payload.note}` : '';
+        await client.query(
+          `INSERT INTO warung.owner_notifications
+             (actor_user_id, actor_name, category, title, message, metadata, approval_status, is_read)
+           VALUES ($1, $2, 'warehouse_restock', $3, $4, $5::jsonb, 'info', false)`,
+          [
+            userId || null,
+            actorName,
+            `Batch baru: ${prod.name}`,
+            `${actorName} menambahkan batch ${created.batchCode} (+${payload.qty} ${prod.unit}) ke "${prod.name}" (stok ${prevStock} → ${newStockVal} ${prod.unit})${expText}${detail}.`,
+            JSON.stringify({
+              product_id: productId,
+              product_name: prod.name,
+              batch_id: created.batchId,
+              batch_code: created.batchCode,
+              qty_added: payload.qty,
+              previous_stock: prevStock,
+              new_stock: newStockVal,
+              unit: prod.unit,
+              nearest_expiry_date: created.nearestExpiryDate,
+              note: payload.note || null,
+              stock_movement_id: stockMovementId,
+              has_proof_image: Boolean(validatedProofDataUrl),
+            }),
+          ]
+        );
+      }
 
       await client.query('COMMIT');
       inTx = false;
@@ -286,7 +355,13 @@ export async function POST(
         ip_address: getClientIp(req),
         user_agent: getUserAgent(req),
         status: 'success',
-        metadata: { action: 'add', product_id: productId, batch_code: created.batchCode, qty: payload.qty },
+        metadata: {
+          action: 'add',
+          product_id: productId,
+          batch_code: created.batchCode,
+          qty: payload.qty,
+          has_proof_image: Boolean(validatedProofDataUrl),
+        },
       });
 
       return NextResponse.json(
@@ -296,6 +371,8 @@ export async function POST(
           batch_code: created.batchCode,
           new_stock: Number(nextStockRes.rows[0].stock_qty),
           nearest_expiry_date: created.nearestExpiryDate,
+          has_proof_image: Boolean(validatedProofDataUrl),
+          proof_movement_id: validatedProofDataUrl ? stockMovementId : null,
         },
         { status: 201 }
       );
@@ -367,10 +444,11 @@ export async function POST(
     );
     await client.query(
       `INSERT INTO warung.stock_movements
-         (product_id, movement_type, qty_change, cost_price_snapshot, note, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
+         (product_id, batch_id, movement_type, qty_change, cost_price_snapshot, note, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
       [
         productId,
+        batch.id,
         payload.reason,
         signedDelta,
         Number(batch.cost_price) || Number(prod.cost_price) || 0,
