@@ -312,13 +312,14 @@ impl OutboxStore {
     }
 
     /// Selects the single FIFO head `'queued'` candidate for `scope_key`.
-    /// If the head row is waiting on backoff (`next_retry_at > now_iso`), returns `Ok(None)`
-    /// so later entries never jump ahead and scramble sequential inventory deduction.
-    #[allow(dead_code)]
-    pub fn next_fifo_candidate(
+    /// When `ignore_backoff` is `false` and the head row is waiting on backoff
+    /// (`next_retry_at > now_iso`), returns `Ok(None)` so later entries never jump ahead.
+    /// Manual online sync passes `ignore_backoff = true` to retry immediately.
+    pub fn next_fifo_candidate_with_options(
         &self,
         scope_key: &str,
         now_iso: &str,
+        ignore_backoff: bool,
     ) -> Result<Option<OutboxEntryRecord>, String> {
         let head = self.db.with_conn(|conn| {
             conn.query_row(
@@ -339,13 +340,27 @@ impl OutboxStore {
             return Ok(None);
         };
 
-        if let Some(ref next_retry_at) = entry.next_retry_at {
-            if is_timestamp_after(next_retry_at, now_iso) {
-                return Ok(None);
+        if !ignore_backoff {
+            if let Some(ref next_retry_at) = entry.next_retry_at {
+                if is_timestamp_after(next_retry_at, now_iso) {
+                    return Ok(None);
+                }
             }
         }
 
         Ok(Some(entry))
+    }
+
+    /// Selects the single FIFO head `'queued'` candidate for `scope_key`.
+    /// If the head row is waiting on backoff (`next_retry_at > now_iso`), returns `Ok(None)`
+    /// so later entries never jump ahead and scramble sequential inventory deduction.
+    #[allow(dead_code)]
+    pub fn next_fifo_candidate(
+        &self,
+        scope_key: &str,
+        now_iso: &str,
+    ) -> Result<Option<OutboxEntryRecord>, String> {
+        self.next_fifo_candidate_with_options(scope_key, now_iso, false)
     }
 
     /// Transitions an entry to `syncing`.

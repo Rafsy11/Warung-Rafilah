@@ -1694,6 +1694,7 @@ async fn offline_sync_logout(
 #[tauri::command]
 async fn offline_sync_now(
     scope_key: Option<String>,
+    force_retry: Option<bool>,
     state: State<'_, AppState>,
 ) -> Result<OfflineSyncReport, String> {
     let server_url = state
@@ -1702,8 +1703,9 @@ async fn offline_sync_now(
         .map(|cfg| cfg.server_url.clone())
         .map_err(|_| "Gagal membaca konfigurasi server desktop.".to_string())?;
     let sync = state.sync.clone();
+    let force = force_retry.unwrap_or(false);
     tauri::async_runtime::spawn_blocking(move || {
-        sync.sync_now(&server_url, scope_key.as_deref())
+        sync.sync_now_with_options(&server_url, scope_key.as_deref(), force)
     })
     .await
     .map_err(|err| format!("Task offline_sync_now gagal: {err}"))?

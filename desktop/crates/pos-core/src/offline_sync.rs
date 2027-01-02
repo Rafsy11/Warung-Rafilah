@@ -660,11 +660,22 @@ impl OfflineSyncEngine {
         server_url: &str,
         scope_key: Option<&str>,
     ) -> Result<OfflineSyncReport, String> {
+        self.sync_now_with_options(server_url, scope_key, false)
+    }
+
+    /// Executes single-flight FIFO outbox push followed by catalog pull.
+    /// When `force_retry` is `true`, manual online sync bypasses `next_retry_at` backoff on the head row.
+    pub fn sync_now_with_options(
+        &self,
+        server_url: &str,
+        scope_key: Option<&str>,
+        force_retry: bool,
+    ) -> Result<OfflineSyncReport, String> {
         let _guard = self
             .single_flight
             .lock()
             .map_err(|_| "Gagal mengunci engine sinkronisasi.".to_string())?;
-        self.sync_locked(server_url, scope_key)
+        self.sync_locked(server_url, scope_key, force_retry)
     }
 
     /// Non-blocking single-flight sync used by the 45s background loop.
@@ -679,7 +690,7 @@ impl OfflineSyncEngine {
         if !self.has_pending_queued_work()? {
             return Ok(None);
         }
-        let report = self.sync_locked(server_url, None)?;
+        let report = self.sync_locked(server_url, None, false)?;
         Ok(Some(report))
     }
 
@@ -706,6 +717,7 @@ impl OfflineSyncEngine {
         &self,
         server_url: &str,
         requested_scope_key: Option<&str>,
+        force_retry: bool,
     ) -> Result<OfflineSyncReport, String> {
         let base_url = validate_and_normalize_server_url(server_url)?;
         let token = match self.vault.get_secret(VAULT_KEY_POS_SESSION) {
@@ -828,19 +840,32 @@ impl OfflineSyncEngine {
         let mut sale_server_error = false;
         let mut last_retry_error: Option<String> = None;
 
-        let first_candidate = outbox.next_fifo_candidate(&scope_key, &Utc::now().to_rfc3339())?;
+        let first_candidate =
+            outbox.next_fifo_candidate_with_options(&scope_key, &Utc::now().to_rfc3339(), force_retry)?;
         if first_candidate.is_some() {
             match check_active_shift(&agent, &base_url, &token) {
                 ShiftCheckOutcome::Open => {}
                 ShiftCheckOutcome::ShiftRequired => {
-                    return Ok(OfflineSyncReport::early(
-                        OfflineSyncStatus::ShiftRequired,
-                        0,
-                        0,
-                        0,
-                        "Kasir wajib membuka shift aktif di server sebelum sinkronisasi penjualan."
+                    let pull = self
+                        .pull_snapshot_with_token(&agent, &base_url, &token, &active_scope)
+                        .ok();
+                    let (catalog_refreshed, catalog_synced_count, catalog_expected_total, catalog_incomplete) =
+                        match pull {
+                            Some(p) => (true, p.products_synced, p.expected_total, p.incomplete),
+                            None => (false, 0, None, false),
+                        };
+                    return Ok(OfflineSyncReport {
+                        status: OfflineSyncStatus::ShiftRequired,
+                        synced_count: 0,
+                        conflict_count: 0,
+                        retried_count: 0,
+                        catalog_refreshed,
+                        catalog_synced_count,
+                        catalog_expected_total,
+                        catalog_incomplete,
+                        message: "Kasir wajib membuka shift aktif di server sebelum sinkronisasi penjualan."
                             .to_string(),
-                    ));
+                    });
                 }
                 ShiftCheckOutcome::SubscriptionExpired(msg) => {
                     return Ok(OfflineSyncReport::early(
@@ -887,7 +912,7 @@ impl OfflineSyncEngine {
             }
 
             while let Some(candidate) =
-                outbox.next_fifo_candidate(&scope_key, &Utc::now().to_rfc3339())?
+                outbox.next_fifo_candidate_with_options(&scope_key, &Utc::now().to_rfc3339(), force_retry)?
             {
                 outbox.mark_syncing(&candidate.checkout_key)?;
 
@@ -942,13 +967,25 @@ impl OfflineSyncEngine {
                     }
                     SalePushOutcome::ShiftRequired(msg) => {
                         outbox.pause_without_penalty(&candidate.checkout_key, &msg)?;
-                        return Ok(OfflineSyncReport::early(
-                            OfflineSyncStatus::ShiftRequired,
+                        let pull = self
+                            .pull_snapshot_with_token(&agent, &base_url, &token, &active_scope)
+                            .ok();
+                        let (catalog_refreshed, catalog_synced_count, catalog_expected_total, catalog_incomplete) =
+                            match pull {
+                                Some(p) => (true, p.products_synced, p.expected_total, p.incomplete),
+                                None => (false, 0, None, false),
+                            };
+                        return Ok(OfflineSyncReport {
+                            status: OfflineSyncStatus::ShiftRequired,
                             synced_count,
                             conflict_count,
                             retried_count,
-                            msg,
-                        ));
+                            catalog_refreshed,
+                            catalog_synced_count,
+                            catalog_expected_total,
+                            catalog_incomplete,
+                            message: msg,
+                        });
                     }
                     SalePushOutcome::Retry {
                         message,
@@ -4316,6 +4353,171 @@ mod tests {
         assert!(!err.starts_with("Login gagal:"));
         assert!(!err.contains("AUTH:"));
         assert_eq!(err, "PIN salah");
+
+        drop(catalog);
+        drop(engine);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn manual_force_retry_bypasses_backoff_and_shift_required_still_refreshes_catalog() {
+        let dir = unique_temp_dir("force-retry-and-shift-pull");
+        let (catalog, engine, _) = setup_engine(&dir);
+        let shift_open = Arc::new(AtomicBool::new(false));
+        let shift_open_srv = shift_open.clone();
+        let sale_calls = Arc::new(Mutex::new(0usize));
+        let sale_calls_srv = sale_calls.clone();
+        let prod_id = "prod-force-1";
+
+        let server = MockServer::start(move |method, path, _headers, _body| {
+            if method == "GET" && path == "/api/auth/me" {
+                return MockResponse::json(
+                    200,
+                    serde_json::json!({
+                        "id": "u1",
+                        "username": "kasir",
+                        "full_name": "Kasir Uji",
+                        "role": "cashier",
+                        "tenant_id": "t1",
+                        "outlet_id": "o1",
+                        "tenant_name": "Toko",
+                        "outlet_name": "Utama"
+                    }),
+                );
+            }
+            if method == "GET" && path == "/api/cashier-sessions/active" {
+                if shift_open_srv.load(Ordering::SeqCst) {
+                    return MockResponse::json(200, serde_json::json!({"session":{"id":"sess-1"}}));
+                }
+                return MockResponse::json(200, serde_json::json!({"session": null}));
+            }
+            if method == "POST" && path == "/api/sales" {
+                *sale_calls_srv.lock().unwrap() += 1;
+                return MockResponse::json(
+                    201,
+                    serde_json::json!({"saleId":"sale-force-1","transaction_code":"FX-FORCE-1"}),
+                );
+            }
+            if method == "GET" && path.starts_with("/api/products") {
+                return MockResponse::json(
+                    200,
+                    serde_json::json!({
+                        "items": [{
+                            "id": prod_id,
+                            "barcode": "899777",
+                            "name": "Teh Tarik",
+                            "sell_price": "5000",
+                            "stock_qty": "12",
+                            "auto_convert_stock": 0,
+                            "effective_stock": 12,
+                            "pricing_tiers": []
+                        }]
+                    }),
+                );
+            }
+            if method == "GET" && path.starts_with("/api/discounts") {
+                return MockResponse::json(200, serde_json::json!({"items":[]}));
+            }
+            if method == "GET" && path == "/api/store-settings" {
+                return MockResponse::json(200, serde_json::json!({"store_name":"Rafilah"}));
+            }
+            MockResponse::json(404, serde_json::json!({}))
+        });
+
+        let scope = LocalScopeInput {
+            scope_key: "t1:o1".to_string(),
+            tenant_id: "t1".to_string(),
+            outlet_id: "o1".to_string(),
+            tenant_name: "Toko".to_string(),
+            outlet_name: "Utama".to_string(),
+            user_id: "u1".to_string(),
+            username: "kasir".to_string(),
+            full_name: "Kasir Uji".to_string(),
+            user_role: "cashier".to_string(),
+            last_synced_at: None,
+            is_active: true,
+            user_email: None,
+            plan_tier: None,
+            plan_label: None,
+            subscription_state: None,
+            catalog_expected_total: None,
+            catalog_incomplete: false,
+        };
+        engine
+            .store_session("tok-force", &server.base_url, &scope)
+            .unwrap();
+        catalog
+            .cache_snapshot(
+                scope,
+                vec![LocalProductInput {
+                    id: prod_id.to_string(),
+                    barcode: "899777".to_string(),
+                    name: "Teh Tarik".to_string(),
+                    category: "Minuman".to_string(),
+                    unit: "pcs".to_string(),
+                    sell_price: "5000".to_string(),
+                    stock_qty: "12".to_string(),
+                    auto_convert_stock: 0,
+                    effective_stock: 12,
+                    pricing_tiers: vec![],
+                    active_discount: None,
+                    image_version: None,
+                    updated_at: None,
+                }],
+                vec![],
+                None,
+            )
+            .unwrap();
+
+        let ck = "11111111-1111-4111-8111-111111111111";
+        catalog
+            .checkout_cash(OfflineCashCheckoutInput {
+                scope_key: "t1:o1".to_string(),
+                checkout_key: Some(ck.to_string()),
+                offline_receipt_code: Some("OFF-F1".to_string()),
+                cashier_name: "Kasir Uji".to_string(),
+                total_amount: 5_000.0,
+                discount: 0.0,
+                payment_received: 5_000.0,
+                change_given: 0.0,
+                items: vec![OutboxSaleItemPayload {
+                    product_id: Some(prod_id.to_string()),
+                    is_manual: false,
+                    custom_name: None,
+                    quantity: 1.0,
+                    unit_price: 5_000.0,
+                    subtotal: 5_000.0,
+                    barcode: Some("899777".to_string()),
+                    name: Some("Teh Tarik".to_string()),
+                }],
+                customer_id: None,
+                redeem_loyalty_reward: false,
+            })
+            .unwrap();
+        // Put the head row into future backoff window
+        catalog.outbox().mark_retry(ck, "timeout sementara").unwrap();
+
+        // Non-forced sync skips due candidate (still pulls catalog)
+        let r_normal = engine.sync_now(&server.base_url, Some("t1:o1")).unwrap();
+        assert_eq!(*sale_calls.lock().unwrap(), 0);
+        assert!(r_normal.catalog_refreshed);
+
+        // Forced manual sync while shift is closed hits ShiftRequired AND still refreshes catalog
+        let r_shift = engine
+            .sync_now_with_options(&server.base_url, Some("t1:o1"), true)
+            .unwrap();
+        assert_eq!(r_shift.status, OfflineSyncStatus::ShiftRequired);
+        assert!(r_shift.catalog_refreshed);
+        assert_eq!(*sale_calls.lock().unwrap(), 0);
+
+        // Forced manual sync once shift opens bypasses future next_retry_at backoff and pushes immediately
+        shift_open.store(true, Ordering::SeqCst);
+        let r_forced = engine
+            .sync_now_with_options(&server.base_url, Some("t1:o1"), true)
+            .unwrap();
+        assert_eq!(r_forced.status, OfflineSyncStatus::Synced);
+        assert_eq!(r_forced.synced_count, 1);
+        assert_eq!(*sale_calls.lock().unwrap(), 1);
 
         drop(catalog);
         drop(engine);

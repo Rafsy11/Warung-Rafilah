@@ -2229,13 +2229,30 @@
         updateCartItemQty(index, item.qty - 1);
       });
 
-      var mQtySpan = document.createElement('span');
-      mQtySpan.className = 'mono';
-      mQtySpan.style.minWidth = '1.5rem';
-      mQtySpan.style.textAlign = 'center';
-      mQtySpan.style.fontSize = '0.75rem';
-      mQtySpan.style.fontWeight = '700';
-      mQtySpan.textContent = String(item.qty);
+      var mQtyInput = document.createElement('input');
+      mQtyInput.type = 'text';
+      mQtyInput.className = 'qty-step-input';
+      mQtyInput.value = String(item.qty);
+      mQtyInput.setAttribute('inputmode', 'numeric');
+      mQtyInput.setAttribute('aria-label', 'Jumlah ' + item.name);
+      attachNumericInputGuard(mQtyInput, { allowDecimal: false });
+      mQtyInput.addEventListener('change', function () {
+        var parsed = parseMoneyInput(mQtyInput.value);
+        updateCartItemQty(index, parsed > 0 ? parsed : item.qty);
+      });
+      mQtyInput.addEventListener('keydown', function (ev) {
+        if (ev.isComposing || ev.keyCode === 229) return;
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          var parsed = parseMoneyInput(mQtyInput.value);
+          updateCartItemQty(index, parsed > 0 ? parsed : item.qty);
+        } else if (ev.key === 'Escape') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          mQtyInput.value = String(item.qty);
+          mQtyInput.blur();
+        }
+      });
 
       var mIncBtn = document.createElement('button');
       mIncBtn.type = 'button';
@@ -2248,7 +2265,7 @@
       });
 
       mStepper.appendChild(mDecBtn);
-      mStepper.appendChild(mQtySpan);
+      mStepper.appendChild(mQtyInput);
       mStepper.appendChild(mIncBtn);
 
       var mSub = document.createElement('span');
