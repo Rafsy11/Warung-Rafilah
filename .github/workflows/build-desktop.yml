@@ -287,7 +287,7 @@ jobs:
   publish-release:
     name: Publish GitHub Release
     needs: build-desktop
-    if: always() && startsWith(github.ref, 'refs/tags/desktop-v') && (needs.build-desktop.result == 'success' || needs.build-desktop.result == 'failure')
+    if: always() && startsWith(github.ref, 'refs/tags/desktop-v') && (needs.build-desktop.result == 'success' || needs.build-desktop.result == 'failure' || needs.build-desktop.result == 'cancelled')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -322,6 +322,11 @@ jobs:
           fi
 
           VERSION="${TAG#desktop-v}"
+          CONF_VERSION="$(node -p "JSON.parse(require('node:fs').readFileSync('desktop/src-tauri/tauri.conf.json','utf8')).version")"
+          if [ "$CONF_VERSION" != "$VERSION" ]; then
+            echo "Versi tag ($VERSION) tidak cocok dengan desktop/src-tauri/tauri.conf.json ($CONF_VERSION); bump versi dulu sebelum tag." >&2
+            exit 1
+          fi
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" \
               --title "Fahinex POS $VERSION" \
