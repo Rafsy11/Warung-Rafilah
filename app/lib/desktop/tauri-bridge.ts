@@ -376,7 +376,7 @@ export interface PricingTierDto {
 export interface ProductDiscountDto {
   id: string;
   name: string;
-  discount_type: 'product';
+  discount_type: 'global' | 'product' | 'category';
   value_type: 'fixed' | 'percentage';
   discount_value: number;
 }
@@ -402,11 +402,12 @@ export type LocalProductRecord = LocalProductInput;
 export interface LocalDiscountInput {
   id: string;
   name: string;
-  discount_type: 'global' | 'product';
+  discount_type: 'global' | 'product' | 'category';
   value_type: 'fixed' | 'percentage';
   discount_value: number;
   min_purchase_amount: number;
   product_id?: string | null;
+  target_category?: string | null;
   is_active: boolean;
 }
 
@@ -1082,10 +1083,14 @@ export async function offlineSyncLogout(serverUrl?: string): Promise<OfflineLogo
  * @example
  * const report = await offlineSyncNow('t1:o1');
  */
-export async function offlineSyncNow(scopeKey?: string | null): Promise<OfflineSyncReport> {
+export async function offlineSyncNow(
+  scopeKey?: string | null,
+  forceRetry?: boolean
+): Promise<OfflineSyncReport> {
   const invoke = requireTauriInvoke();
   return invoke<OfflineSyncReport>('offline_sync_now', {
     scopeKey: scopeKey ?? null,
+    forceRetry: forceRetry ?? false,
   });
 }
 

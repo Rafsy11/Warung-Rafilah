@@ -81,7 +81,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   receipt_paper_width: 58,
   pos_layout_mode: 'retail',
   auto_print_receipt: false,
-  split_payment_enabled: false,
+  split_payment_enabled: true,
   transfer_payment_enabled: false,
   session_duration_hours: DEFAULT_STORE_SESSION_HOURS,
   remember_me_enabled: true,

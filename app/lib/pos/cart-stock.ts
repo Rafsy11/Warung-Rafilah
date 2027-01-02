@@ -218,7 +218,7 @@ export function computeUnitPrice(
   const { price: tierPrice, name: appliedTierName } = getTierPrice(qty, basePrice, tiers);
   let finalPrice = tierPrice;
 
-  if (activeDiscount) {
+  if (activeDiscount && activeDiscount.discount_type !== 'global') {
     if (activeDiscount.value_type === 'percentage') {
       finalPrice = Math.max(0, tierPrice * (1 - Number(activeDiscount.discount_value) / PERCENT_DIVISOR));
     } else {

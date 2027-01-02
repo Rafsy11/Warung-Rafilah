@@ -42,9 +42,59 @@ export const PLAN_LIMITS: Record<PlanTier, PlanLimitDefinition> = {
 
 export const CURRENT_TERMS_VERSION = '2026-12-v2';
 export const DEFAULT_GRACE_DAYS = 3;
+export const TENANT_BACKUP_RETENTION_DAYS = 60;
 
 const MS_PER_DAY = 86_400_000;
 const MAX_GRACE_DAYS = 30;
+
+export interface TenantRetentionSummary {
+  is_archived: boolean;
+  archived_at: string | null;
+  retention_days: number;
+  retention_ends_at: string | null;
+  days_remaining: number;
+  can_permanent_delete: boolean;
+}
+
+/**
+ * Evaluates whether a tenant has completed its mandatory 60-day backup retention window
+ * after archival before permanent deletion is allowed.
+ *
+ * @param status - Current `core.tenants.status`.
+ * @param deletedAt - Timestamp when tenant was archived (`core.tenants.deleted_at`).
+ * @param now - Optional reference timestamp for deterministic tests.
+ * @returns Retention status including exact expiry and remaining days.
+ */
+export function evaluateTenantRetention(
+  status: string | null | undefined,
+  deletedAt: string | Date | null | undefined,
+  now: Date = new Date()
+): TenantRetentionSummary {
+  const isArchived = status === 'archived';
+  const parsedDeletedAt = parseTimestamp(deletedAt);
+  if (!isArchived || !parsedDeletedAt) {
+    return {
+      is_archived: isArchived,
+      archived_at: parsedDeletedAt ? parsedDeletedAt.toISOString() : null,
+      retention_days: TENANT_BACKUP_RETENTION_DAYS,
+      retention_ends_at: null,
+      days_remaining: TENANT_BACKUP_RETENTION_DAYS,
+      can_permanent_delete: false,
+    };
+  }
+
+  const retentionEndsMs = parsedDeletedAt.getTime() + TENANT_BACKUP_RETENTION_DAYS * MS_PER_DAY;
+  const remainingMs = retentionEndsMs - now.getTime();
+  const canDelete = remainingMs <= 0;
+  return {
+    is_archived: true,
+    archived_at: parsedDeletedAt.toISOString(),
+    retention_days: TENANT_BACKUP_RETENTION_DAYS,
+    retention_ends_at: new Date(retentionEndsMs).toISOString(),
+    days_remaining: canDelete ? 0 : Math.ceil(remainingMs / MS_PER_DAY),
+    can_permanent_delete: canDelete,
+  };
+}
 
 function normalizePlanTier(tier: string | null | undefined): PlanTier {
   if (tier === 'pro' || tier === 'enterprise' || tier === 'starter') {

@@ -15,6 +15,7 @@ export interface ProductBatchRecord {
 
 export interface BatchDeductionAllocation {
   batch_id: string;
+  batch_code: string;
   qty: number;
   cost_price_snapshot: number;
   expiry_date: string | null;
@@ -106,6 +107,56 @@ export async function createOrIncrementBatch(
   let batchId = '';
   let batchCode = requestedCode || generateBatchCode(normalizedExpiry);
 
+  // Materialize legacy untracked stock into BATCH-AWAL before recording a newer batch
+  // so FEFO/FIFO never skips older existing stock.
+  const prodRes = await client.query<{
+    stock_qty: string | number;
+    cost_price: string | number;
+    nearest_expiry_date: string | null;
+    created_at: Date | string | null;
+  }>(
+    `SELECT stock_qty, cost_price,
+            TO_CHAR(nearest_expiry_date, 'YYYY-MM-DD') AS nearest_expiry_date,
+            created_at
+     FROM warung.products
+     WHERE id = $1
+     LIMIT 1`,
+    [params.productId]
+  );
+  const prodRow = prodRes.rows[0];
+  if (prodRow) {
+    const sumRes = await client.query<{ total_remaining: string | number }>(
+      `SELECT COALESCE(SUM(qty_remaining), 0) AS total_remaining
+       FROM warung.product_batches
+       WHERE product_id = $1 AND qty_remaining > 0`,
+      [params.productId]
+    );
+    const trackedTotal = Math.max(0, Number(sumRes.rows[0]?.total_remaining ?? 0));
+    const productStock = Math.max(0, Number(prodRow.stock_qty ?? 0));
+    const preExistingStock = Math.max(0, Math.round((productStock - safeQty) * 100) / 100);
+    const untracked = Math.round((preExistingStock - trackedTotal) * 100) / 100;
+    if (untracked > 0) {
+      await client.query(
+        `INSERT INTO warung.product_batches (
+           product_id, batch_code, expiry_date, qty_initial, qty_remaining,
+           cost_price, received_at, note, created_by
+         ) VALUES (
+           $1, 'BATCH-AWAL', $2::date, $3, $3,
+           $4, COALESCE($5::timestamptz, clock_timestamp() - interval '1 millisecond'),
+           'Stok lama sebelum pencatatan batch baru', $6
+         )`,
+        [
+          params.productId,
+          prodRow.nearest_expiry_date,
+          untracked,
+          Math.max(0, Number(prodRow.cost_price ?? 0)),
+          prodRow.created_at ?? null,
+          params.userId || null,
+        ]
+      );
+    }
+  }
+
   // Merge only when caller explicitly supplied the same batch_code AND expiry_date matches
   if (requestedCode) {
     const existing = await client.query<{ id: string; batch_code: string }>(
@@ -137,8 +188,8 @@ export async function createOrIncrementBatch(
     const ins = await client.query<{ id: string; batch_code: string }>(
       `INSERT INTO warung.product_batches (
          product_id, batch_code, expiry_date, qty_initial, qty_remaining,
-         cost_price, note, created_by
-       ) VALUES ($1, $2, $3::date, $4, $4, $5, $6, $7)
+         cost_price, received_at, note, created_by
+       ) VALUES ($1, $2, $3::date, $4, $4, $5, clock_timestamp(), $6, $7)
        RETURNING id, batch_code`,
       [
         params.productId,
@@ -188,28 +239,30 @@ export async function deductStockFefo(
   const batchRes = params.preferredBatchId
     ? await client.query<{
         id: string;
+        batch_code: string;
         qty_remaining: string | number;
         cost_price: string | number;
         expiry_date: string | null;
       }>(
-        `SELECT id, qty_remaining, cost_price, TO_CHAR(expiry_date, 'YYYY-MM-DD') AS expiry_date
+        `SELECT id, batch_code, qty_remaining, cost_price, TO_CHAR(expiry_date, 'YYYY-MM-DD') AS expiry_date
          FROM warung.product_batches
          WHERE product_id = $1 AND qty_remaining > 0
          ORDER BY CASE WHEN id = $2 THEN 0 ELSE 1 END,
-                  expiry_date ASC NULLS LAST, received_at ASC, id ASC
+                  expiry_date ASC NULLS LAST, received_at ASC, batch_seq ASC
          FOR UPDATE`,
         [params.productId, params.preferredBatchId]
       )
     : await client.query<{
         id: string;
+        batch_code: string;
         qty_remaining: string | number;
         cost_price: string | number;
         expiry_date: string | null;
       }>(
-        `SELECT id, qty_remaining, cost_price, TO_CHAR(expiry_date, 'YYYY-MM-DD') AS expiry_date
+        `SELECT id, batch_code, qty_remaining, cost_price, TO_CHAR(expiry_date, 'YYYY-MM-DD') AS expiry_date
          FROM warung.product_batches
          WHERE product_id = $1 AND qty_remaining > 0
-         ORDER BY expiry_date ASC NULLS LAST, received_at ASC, id ASC
+         ORDER BY expiry_date ASC NULLS LAST, received_at ASC, batch_seq ASC
          FOR UPDATE`,
         [params.productId]
       );
@@ -235,6 +288,7 @@ export async function deductStockFefo(
     const costSnapshot = Number(batch.cost_price) || 0;
     allocations.push({
       batch_id: batch.id,
+      batch_code: batch.batch_code,
       qty: take,
       cost_price_snapshot: costSnapshot,
       expiry_date: batch.expiry_date,

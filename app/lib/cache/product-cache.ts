@@ -40,7 +40,7 @@ export interface CachedProduct {
   active_discount?: {
     id: string;
     name: string;
-    discount_type: 'product';
+    discount_type: 'global' | 'product' | 'category';
     value_type: 'fixed' | 'percentage';
     discount_value: number | string;
   } | null;
@@ -114,7 +114,12 @@ function toLocalProducts(items: CachedProduct[]): LocalProductInput[] {
       ? {
           id: String(item.active_discount.id),
           name: String(item.active_discount.name),
-          discount_type: 'product',
+          discount_type:
+            item.active_discount.discount_type === 'global'
+              ? 'global'
+              : item.active_discount.discount_type === 'category'
+                ? 'category'
+                : 'product',
           value_type: item.active_discount.value_type,
           discount_value: Number(item.active_discount.discount_value),
         }

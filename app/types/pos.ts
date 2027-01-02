@@ -26,7 +26,7 @@ export interface CartItem {
   activeDiscount?: {
     id: string;
     name: string;
-    discount_type: 'product';
+    discount_type: 'global' | 'product' | 'category';
     value_type: 'fixed' | 'percentage';
     discount_value: number;
   };

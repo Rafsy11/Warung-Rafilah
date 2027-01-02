@@ -138,6 +138,9 @@ export function useGlobalHotkeys(config: HotkeysConfig) {
           }
           break;
         case 'Escape': {
+          if (activeElement?.getAttribute('data-local-escape') === 'true') {
+            return;
+          }
           const openHeaderMenu = document.querySelector(
             '[data-header-menu-open="true"], :popover-open:not(.toast-region)'
           );
