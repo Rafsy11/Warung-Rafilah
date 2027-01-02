@@ -284,6 +284,23 @@ test('PGlite integration: QA-10/QA-16 trial adjust, QA-14 tenant delete, QA-12 o
        ) VALUES ($1, $2, 'CROSS-REF-001', $3, 10000, 10000, 'cash', 'completed')`,
       [DEFAULT_TENANT_ID, DEFAULT_OUTLET_ID, crossUserId]
     );
+    // QA2-10: newly archived tenant is blocked by mandatory 60-day backup retention
+    const blockedRetentionDelRes = await platformDeleteTenant(
+      new Request(`http://localhost/api/platform/tenants/${archivedTenantId}`, {
+        method: 'DELETE',
+        headers: makePlatformHeaders(),
+        body: JSON.stringify({ confirmSlug: 'archived-shop' }),
+      }),
+      { params: Promise.resolve({ id: archivedTenantId }) }
+    );
+    assert.equal(blockedRetentionDelRes.status, 409);
+    assert.equal((await blockedRetentionDelRes.json()).error.code, 'retention_period_active');
+
+    // Backdate deleted_at past 60 days so permanent delete proceeds cleanly
+    await client.query(
+      `UPDATE core.tenants SET deleted_at = now() - interval '61 days' WHERE id = $1`,
+      [archivedTenantId]
+    );
     const okTenantDelRes = await platformDeleteTenant(
       new Request(`http://localhost/api/platform/tenants/${archivedTenantId}`, {
         method: 'DELETE',

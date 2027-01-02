@@ -48,7 +48,7 @@ test('validateProofImageDataUrl accepts JPEG/PNG/WebP and rejects missing, SVG, 
 
 test('release notes and legal documents match post-update QA Wave 1 requirements', async () => {
   assert.equal(CURRENT_TERMS_VERSION, '2026-12-v2');
-  assert.equal(APP_RELEASE_VERSION, '2.5.0');
+  assert.equal(APP_RELEASE_VERSION, '2.6.0');
   assert.ok(CURRENT_RELEASE_NOTES.length >= 3);
 
   const termsSrc = await readFile(path.resolve(process.cwd(), 'app/terms/page.tsx'), 'utf8');
