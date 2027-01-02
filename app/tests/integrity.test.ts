@@ -90,16 +90,13 @@ test('upgrade preserves existing rows; financial routes keep ledger invariants',
       // DEBT is permanently retired -> 400
       const debtRes=await checkout(req(sale({payment_method:'DEBT',payment_received:3000})));
       assert.equal(debtRes.status,400);
-      // TRANSFER is disabled by default -> 403 feature_disabled
-      const disabledTransfer=await checkout(req(sale({payment_method:'TRANSFER',payment_received:10000})));
-      assert.equal(disabledTransfer.status,403);
-      assert.equal((await disabledTransfer.json()).error.code,'feature_disabled');
-      // SPLIT defaults to true since QA2-05; explicitly disable first to verify toggle guard
-      const disableSplitRes=await patchSettings(new NextRequest('http://localhost/api/store-settings',{method:'PATCH',headers:{'content-type':'application/json','x-user-id':owner,'x-user-role':'owner'},body:JSON.stringify({split_payment_enabled:false})}));
-      assert.equal(disableSplitRes.status,200);
+      // SPLIT & TRANSFER are disabled by default -> 403 feature_disabled
       const disabledSplit=await checkout(req(sale({payment_method:'SPLIT',split_cash_amount:4000,split_qris_amount:6000})));
       assert.equal(disabledSplit.status,403);
       assert.equal((await disabledSplit.json()).error.code,'feature_disabled');
+      const disabledTransfer=await checkout(req(sale({payment_method:'TRANSFER',payment_received:10000})));
+      assert.equal(disabledTransfer.status,403);
+      assert.equal((await disabledTransfer.json()).error.code,'feature_disabled');
 
       // Enable both toggles in outlet settings
       const enableRes=await patchSettings(new NextRequest('http://localhost/api/store-settings',{method:'PATCH',headers:{'content-type':'application/json','x-user-id':owner,'x-user-role':'owner'},body:JSON.stringify({split_payment_enabled:true,transfer_payment_enabled:true})}));

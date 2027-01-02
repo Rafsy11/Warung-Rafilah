@@ -365,7 +365,6 @@ test('Multi-tenant migrations 026-028 preserve existing data and enforce Postgre
       assert.equal(profitB.balance_sheet.total_store_wealth, profitB.balance_sheet.total_inventory_valuation);
 
       // Store settings & payment feature flags isolated per outlet
-      // QA2-05: split_payment_enabled defaults to true; toggle Tenant B off to prove isolation
       assert.equal(
         (
           await storeSettingsPatch(
@@ -375,7 +374,7 @@ test('Multi-tenant migrations 026-028 preserve existing data and enforce Postgre
               body: JSON.stringify({
                 store_name: 'Toko B Baru',
                 receipt_footer: 'Footer Khusus B',
-                split_payment_enabled: false,
+                split_payment_enabled: true,
                 transfer_payment_enabled: true,
                 receipt_paper_width: 80,
               }),
@@ -387,12 +386,12 @@ test('Multi-tenant migrations 026-028 preserve existing data and enforce Postgre
       const setA = await (await storeSettingsGet(new NextRequest('http://localhost/api/store-settings', { headers: headersA }))).json();
       const setB = await (await storeSettingsGet(new NextRequest('http://localhost/api/store-settings', { headers: headersB }))).json();
       assert.notEqual(setA.store_name, 'Toko B Baru');
-      assert.equal(setA.split_payment_enabled, true);
+      assert.equal(setA.split_payment_enabled, false);
       assert.equal(setA.transfer_payment_enabled, false);
       assert.equal(setA.receipt_paper_width, 58);
       assert.equal(setB.store_name, 'Toko B Baru');
       assert.equal(setB.receipt_footer, 'Footer Khusus B');
-      assert.equal(setB.split_payment_enabled, false);
+      assert.equal(setB.split_payment_enabled, true);
       assert.equal(setB.transfer_payment_enabled, true);
       assert.equal(setB.receipt_paper_width, 80);
 

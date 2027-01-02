@@ -197,8 +197,6 @@ test('Phase A backend routes enforce RBAC, validation, manual items, discount po
       );
       assert.equal(debtRes.status, 400);
 
-      // QA2-05: split_payment_enabled defaults to true; disable explicitly before testing toggle guard
-      await client.query(`UPDATE core.outlets SET split_payment_enabled = false`);
       const splitBlockedRes = await salesPost(
         new NextRequest('http://localhost/api/sales', {
           method: 'POST',
