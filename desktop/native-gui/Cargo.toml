@@ -1,6 +1,6 @@
 [package]
 name = "fahinex-native"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2021"
 description = "Level 3 pure-native Rust GUI (iced + tiny-skia/wgpu) for Fahinex POS"
 

@@ -1,6 +1,6 @@
 [package]
 name = "pos-hardware"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2021"
 description = "Hardware integration crate for Fahinex POS (RS-232 scales, 2x20 VFD pole display, USB HID & serial barcode capture)"
 

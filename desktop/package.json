@@ -1,6 +1,6 @@
 {
   "name": "fahinex-pos-desktop",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "description": "Tauri v2 cross-platform desktop client for Fahinex POS",
   "scripts": {

@@ -1,6 +1,6 @@
 [package]
 name = "fahinex-desktop"
-version = "0.1.3"
+version = "0.1.4"
 description = "Fahinex POS cross-platform desktop client"
 edition = "2021"
 
