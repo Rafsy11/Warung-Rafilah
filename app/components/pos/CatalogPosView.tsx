@@ -17,8 +17,10 @@ import {
   X,
 } from 'lucide-react';
 import type { CartItem } from '@/types/pos';
+import type { Discount } from '@/types/api';
 import type { HeldCart } from '@/lib/pos/held-carts';
 import type { PosLayoutMode } from '@/lib/store-settings-types';
+import { isDiscountCurrentlyActive } from '@/lib/pos/discounts';
 import {
   getAllCachedProducts,
   refreshProductCache,
@@ -49,6 +51,7 @@ const CATEGORY_SCROLL_STEP_PX = 220;
 export interface CatalogPosViewProps {
   items: CartItem[];
   heldCarts?: HeldCart[];
+  activeDiscounts?: Discount[];
   layoutMode: PosLayoutMode;
   onLayoutModeChange: (nextMode: PosLayoutMode) => void;
   onScan: (barcode: string) => void;
@@ -72,6 +75,7 @@ export interface CatalogPosViewProps {
 export default function CatalogPosView({
   items,
   heldCarts = [],
+  activeDiscounts = [],
   layoutMode,
   onLayoutModeChange,
   onScan,
@@ -161,6 +165,13 @@ export default function CatalogPosView({
     window.addEventListener('hotkey-add-non-barcode', onAddNonBarcode);
     return () => window.removeEventListener('hotkey-add-non-barcode', onAddNonBarcode);
   }, [query, resetManualModal]);
+
+  const catalogGlobalDiscount = useMemo(() => {
+    const globals = activeDiscounts.filter(
+      d => d.discount_type === 'global' && isDiscountCurrentlyActive(d)
+    );
+    return globals[0] ?? null;
+  }, [activeDiscounts]);
 
   const inCartById = useMemo(() => {
     const map = new Map<string, number>();
@@ -660,6 +671,7 @@ export default function CatalogPosView({
                   product={product}
                   index={index}
                   inCartQty={inCartById.get(product.id) ?? 0}
+                  activeGlobalDiscount={catalogGlobalDiscount}
                   onAdd={onScan}
                   onDecrement={onDecrementProduct}
                 />

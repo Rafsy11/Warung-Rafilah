@@ -1,11 +1,13 @@
 'use client';
 
 import React, { useCallback, useState } from 'react';
-import { AlertTriangle, Calendar, Layers, Loader2, PackagePlus, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Calendar, ImageIcon, Layers, Loader2, PackagePlus, RefreshCw } from 'lucide-react';
 import ModalDialog from '@/components/ui/ModalDialog';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import ProofPhotoField, { type ProofPhotoState } from '@/components/pos/ProofPhotoField';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
 import { extractHttpResponseError } from '@/lib/api/client';
+import { compressProofImage } from '@/lib/pos/compress-proof-image';
 import { sanitizeNumericFieldInput, validateNumericInputValue } from '@/lib/pos/product-input-validation';
 
 interface ProductBatchItem {
@@ -18,6 +20,8 @@ interface ProductBatchItem {
   cost_price: number;
   received_at: string;
   note: string;
+  proof_movement_id?: string | null;
+  has_proof_image?: boolean;
 }
 
 interface ProductBatchesModalProps {
@@ -27,6 +31,7 @@ interface ProductBatchesModalProps {
   productUnit?: string;
   canAdjust?: boolean;
   canSeeCost?: boolean;
+  requireProof?: boolean;
   onClose: () => void;
   onChanged?: () => void;
   onToast: (msg: string, type: 'success' | 'error' | 'info') => void;
@@ -69,6 +74,7 @@ export default function ProductBatchesModal({
   productUnit = 'pcs',
   canAdjust = true,
   canSeeCost = true,
+  requireProof = false,
   onClose,
   onChanged,
   onToast,
@@ -85,6 +91,10 @@ export default function ProductBatchesModal({
   const [newCode, setNewCode] = useState('');
   const [newNote, setNewNote] = useState('');
   const [newQtyWarn, setNewQtyWarn] = useState<string | null>(null);
+  const [newProof, setNewProof] = useState<ProofPhotoState | null>(null);
+  const [compressingProof, setCompressingProof] = useState(false);
+  const [proofPreview, setProofPreview] = useState<{ batchCode: string; dataUrl: string } | null>(null);
+  const [loadingProofId, setLoadingProofId] = useState<string | null>(null);
   const [savingBatch, setSavingBatch] = useState(false);
 
   const [adjustingBatchId, setAdjustingBatchId] = useState<string | null>(null);
@@ -139,6 +149,10 @@ export default function ProductBatchesModal({
       setNewQtyWarn(check.warning);
       return;
     }
+    if (requireProof && !newProof) {
+      setError('Foto bukti penerimaan wajib diunggah untuk setiap batch baru.');
+      return;
+    }
     setSavingBatch(true);
     setError('');
     try {
@@ -151,6 +165,7 @@ export default function ProductBatchesModal({
           expiry_date: newExpiry.trim() || null,
           batch_code: newCode.trim() || undefined,
           note: newNote.trim(),
+          ...(newProof ? { proofImageData: newProof.dataUrl } : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -163,6 +178,7 @@ export default function ProductBatchesModal({
       setNewCode('');
       setNewNote('');
       setNewQtyWarn(null);
+      setNewProof(null);
       onToast(`Batch ${data.batch_code || ''} berhasil ditambahkan.`, 'success');
       await fetchBatches();
       onChanged?.();
@@ -170,6 +186,41 @@ export default function ProductBatchesModal({
       setError('Koneksi bermasalah saat menyimpan batch.');
     } finally {
       setSavingBatch(false);
+    }
+  };
+
+  const handlePickProof = async (file: File | null) => {
+    if (!file) return;
+    setCompressingProof(true);
+    setError('');
+    try {
+      const compressed = await compressProofImage(file);
+      setNewProof({ dataUrl: compressed.dataUrl, byteSize: compressed.byteSize });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal memproses foto bukti.');
+    } finally {
+      setCompressingProof(false);
+    }
+  };
+
+  const handleOpenProof = async (batch: ProductBatchItem) => {
+    if (!batch.proof_movement_id) return;
+    setLoadingProofId(batch.proof_movement_id);
+    setError('');
+    try {
+      const res = await fetch(`/api/products/stock-movements/${batch.proof_movement_id}/proof`, {
+        cache: 'no-store',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.proof_image_data) {
+        setError(extractHttpResponseError(res, data, 'Gagal memuat foto bukti batch.').message);
+        return;
+      }
+      setProofPreview({ batchCode: batch.batch_code, dataUrl: String(data.proof_image_data) });
+    } catch {
+      setError('Tidak dapat terhubung ke server untuk memuat foto bukti.');
+    } finally {
+      setLoadingProofId(null);
     }
   };
 
@@ -343,6 +394,16 @@ export default function ProductBatchesModal({
             aria-label="Catatan batch"
             className="min-h-[34px] rounded-lg border border-outline-variant bg-surface-container-lowest px-2.5 py-1.5 text-xs"
           />
+          <ProofPhotoField
+            id="batch-proof-photo-input"
+            value={newProof}
+            compressing={compressingProof}
+            disabled={savingBatch}
+            required={requireProof}
+            label="Foto Bukti Batch (Nota / Fisik Barang)"
+            onChange={file => void handlePickProof(file)}
+            onClear={() => setNewProof(null)}
+          />
         </form>
 
         {/* Batch table header */}
@@ -385,18 +446,31 @@ export default function ProductBatchesModal({
                   <th className="py-2 px-3">Kode Batch</th>
                   <th className="py-2 px-3">Kedaluwarsa</th>
                   <th className="py-2 px-3 text-right">Sisa / Awal</th>
+                  <th className="py-2 px-3">Bukti</th>
                   {canSeeCost && <th className="py-2 px-3 text-right">Modal</th>}
                   {canAdjust && <th className="py-2 px-3 text-right">Aksi</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-outline-variant">
-                {batches.map(batch => {
+                {batches.map((batch, idx) => {
                   const badge = getBatchBadge(batch.days_until_expiry);
                   const isAdjusting = adjustingBatchId === batch.id;
+                  const firstActiveIdx = batches.findIndex(b => b.qty_remaining > 0);
+                  const isNextFefo = idx === firstActiveIdx && batch.qty_remaining > 0;
                   return (
                     <tr key={batch.id} className="hover:bg-surface-container-low/60">
                       <td className="py-2 px-3 font-mono font-semibold text-on-surface">
-                        <div>{batch.batch_code}</div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span>{batch.batch_code}</span>
+                          {isNextFefo && (
+                            <span className="px-1.5 py-0.5 rounded bg-primary-container text-on-primary-container border border-signal-teal/30 font-sans text-[0.625rem] font-semibold">
+                              #1 Dipakai Duluan
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[0.625rem] font-sans font-normal text-on-surface-variant">
+                          Masuk: {new Date(batch.received_at).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })}
+                        </div>
                         {batch.note && (
                           <div className="text-[0.625rem] font-sans font-normal text-on-surface-variant truncate max-w-[14rem]" title={batch.note}>
                             {batch.note}
@@ -417,6 +491,31 @@ export default function ProductBatchesModal({
                       <td className="py-2 px-3 text-right font-mono tabular-nums whitespace-nowrap">
                         <strong>{batch.qty_remaining}</strong>
                         <span className="text-on-surface-variant"> / {batch.qty_initial} {productUnit}</span>
+                      </td>
+                      <td className="py-2 px-3 whitespace-nowrap">
+                        {batch.has_proof_image && batch.proof_movement_id ? (
+                          canSeeCost ? (
+                            <button
+                              type="button"
+                              disabled={loadingProofId === batch.proof_movement_id}
+                              onClick={() => void handleOpenProof(batch)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-outline-variant bg-surface-container-low hover:bg-surface-container-high text-[0.6875rem] font-medium text-on-surface cursor-pointer disabled:opacity-50"
+                            >
+                              {loadingProofId === batch.proof_movement_id ? (
+                                <Loader2 size={11} className="animate-spin" aria-hidden="true" />
+                              ) : (
+                                <ImageIcon size={11} aria-hidden="true" />
+                              )}
+                              <span>Lihat Bukti</span>
+                            </button>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-success/30 bg-success-container text-on-success-container text-[0.625rem] font-medium">
+                              Bukti tersimpan
+                            </span>
+                          )
+                        ) : (
+                          <span className="text-on-surface-variant">—</span>
+                        )}
                       </td>
                       {canSeeCost && (
                         <td className="py-2 px-3 text-right font-mono tabular-nums whitespace-nowrap text-on-surface-variant">
@@ -550,6 +649,32 @@ export default function ProductBatchesModal({
       onConfirm={executeConfirmedBatchAdjust}
       onCancel={() => setPendingBatchAdjust(null)}
     />
+
+    <ModalDialog
+      id="batch-proof-preview-dialog"
+      open={Boolean(proofPreview)}
+      onClose={() => setProofPreview(null)}
+      title={`Bukti Penerimaan Batch ${proofPreview?.batchCode ?? ''}`}
+      maxWidth="36rem"
+      footer={
+        <button
+          type="button"
+          onClick={() => setProofPreview(null)}
+          className="px-4 py-2 rounded-lg bg-surface-container-highest border border-outline-variant text-on-surface text-xs font-semibold cursor-pointer"
+        >
+          Tutup
+        </button>
+      }
+    >
+      {proofPreview && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={proofPreview.dataUrl}
+          alt={`Foto bukti batch ${proofPreview.batchCode}`}
+          className="w-full max-h-[65dvh] object-contain rounded-lg border border-outline-variant bg-surface-dim"
+        />
+      )}
+    </ModalDialog>
     </>
   );
 }

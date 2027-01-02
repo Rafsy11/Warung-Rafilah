@@ -9,6 +9,8 @@ import {
   getProductMonogram,
   getProductMonogramTone,
 } from '@/lib/pos/catalog-monogram';
+import { formatDiscountBadgeText } from '@/lib/pos/discounts';
+import type { Discount } from '@/types/api';
 
 const EAGER_IMAGE_COUNT = 8;
 const DEFERRED_CARD_INDEX = 12;
@@ -17,32 +19,54 @@ export interface CatalogProductCardProps {
   product: CachedProduct;
   index: number;
   inCartQty: number;
+  activeGlobalDiscount?: Discount | null;
   onAdd: (barcode: string) => void;
   onDecrement?: (productId: string) => void;
 }
 
-function resolveDiscountedPrice(product: CachedProduct): {
+function resolveDiscountedPrice(
+  product: CachedProduct,
+  activeGlobalDiscount?: Discount | null
+): {
   basePrice: number;
   effectivePrice: number;
   promoLabel: string | null;
+  promoType: 'product' | 'category' | 'global' | null;
 } {
   const basePrice = Math.max(0, Number(product.sell_price) || 0);
   const disc = product.active_discount;
-  if (!disc || basePrice <= 0) {
-    return { basePrice, effectivePrice: basePrice, promoLabel: null };
+  if (disc && basePrice > 0) {
+    const value = Math.max(0, Number(disc.discount_value) || 0);
+    if (value > 0) {
+      const discountAmount =
+        disc.value_type === 'percentage'
+          ? Math.round((basePrice * Math.min(100, value)) / 100)
+          : value;
+      const effectivePrice =
+        disc.discount_type === 'global'
+          ? basePrice
+          : Math.max(0, basePrice - discountAmount);
+      const promoLabel = formatDiscountBadgeText({
+        name: disc.name,
+        discount_type: disc.discount_type,
+        value_type: disc.value_type,
+        discount_value: value,
+      });
+      return { basePrice, effectivePrice, promoLabel, promoType: disc.discount_type };
+    }
   }
-  const value = Math.max(0, Number(disc.discount_value) || 0);
-  if (value <= 0) {
-    return { basePrice, effectivePrice: basePrice, promoLabel: null };
+  if (activeGlobalDiscount && basePrice > 0) {
+    const value = Math.max(0, Number(activeGlobalDiscount.discount_value) || 0);
+    if (value > 0) {
+      return {
+        basePrice,
+        effectivePrice: basePrice,
+        promoLabel: formatDiscountBadgeText(activeGlobalDiscount),
+        promoType: 'global',
+      };
+    }
   }
-  const discountAmount =
-    disc.value_type === 'percentage'
-      ? Math.round((basePrice * Math.min(100, value)) / 100)
-      : value;
-  const effectivePrice = Math.max(0, basePrice - discountAmount);
-  const promoLabel =
-    disc.value_type === 'percentage' ? `-${value}%` : `-Rp ${value.toLocaleString('id-ID')}`;
-  return { basePrice, effectivePrice, promoLabel };
+  return { basePrice, effectivePrice: basePrice, promoLabel: null, promoType: null };
 }
 
 /**
@@ -54,6 +78,7 @@ export default function CatalogProductCard({
   product,
   index,
   inCartQty,
+  activeGlobalDiscount = null,
   onAdd,
   onDecrement,
 }: CatalogProductCardProps) {
@@ -67,8 +92,12 @@ export default function CatalogProductCard({
   const unavailable = outOfStock || atMax || priceUnset;
   const stockAlert = classifyStockLevel(remaining, product.reorder_threshold);
 
-  const { basePrice, effectivePrice, promoLabel } = resolveDiscountedPrice(product);
-  const hasPromo = promoLabel !== null && effectivePrice < basePrice;
+  const { basePrice, effectivePrice, promoLabel, promoType } = resolveDiscountedPrice(
+    product,
+    activeGlobalDiscount
+  );
+  const hasPromo = promoLabel !== null;
+  const hasUnitPriceReduction = hasPromo && promoType !== 'global' && effectivePrice < basePrice;
 
   const imageVersion = product.image_version ?? null;
   const canShowImage = Boolean(
@@ -141,7 +170,16 @@ export default function CatalogProductCard({
           )}
 
           {hasPromo && !outOfStock && (
-            <span className="pointer-events-none absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-error text-on-error text-[0.625rem] font-bold font-mono leading-tight shadow-sm">
+            <span
+              title={promoLabel}
+              className={`pointer-events-none absolute bottom-1.5 left-1.5 right-1.5 truncate px-1.5 py-0.5 rounded-md text-[0.625rem] font-bold leading-tight shadow-sm ${
+                promoType === 'global'
+                  ? 'bg-primary text-on-primary'
+                  : promoType === 'category'
+                    ? 'bg-warning-container text-on-warning-container border border-warning/40'
+                    : 'bg-error text-on-error'
+              }`}
+            >
               {promoLabel}
             </span>
           )}
@@ -175,7 +213,7 @@ export default function CatalogProductCard({
                   ? 'Belum ada harga'
                   : `Rp ${effectivePrice.toLocaleString('id-ID')}`}
               </span>
-              {hasPromo && (
+              {hasUnitPriceReduction && (
                 <span className="font-mono text-[0.625rem] text-on-surface-variant line-through tabular-nums">
                   Rp {basePrice.toLocaleString('id-ID')}
                 </span>

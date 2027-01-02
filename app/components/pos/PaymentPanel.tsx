@@ -9,6 +9,7 @@ import LoyaltyCustomerPicker from '@/components/pos/LoyaltyCustomerPicker';
 import { useStoreSettings } from '@/components/providers/StoreSettingsProvider';
 import { formatTaxRateLabel, type OrderTaxResult } from '@/lib/pos/tax';
 import { sanitizeNumericFieldInput } from '@/lib/pos/product-input-validation';
+import { computeGlobalDiscountAmount, formatDiscountBadgeText } from '@/lib/pos/discounts';
 import type { LoyaltyCustomerRecord, LoyaltyProgramConfig } from '@/lib/loyalty/whatsapp-receipt';
 import type { MemberBenefitRecord, MemberBenefitsEffect } from '@/lib/loyalty/benefits';
 
@@ -23,6 +24,8 @@ type PaymentPanelProps = {
   paying:      boolean;
   isOffline?:  boolean;
   activeDiscounts?: Discount[];
+  appliedGlobalDiscountId?: string | null;
+  onSelectGlobalDiscount?: (discountId: string | null) => void;
   loyaltyProgram?: LoyaltyProgramConfig;
   selectedCustomer?: LoyaltyCustomerRecord | null;
   onSelectCustomer?: (customer: LoyaltyCustomerRecord | null) => void;
@@ -68,6 +71,8 @@ export default function PaymentPanel({
   paying,
   isOffline = false,
   activeDiscounts,
+  appliedGlobalDiscountId = null,
+  onSelectGlobalDiscount,
   loyaltyProgram,
   selectedCustomer = null,
   onSelectCustomer,
@@ -166,7 +171,7 @@ export default function PaymentPanel({
       list.push({ id: 'TRANSFER', label: 'Transfer / EDC', icon: <Landmark size={14} aria-hidden="true" /> });
     }
     if (splitEnabled) {
-      list.push({ id: 'SPLIT', label: 'Gabungan', icon: <Coins size={14} aria-hidden="true" /> });
+      list.push({ id: 'SPLIT', label: 'Split', icon: <Coins size={14} aria-hidden="true" /> });
     }
     return list;
   }, [splitEnabled, transferEnabled]);
@@ -493,34 +498,46 @@ export default function PaymentPanel({
             if (globalPromos.length === 0) return null;
             return (
               <div className="flex flex-wrap gap-1.5 pt-1">
-                {globalPromos.slice(0, 3).map((d) => {
-                const meetsMin = !d.min_purchase_amount || warungTotal >= Number(d.min_purchase_amount);
-                return (
-                  <button
-                    key={d.id}
-                    type="button"
-                    disabled={!meetsMin}
-                    onClick={() => {
-                      if (d.value_type === 'percentage') {
-                        handleApplyPresetPercent(Number(d.discount_value));
-                      } else {
-                        handleApplyPresetNominal(Number(d.discount_value));
+                {globalPromos.map((d) => {
+                  const computed = computeGlobalDiscountAmount(d, warungTotal);
+                  const meetsMin = computed > 0;
+                  const isSelected = appliedGlobalDiscountId === d.id;
+                  const badgeText = formatDiscountBadgeText(d);
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      disabled={!meetsMin}
+                      aria-pressed={isSelected}
+                      onClick={() => {
+                        if (onSelectGlobalDiscount) {
+                          onSelectGlobalDiscount(isSelected ? null : d.id);
+                          return;
+                        }
+                        if (d.value_type === 'percentage') {
+                          handleApplyPresetPercent(Number(d.discount_value));
+                        } else {
+                          handleApplyPresetNominal(Number(d.discount_value));
+                        }
+                      }}
+                      title={
+                        meetsMin
+                          ? `${badgeText} · Hemat Rp ${computed.toLocaleString('id-ID')}`
+                          : `Belum memenuhi minimum belanja Rp ${Number(d.min_purchase_amount || 0).toLocaleString('id-ID')}`
                       }
-                    }}
-                    className={`max-w-full text-[0.6875rem] font-medium px-2 py-1 rounded-md border inline-flex items-center gap-1 ${
-                      meetsMin
-                        ? 'bg-primary-container text-on-primary-container border-signal-teal/30 hover:border-signal-teal cursor-pointer'
-                        : 'bg-surface-container-low border-outline-variant text-on-surface-variant/50 cursor-not-allowed'
-                    }`}
-                  >
-                    <Tag size={11} className="shrink-0" aria-hidden="true" />
-                    <span className="min-w-0 truncate" title={d.name}>{d.name}</span>
-                    <span className="shrink-0 font-mono">
-                      ({d.value_type === 'percentage' ? `${d.discount_value}%` : `Rp ${Number(d.discount_value).toLocaleString('id-ID')}`})
-                    </span>
-                  </button>
-                );
-              })}
+                      className={`max-w-full text-[0.6875rem] font-medium px-2 py-1 rounded-md border inline-flex items-center gap-1 ${
+                        isSelected
+                          ? 'bg-primary text-on-primary border-primary'
+                          : meetsMin
+                            ? 'bg-primary-container text-on-primary-container border-signal-teal/30 hover:border-signal-teal cursor-pointer'
+                            : 'bg-surface-container-low border-outline-variant text-on-surface-variant/50 cursor-not-allowed'
+                      }`}
+                    >
+                      <Tag size={11} className="shrink-0" aria-hidden="true" />
+                      <span className="min-w-0 truncate">{badgeText}</span>
+                    </button>
+                  );
+                })}
               </div>
             );
           })()}
@@ -746,7 +763,7 @@ export default function PaymentPanel({
         {/* Split Input */}
         {method === 'SPLIT' && splitEnabled && (
           <div className="pos-payment-group flex flex-col gap-1.5 shrink-0">
-            <span className="text-xs font-medium text-on-surface-variant">Gabungan (Tunai + QRIS)</span>
+            <span className="text-xs font-medium text-on-surface-variant">Pembayaran Split (Tunai + QRIS)</span>
             
             <div className="flex flex-col gap-1">
               <label htmlFor="split-cash-input" className="text-xs text-on-surface-variant font-medium">Nominal tunai</label>

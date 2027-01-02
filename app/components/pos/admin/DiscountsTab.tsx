@@ -26,6 +26,7 @@ import {
 } from '@/lib/format-currency-input';
 import ModalDialog from '@/components/ui/ModalDialog';
 import { jakartaDate } from '@/lib/date';
+import { refreshProductCache } from '@/lib/cache/product-cache';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import ProductSearchCombobox from '@/components/ui/ProductSearchCombobox';
 
@@ -299,6 +300,7 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
         onToast(`Diskon "${discountName}" berhasil ${editingDiscount ? 'diperbarui' : 'ditambahkan'}.`, 'success');
         setShowDiscountForm(false);
         fetchDiscounts();
+        void refreshProductCache(true);
       } else {
         const err = await res.json().catch(() => ({}));
         setDiscountFormError(
@@ -320,6 +322,7 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
       if (res.ok) {
         onToast(`Diskon "${deleteTarget.name}" berhasil dihapus.`, 'success');
         fetchDiscounts();
+        void refreshProductCache(true);
       } else {
         const err = await res.json().catch(() => ({}));
         onToast(extractHttpResponseError(res, err, 'Gagal menghapus diskon.').message, 'error');
@@ -348,6 +351,7 @@ export default function DiscountsTab({ onToast }: DiscountsTabProps) {
           'success'
         );
         fetchDiscounts();
+        void refreshProductCache(true);
       } else {
         const err = await res.json().catch(() => ({}));
         onToast(

@@ -6,7 +6,7 @@ import {
   RefreshCw, ChevronDown, ChevronUp,
   PackageSearch, FileSpreadsheet, Loader2,
   AlertTriangle, ShieldAlert,
-  Sun, Moon, Printer, RotateCcw
+  Sun, Moon, Printer, RotateCcw, Eye, Layers
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import FahinexLogo from '@/components/brand/FahinexLogo';
@@ -40,6 +40,26 @@ interface WarungTx {
   status?:          string;
   void_reason?:     string | null;
   created_at:       string;
+}
+
+interface ReportSaleDetailItem {
+  id: number;
+  name: string;
+  qty: number;
+  unit_price: number;
+  subtotal: number;
+  batches?: Array<{
+    batch_id: string;
+    batch_code: string;
+    expiry_date: string | null;
+    qty: number;
+  }>;
+}
+
+interface ReportSaleDetail {
+  transaction_code: string;
+  total: number;
+  items: ReportSaleDetailItem[];
 }
 
 interface ProductPerformance {
@@ -211,6 +231,8 @@ export default function ReportsPage() {
   const [netProfitError, setNetProfitError]         = useState<string | null>(null);
   
   const [showTxs, setShowTxs]               = useState(false);
+  const [detailLoadingId, setDetailLoadingId] = useState<string | null>(null);
+  const [saleDetail, setSaleDetail]         = useState<ReportSaleDetail | null>(null);
   const [voidTarget, setVoidTarget]         = useState<WarungTx | null>(null);
   const [voidReason, setVoidReason]         = useState('');
   const [voidRefundFromShift, setVoidRefundFromShift] = useState(false);
@@ -341,6 +363,27 @@ export default function ReportsPage() {
     if (activeTab === 'profit') void fetchPerformance(d);
     if (activeTab === 'net-profit') void fetchNetProfit(d);
   }, [fetchWarung, fetchTransactions, fetchPerformance, fetchNetProfit, fetchExpiringProducts, activeTab]);
+
+  const handleOpenSaleDetail = async (tx: WarungTx) => {
+    setDetailLoadingId(tx.id);
+    try {
+      const res = await fetch(`/api/sales/${tx.id}`, { cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(extractApiError(data, `Gagal memuat detail transaksi ${tx.transaction_code}.`).message, 'error');
+        return;
+      }
+      setSaleDetail({
+        transaction_code: tx.transaction_code,
+        total: Number(data.receipt?.total ?? tx.total_amount),
+        items: Array.isArray(data.items) ? (data.items as ReportSaleDetailItem[]) : [],
+      });
+    } catch {
+      showToast('Koneksi bermasalah saat memuat detail transaksi.', 'error');
+    } finally {
+      setDetailLoadingId(null);
+    }
+  };
 
   const handleConfirmVoid = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -685,24 +728,38 @@ export default function ReportsPage() {
                                   {new Date(tx.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
                                 </td>
                                 {userRole === 'owner' && (
-                                  <td className="p-3 text-center">
-                                    {!isVoided ? (
+                                  <td className="p-3 text-center whitespace-nowrap">
+                                    <div className="inline-flex items-center gap-1">
                                       <button
                                         type="button"
-                                        onClick={() => {
-                                          setVoidTarget(tx);
-                                          setVoidReason('');
-                                          setVoidRefundFromShift(false);
-                                          setVoidError('');
-                                        }}
-                                        className="px-2 py-1 rounded-md bg-error-container/50 hover:bg-error-container text-on-error-container border border-error/30 text-[0.6875rem] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                        disabled={detailLoadingId === tx.id}
+                                        onClick={() => void handleOpenSaleDetail(tx)}
+                                        className="px-2 py-1 rounded-md bg-surface-container-low hover:bg-surface-container-high text-on-surface border border-outline-variant text-[0.6875rem] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                        title="Lihat detail item dan batch FEFO"
                                       >
-                                        <RotateCcw size={11} aria-hidden="true" />
-                                        <span>Void</span>
+                                        {detailLoadingId === tx.id ? (
+                                          <Loader2 size={11} className="animate-spin" aria-hidden="true" />
+                                        ) : (
+                                          <Eye size={11} aria-hidden="true" />
+                                        )}
+                                        <span>Detail</span>
                                       </button>
-                                    ) : (
-                                      <span className="text-[0.6875rem] text-on-surface-variant">—</span>
-                                    )}
+                                      {!isVoided && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setVoidTarget(tx);
+                                            setVoidReason('');
+                                            setVoidRefundFromShift(false);
+                                            setVoidError('');
+                                          }}
+                                          className="px-2 py-1 rounded-md bg-error-container/50 hover:bg-error-container text-on-error-container border border-error/30 text-[0.6875rem] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                        >
+                                          <RotateCcw size={11} aria-hidden="true" />
+                                          <span>Void</span>
+                                        </button>
+                                      )}
+                                    </div>
                                   </td>
                                 )}
                               </tr>
@@ -1000,6 +1057,60 @@ export default function ReportsPage() {
           </section>
         )}
       </main>
+
+      <ModalDialog
+        id="reports-sale-detail-dialog"
+        open={Boolean(saleDetail)}
+        onClose={() => setSaleDetail(null)}
+        title={`Detail Transaksi & Batch — ${saleDetail?.transaction_code ?? ''}`}
+        subtitle={saleDetail ? `Total: ${formatRp(saleDetail.total)}` : undefined}
+        icon={<Layers size={18} aria-hidden="true" />}
+        maxWidth="34rem"
+        footer={
+          <button
+            type="button"
+            onClick={() => setSaleDetail(null)}
+            className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold cursor-pointer"
+          >
+            Tutup
+          </button>
+        }
+      >
+        {saleDetail && (
+          <ul className="divide-y divide-outline-variant/50 text-xs">
+            {saleDetail.items.map((item, idx) => (
+              <li key={`${item.id}-${idx}`} className="py-2.5 flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-on-surface">
+                    {item.name} <span className="font-mono font-normal text-on-surface-variant">× {item.qty}</span>
+                  </span>
+                  <span className="font-mono font-semibold tabular-nums text-on-surface shrink-0">
+                    {formatRp(item.subtotal)}
+                  </span>
+                </div>
+                {Array.isArray(item.batches) && item.batches.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {item.batches.map(b => (
+                      <span
+                        key={`${item.id}-${b.batch_id}`}
+                        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant font-mono text-[0.625rem] text-on-surface-variant"
+                      >
+                        <strong className="text-on-surface">{b.batch_code}</strong>
+                        <span>· {b.qty} unit</span>
+                        {b.expiry_date && <span>· Exp {b.expiry_date}</span>}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="text-[0.625rem] text-on-surface-variant">
+                    Stok tanpa catatan batch terpisah
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </ModalDialog>
 
       <ModalDialog
         id="reports-void-dialog"

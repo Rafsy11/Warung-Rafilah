@@ -12,10 +12,16 @@ import { downloadServerFile } from '@/lib/download-file';
 import { extractApiError } from '@/lib/api/client';
 import { useToast } from '@/components/ui/ToastProvider';
 import { SkeletonCardGrid } from '@/components/ui/Skeleton';
+import FinancialCharts, {
+  type ExpenseCategoryPoint,
+  type FinancialSeriesPoint,
+  type InventoryCategoryPoint,
+} from './FinancialCharts';
 
 interface FinancialData {
   startDate: string;
   endDate: string;
+  granularity?: 'day' | 'week' | 'month';
   gross_revenue: number;
   total_cogs: number;
   gross_margin: number;
@@ -39,9 +45,11 @@ interface FinancialData {
     amount: number;
     payment_source: string;
   }>;
+  expense_by_category?: ExpenseCategoryPoint[];
   operating_profit?: number;
   consignment_cost: number;
   net_profit: number;
+  time_series?: FinancialSeriesPoint[];
   unknown_shrinkage_cost_count: number;
   payment_methods: Array<{
     payment_method: string;
@@ -53,6 +61,7 @@ interface FinancialData {
     total_active_items: number;
     low_stock_count: number;
     total_store_wealth: number;
+    inventory_by_category?: InventoryCategoryPoint[];
   };
 }
 
@@ -60,7 +69,7 @@ export default function FinancialAccountingTab() {
   const { settings: storeSettings } = useStoreSettings();
   const { showToast } = useToast();
   const todayStr = jakartaDate();
-  const [dateRangeType, setDateRangeType] = useState<'today' | '7days' | 'month' | 'custom'>('today');
+  const [dateRangeType, setDateRangeType] = useState<'today' | '7days' | 'week' | 'month' | 'year' | 'custom'>('today');
   const [startDate, setStartDate] = useState(todayStr);
   const [endDate, setEndDate] = useState(todayStr);
   const [loading, setLoading] = useState(true);
@@ -99,7 +108,7 @@ export default function FinancialAccountingTab() {
     return () => controller.abort();
   }, [startDate, endDate, fetchFinancialReport]);
 
-  const handleRangeChange = (type: 'today' | '7days' | 'month') => {
+  const handleRangeChange = (type: 'today' | '7days' | 'week' | 'month' | 'year') => {
     setDateRangeType(type);
     const now = new Date();
     const end = jakartaDate(now);
@@ -108,8 +117,14 @@ export default function FinancialAccountingTab() {
     if (type === '7days') {
       const sevenDaysAgo = new Date(now.getTime() - 6 * 24 * 60 * 60 * 1000);
       start = jakartaDate(sevenDaysAgo);
+    } else if (type === 'week') {
+      const dow = now.getDay(); // 0=Sun..6=Sat
+      const diffToMonday = dow === 0 ? 6 : dow - 1;
+      start = jakartaDate(new Date(now.getTime() - diffToMonday * 24 * 60 * 60 * 1000));
     } else if (type === 'month') {
       start = `${end.slice(0, 7)}-01`;
+    } else if (type === 'year') {
+      start = `${end.slice(0, 4)}-01-01`;
     }
 
     setStartDate(start);
@@ -192,34 +207,37 @@ export default function FinancialAccountingTab() {
 
         {/* Period Presets & Date Range */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-outline-variant/60">
-          <div className="flex bg-surface-container-high p-0.5 rounded-lg border border-outline-variant text-xs">
-            <button
-              type="button"
-              onClick={() => handleRangeChange('today')}
-              className={`px-2.5 py-1.5 rounded-md transition-colors cursor-pointer ${
-                dateRangeType === 'today' ? 'bg-surface-container-lowest text-on-surface font-semibold border border-outline-variant' : 'text-on-surface-variant hover:text-on-surface font-medium border border-transparent'
-              }`}
-            >
-              Hari Ini
-            </button>
-            <button
-              type="button"
-              onClick={() => handleRangeChange('7days')}
-              className={`px-2.5 py-1.5 rounded-md transition-colors cursor-pointer ${
-                dateRangeType === '7days' ? 'bg-surface-container-lowest text-on-surface font-semibold border border-outline-variant' : 'text-on-surface-variant hover:text-on-surface font-medium border border-transparent'
-              }`}
-            >
-              7 Hari
-            </button>
-            <button
-              type="button"
-              onClick={() => handleRangeChange('month')}
-              className={`px-2.5 py-1.5 rounded-md transition-colors cursor-pointer ${
-                dateRangeType === 'month' ? 'bg-surface-container-lowest text-on-surface font-semibold border border-outline-variant' : 'text-on-surface-variant hover:text-on-surface font-medium border border-transparent'
-              }`}
-            >
-              Bulan Ini
-            </button>
+          <div className="flex flex-wrap bg-surface-container-high p-0.5 rounded-lg border border-outline-variant text-xs">
+            {(
+              [
+                { id: 'today', label: 'Hari Ini' },
+                { id: '7days', label: '7 Hari Terakhir' },
+                { id: 'week', label: 'Mingguan' },
+                { id: 'month', label: 'Bulanan' },
+                { id: 'year', label: 'Tahunan' },
+                { id: 'custom', label: 'Kustom' },
+              ] as const
+            ).map(opt => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => {
+                  if (opt.id === 'custom') {
+                    setDateRangeType('custom');
+                    document.getElementById('report-start-date')?.focus();
+                  } else {
+                    handleRangeChange(opt.id);
+                  }
+                }}
+                className={`px-2.5 py-1.5 rounded-md transition-colors cursor-pointer ${
+                  dateRangeType === opt.id
+                    ? 'bg-surface-container-lowest text-on-surface font-semibold border border-outline-variant'
+                    : 'text-on-surface-variant hover:text-on-surface font-medium border border-transparent'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -362,6 +380,20 @@ export default function FinancialAccountingTab() {
               </div>
             </div>
           </div>
+
+          {/* Visual Charts (Tren Laba Rugi, Komposisi OPEX, Neraca Persediaan) */}
+          <FinancialCharts
+            timeSeries={data.time_series ?? []}
+            grossRevenue={data.gross_revenue}
+            totalCogs={data.total_cogs}
+            shrinkageLoss={data.shrinkage_loss}
+            operatingExpenses={data.operating_expenses || 0}
+            netProfit={data.net_profit}
+            expenseByCategory={data.expense_by_category ?? []}
+            inventoryByCategory={data.balance_sheet.inventory_by_category ?? []}
+            totalActiveItems={data.balance_sheet.total_active_items}
+            lowStockCount={data.balance_sheet.low_stock_count}
+          />
 
           {/* Main 2-Column Content Layout */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">

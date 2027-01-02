@@ -151,7 +151,15 @@ export default function ProductSearchCombobox<T extends ProductComboboxOption>({
   return (
     <div ref={containerRef} className="flex flex-col gap-1.5 relative text-left">
       <label htmlFor={id} className="text-xs font-medium text-on-surface-variant">
-        {label}
+        {label.endsWith(' *') ? (
+          <>
+            {label.slice(0, -2)}
+            {'\u00A0'}
+            <span className="text-error whitespace-nowrap">*</span>
+          </>
+        ) : (
+          label
+        )}
       </label>
 
       {selectedProduct ? (

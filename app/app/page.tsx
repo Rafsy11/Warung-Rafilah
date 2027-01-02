@@ -8,8 +8,10 @@ import { Banknote, AlertTriangle, X, CloudOff, RefreshCw, Trash2, Printer, Minus
 
 import dynamic from 'next/dynamic';
 import CartTable from '@/components/pos/CartTable';
+import CartQtyInput from '@/components/pos/CartQtyInput';
 import CatalogPosView from '@/components/pos/CatalogPosView';
 import PaymentPanel, { type PaymentMethod } from '@/components/pos/PaymentPanel';
+import { computeGlobalDiscountAmount, selectBestGlobalDiscount } from '@/lib/pos/discounts';
 import { useGlobalHotkeys } from '@/lib/keyboard/useGlobalHotkeys';
 import { calculateOrderTax } from '@/lib/pos/tax';
 import { extractHttpResponseError } from '@/lib/api/client';
@@ -159,6 +161,8 @@ export default function PosDashboard() {
   const tenantIdRef         = useRef('');
   const outletIdRef         = useRef('');
   const [discount, setDiscount] = useState<number>(0);
+  const [selectedGlobalDiscountId, setSelectedGlobalDiscountId] = useState<string | null>(null);
+  const [manualDiscountOverride, setManualDiscountOverride] = useState(false);
   const { environment } = useDeviceEnvironment();
   const [devicePrefs, setDevicePrefs] = useState<DevicePrintPreferences>(DEFAULT_DEVICE_PREFERENCES);
   const lastCatalogVisibilityRefreshRef = useRef<number>(0);
@@ -283,7 +287,7 @@ export default function PosDashboard() {
     );
     setDevicePrefs(nextPrefs);
   }, []);
-  const [adminInitialTab, setAdminInitialTab] = useState<'products' | 'settings' | 'procurement'>('products');
+  const [adminInitialTab, setAdminInitialTab] = useState<'products' | 'settings' | 'procurement' | 'stock-trends'>('products');
   const [hasCatalogProducts, setHasCatalogProducts] = useState(true);
   const [refreshingKasir, setRefreshingKasir] = useState(false);
   const [desktopRuntime, setDesktopRuntime] = useState(false);
@@ -408,6 +412,7 @@ export default function PosDashboard() {
 
   useDeferredEffect(() => {
     if (mode === 'warung') {
+      void refreshProductCache(true);
       void fetchActiveDiscounts();
       void fetchLoyaltyProgram();
       void fetchActiveMemberBenefits();
@@ -418,12 +423,71 @@ export default function PosDashboard() {
     setDesktopStoreSettingsSnapshot(storeSettings);
   }, [storeSettings]);
 
-  // Reset discount when cart is empty
+  const cartSubtotalForPromo = useMemo(
+    () => cart.reduce((s, i) => s + i.subtotal, 0),
+    [cart]
+  );
+
+  // Auto-evaluate and apply the best eligible global discount dynamically (`QA2-02`)
   useDeferredEffect(() => {
     if (cart.length === 0) {
       setDiscount(0);
+      setSelectedGlobalDiscountId(null);
+      setManualDiscountOverride(false);
+      return;
     }
-  }, [cart.length]);
+    if (manualDiscountOverride) return;
+
+    if (selectedGlobalDiscountId) {
+      const chosen = activeDiscounts.find(
+        d => d.id === selectedGlobalDiscountId && d.discount_type === 'global'
+      );
+      if (chosen) {
+        const chosenAmt = computeGlobalDiscountAmount(chosen, cartSubtotalForPromo);
+        if (chosenAmt > 0) {
+          setDiscount(prev => (prev === chosenAmt ? prev : chosenAmt));
+          return;
+        }
+      }
+      setSelectedGlobalDiscountId(null);
+    }
+
+    const best = selectBestGlobalDiscount(activeDiscounts, cartSubtotalForPromo);
+    if (best) {
+      setSelectedGlobalDiscountId(best.discount.id);
+      setDiscount(prev => (prev === best.amount ? prev : best.amount));
+    } else {
+      setSelectedGlobalDiscountId(null);
+      setDiscount(prev => (prev === 0 ? prev : 0));
+    }
+  }, [cart.length, cartSubtotalForPromo, activeDiscounts, selectedGlobalDiscountId, manualDiscountOverride]);
+
+  const handleDiscountChange = useCallback((nextDiscount: number) => {
+    setManualDiscountOverride(true);
+    setSelectedGlobalDiscountId(null);
+    setDiscount(nextDiscount);
+  }, []);
+
+  const handleSelectGlobalDiscount = useCallback(
+    (discountId: string | null) => {
+      if (!discountId) {
+        setManualDiscountOverride(true);
+        setSelectedGlobalDiscountId(null);
+        setDiscount(0);
+        return;
+      }
+      const chosen = activeDiscounts.find(
+        d => d.id === discountId && d.discount_type === 'global'
+      );
+      if (!chosen) return;
+      const amount = computeGlobalDiscountAmount(chosen, cartSubtotalForPromo);
+      if (amount <= 0) return;
+      setManualDiscountOverride(false);
+      setSelectedGlobalDiscountId(chosen.id);
+      setDiscount(amount);
+    },
+    [activeDiscounts, cartSubtotalForPromo]
+  );
 
   const [paying, setPaying] = useState(false);
   const [userRole, setUserRole] = useState<string>('');
@@ -1158,30 +1222,6 @@ export default function PosDashboard() {
     return () => clearTimeout(timer);
   }, [desktopRuntime, cart, discount, tenantId, outletId, pendingQrisSale, stageCartToDesktop]);
 
-  // ── Soft data refresh for Kasir header button (preserves active UI state) ───
-  const handleSoftRefreshKasir = useCallback(async () => {
-    if (refreshingKasir) return;
-    setRefreshingKasir(true);
-    try {
-      await Promise.all([
-        syncCartStockFromCatalog(true),
-        fetchActiveDiscounts(),
-        activeSession ? fetchCashStatus() : Promise.resolve(),
-      ]);
-      showToast('Data katalog, stok, dan diskon kasir diperbarui.', 'success');
-    } catch (err) {
-      reportTransportFailure(err);
-      showToast('Gagal menyinkronkan data kasir. Periksa koneksi.', 'error');
-    } finally {
-      setRefreshingKasir(false);
-    }
-  }, [refreshingKasir, syncCartStockFromCatalog, fetchActiveDiscounts, activeSession, fetchCashStatus, showToast, reportTransportFailure]);
-
-  const handleSoftRefreshAdmin = useCallback(() => {
-    setAdminRefreshSignal(prev => prev + 1);
-    showToast('Data Admin diperbarui.', 'success');
-  }, [showToast]);
-
   const handleCloseSessionForLogout = useCallback(() => {
     setLogoutAfterShiftClose(true);
     setShowCloseSessionModal(true);
@@ -1563,7 +1603,7 @@ export default function PosDashboard() {
     return list;
   }, []);
 
-  const syncOfflineOutbox = useCallback(async (options?: { notifyEmpty?: boolean }) => {
+  const syncOfflineOutbox = useCallback(async (options?: { notifyEmpty?: boolean; forceRetry?: boolean }) => {
     if (outboxSyncBusyRef.current) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       if (options?.notifyEmpty) {
@@ -1578,11 +1618,11 @@ export default function PosDashboard() {
       outboxSyncBusyRef.current = true;
       setSyncingOutbox(true);
       try {
-        let report = await offlineSyncNow(scopeKey);
+        let report = await offlineSyncNow(scopeKey, Boolean(options?.forceRetry));
         if (report.status === 'auth_required') {
           const refreshed = await exchangeDesktopSessionGrant({ force: true });
           if (refreshed) {
-            report = await offlineSyncNow(scopeKey);
+            report = await offlineSyncNow(scopeKey, Boolean(options?.forceRetry));
           }
         }
         const remaining = await reloadOfflineOutbox();
@@ -1749,6 +1789,45 @@ export default function PosDashboard() {
     await reloadOfflineOutbox();
     await syncOfflineOutbox({ notifyEmpty: true });
   }, [reloadOfflineOutbox, syncOfflineOutbox]);
+
+  // ── Direct Online Sync across Kasir / Admin / Gudang (`QA2-09`) ────────────
+  const handleDirectOnlineSync = useCallback(async () => {
+    if (refreshingKasir) return;
+    setRefreshingKasir(true);
+    try {
+      await syncOfflineOutbox({ notifyEmpty: false, forceRetry: true });
+      await Promise.all([
+        syncCartStockFromCatalog(true),
+        refreshSettings(true),
+        fetchActiveDiscounts(),
+        fetchLoyaltyProgram(),
+        fetchActiveMemberBenefits(),
+        activeSession ? fetchCashStatus() : Promise.resolve(),
+      ]);
+      if (mode === 'admin') {
+        setAdminRefreshSignal(prev => prev + 1);
+      }
+      showToast('Data katalog, pengaturan, diskon, dan antrean berhasil disinkronkan.', 'success');
+    } catch (err) {
+      reportTransportFailure(err);
+      showToast('Gagal menyinkronkan data. Periksa koneksi server.', 'error');
+    } finally {
+      setRefreshingKasir(false);
+    }
+  }, [
+    refreshingKasir,
+    syncOfflineOutbox,
+    syncCartStockFromCatalog,
+    refreshSettings,
+    fetchActiveDiscounts,
+    fetchLoyaltyProgram,
+    fetchActiveMemberBenefits,
+    activeSession,
+    fetchCashStatus,
+    mode,
+    showToast,
+    reportTransportFailure,
+  ]);
 
   const handleConfirmDiscardOutboxEntry = useCallback(async () => {
     if (!outboxDeleteTarget || deletingOutboxEntry) return;
@@ -2142,6 +2221,7 @@ export default function PosDashboard() {
       const cartFingerprint = JSON.stringify({
         total,
         discount,
+        global_discount_id: selectedGlobalDiscountId ?? null,
         customer_id: selectedCustomer?.id ?? null,
         redeem_loyalty_reward: Boolean(selectedCustomer && redeemLoyaltyReward && loyaltyEval?.canRedeem),
         redeem_cashback: Boolean(selectedCustomer && effectiveRedeemCashbackRequested && (memberBenefitEval?.cashbackRedeemed ?? 0) > 0),
@@ -2157,6 +2237,7 @@ export default function PosDashboard() {
         checkout_key: crypto.randomUUID(),
         total_amount:     total,
         discount:         discount,
+        ...(selectedGlobalDiscountId ? { global_discount_id: selectedGlobalDiscountId } : {}),
         payment_method:   method,
         payment_received: method === 'SPLIT' ? (splitCash || 0) : received,
         change_given,
@@ -2535,7 +2616,7 @@ export default function PosDashboard() {
         enteredPendingQris
       );
     }
-  }, [cart, paying, isOffline, showToast, showLoyaltyOutcomeToast, discount, selectedCustomer, loyaltyProgram, redeemLoyaltyReward, activeMemberBenefits, redeemCashback, selectedFreeBenefitIds, pendingQrisSale, userId, tenantId, outletId, fetchCashStatus, storeSettings.auto_print_receipt, storeSettings.tax_enabled, storeSettings.tax_label, storeSettings.tax_rate_pct, storeSettings.tax_inclusive, effectivePrintSettings, applyCart, reloadOfflineOutbox, reportTransportFailure, redirectToSessionExpired, stageCartToDesktop]);
+  }, [cart, paying, isOffline, showToast, showLoyaltyOutcomeToast, discount, selectedGlobalDiscountId, selectedCustomer, loyaltyProgram, redeemLoyaltyReward, activeMemberBenefits, redeemCashback, selectedFreeBenefitIds, pendingQrisSale, userId, tenantId, outletId, fetchCashStatus, storeSettings.auto_print_receipt, storeSettings.tax_enabled, storeSettings.tax_label, storeSettings.tax_rate_pct, storeSettings.tax_inclusive, effectivePrintSettings, applyCart, reloadOfflineOutbox, reportTransportFailure, redirectToSessionExpired, stageCartToDesktop]);
 
   const handleReprint = useCallback(() => {
     if (userRole !== 'owner' && userRole !== 'cashier') return;
@@ -2847,14 +2928,17 @@ export default function PosDashboard() {
           : undefined
       }
       onCancel={handleClearCartWithConfirm}
-      onRefreshData={
-        mode === 'warung'
-          ? () => void handleSoftRefreshKasir()
-          : mode === 'admin'
-            ? handleSoftRefreshAdmin
-            : undefined
+      onRefreshData={() => void handleDirectOnlineSync()}
+      onOpenStockTrends={
+        isManagementRole(userRole)
+          ? () => {
+              setAdminInitialTab('stock-trends');
+              handleModeChange('admin');
+            }
+          : undefined
       }
-      refreshingData={refreshingKasir}
+      pendingOutboxCount={offlineOutbox.filter(e => e.status === 'queued' || e.status === 'conflict').length}
+      refreshingData={refreshingKasir || syncingOutbox}
       onOpenOfflinePos={
         desktopRuntime && (isOwnerRole(userRole) || userRole === 'cashier')
           ? () => void handleSwitchToOfflinePos()
@@ -3182,6 +3266,7 @@ export default function PosDashboard() {
             <CatalogPosView
               items={cart}
               heldCarts={heldCarts}
+              activeDiscounts={activeDiscounts}
               layoutMode={effectiveLayoutMode}
               onLayoutModeChange={handleLayoutModeChange}
               onScan={handleScan}
@@ -3273,9 +3358,16 @@ export default function PosDashboard() {
                             >
                               {item.qty <= 1 ? <Trash2 size={12} className="text-error" aria-hidden="true" /> : <Minus size={12} aria-hidden="true" />}
                             </button>
-                            <span className="w-6 text-center font-mono text-xs font-bold tabular-nums text-on-surface">
-                              {item.qty}
-                            </span>
+                            <CartQtyInput
+                              id={`input-qty-catalog-${item.id}`}
+                              itemId={item.id}
+                              itemName={item.name}
+                              qty={item.qty}
+                              maxStock={typeof item.maxStock === 'number' ? item.maxStock : undefined}
+                              size="md"
+                              onChangeQty={handleChangeQty}
+                              onWarning={msg => showToast(msg, 'warning')}
+                            />
                             <button
                               type="button"
                               aria-label={`Tambah ${item.name}`}
@@ -3302,12 +3394,14 @@ export default function PosDashboard() {
                 <PaymentPanel
                   warungTotal={cartSubtotal}
                   discount={discount}
-                  onDiscountChange={setDiscount}
+                  onDiscountChange={handleDiscountChange}
                   grandTotal={grandTotal}
                   onPay={handleCheckout}
                   paying={paying}
                   isOffline={isOffline}
                   activeDiscounts={activeDiscounts}
+                  appliedGlobalDiscountId={selectedGlobalDiscountId}
+                  onSelectGlobalDiscount={handleSelectGlobalDiscount}
                   loyaltyProgram={loyaltyProgram}
                   selectedCustomer={selectedCustomer}
                   onSelectCustomer={handleSelectCustomer}
@@ -3334,7 +3428,7 @@ export default function PosDashboard() {
             <PaymentPanel
               warungTotal={cartSubtotal}
               discount={discount}
-              onDiscountChange={setDiscount}
+              onDiscountChange={handleDiscountChange}
               grandTotal={grandTotal}
               onPay={(method, received, splitCash, splitQris) => {
                 setIsPaymentDrawerOpen(false);
@@ -3343,6 +3437,8 @@ export default function PosDashboard() {
               paying={paying}
               isOffline={isOffline}
               activeDiscounts={activeDiscounts}
+              appliedGlobalDiscountId={selectedGlobalDiscountId}
+              onSelectGlobalDiscount={handleSelectGlobalDiscount}
               loyaltyProgram={loyaltyProgram}
               selectedCustomer={selectedCustomer}
               onSelectCustomer={handleSelectCustomer}
@@ -3460,7 +3556,16 @@ export default function PosDashboard() {
                       >
                         {item.qty <= 1 ? <Trash2 size={13} className="text-error" aria-hidden="true" /> : <Minus size={13} aria-hidden="true" />}
                       </button>
-                      <span className="w-6 text-center font-mono text-xs font-bold tabular-nums">{item.qty}</span>
+                      <CartQtyInput
+                        id={`input-qty-catalog-sheet-${item.id}`}
+                        itemId={item.id}
+                        itemName={item.name}
+                        qty={item.qty}
+                        maxStock={typeof item.maxStock === 'number' ? item.maxStock : undefined}
+                        size="md"
+                        onChangeQty={handleChangeQty}
+                        onWarning={msg => showToast(msg, 'warning')}
+                      />
                       <button
                         type="button"
                         aria-label={`Tambah ${item.name}`}

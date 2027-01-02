@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Delete, Lock, LogOut, ShieldCheck, UserCog } from 'lucide-react';
+import { Eye, EyeOff, Lock, LogOut, ShieldCheck, UserCog } from 'lucide-react';
 import { extractHttpResponseError } from '@/lib/api/client';
 
 interface CashierLockOverlayProps {
@@ -14,9 +14,8 @@ interface CashierLockOverlayProps {
   onForceLogout: () => void;
 }
 
-const KEYPAD_DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
-const MAX_PIN_LENGTH = 32;
-const DOT_DISPLAY_COUNT = 6;
+const MIN_PIN_LENGTH = 4;
+const MAX_PIN_LENGTH = 64;
 
 /**
  * Full-screen native `<dialog>` PIN/password lock overlay shown when a cashier screen
@@ -39,6 +38,7 @@ export default function CashierLockOverlay({
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const [pin, setPin] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [overrideMode, setOverrideMode] = useState(false);
   const [overrideUsername, setOverrideUsername] = useState('');
   const [busy, setBusy] = useState(false);
@@ -54,6 +54,7 @@ export default function CashierLockOverlay({
       }
       const timer = window.setTimeout(() => {
         setPin('');
+        setShowPassword(false);
         setError(null);
         setConfirmLogout(false);
         inputRef.current?.focus();
@@ -76,8 +77,8 @@ export default function CashierLockOverlay({
         setError('Masukkan username owner atau admin cabang.');
         return;
       }
-      if (pin.length < 4) {
-        setError('Masukkan minimal 4 karakter PIN atau password.');
+      if (pin.length < MIN_PIN_LENGTH) {
+        setError('Masukkan minimal 4 karakter PIN atau 6+ karakter password kombinasi huruf & angka.');
         return;
       }
 
@@ -105,6 +106,7 @@ export default function CashierLockOverlay({
           return;
         }
         setPin('');
+        setShowPassword(false);
         setOverrideMode(false);
         setOverrideUsername('');
         onUnlock(data.unlocked_by ?? 'self');
@@ -116,16 +118,6 @@ export default function CashierLockOverlay({
     },
     [busy, isOffline, onUnlock, overrideMode, overrideUsername, pin]
   );
-
-  const appendDigit = (digit: string) => {
-    setError(null);
-    setPin(prev => (prev.length >= MAX_PIN_LENGTH ? prev : prev + digit));
-  };
-
-  const backspace = () => {
-    setError(null);
-    setPin(prev => prev.slice(0, -1));
-  };
 
   return (
     <dialog
@@ -151,25 +143,6 @@ export default function CashierLockOverlay({
           </p>
         </div>
 
-        {/* Dot indicator */}
-        <div className="flex items-center gap-2.5" aria-hidden="true">
-          {Array.from({ length: DOT_DISPLAY_COUNT }).map((_, idx) => (
-            <span
-              key={idx}
-              className={`h-3 w-3 rounded-full border transition-colors ${
-                idx < pin.length
-                  ? 'bg-primary border-primary'
-                  : 'bg-surface-dim border-outline-variant'
-              }`}
-            />
-          ))}
-          {pin.length > DOT_DISPLAY_COUNT && (
-            <span className="text-[11px] font-mono text-on-surface-variant">
-              +{pin.length - DOT_DISPLAY_COUNT}
-            </span>
-          )}
-        </div>
-
         <form onSubmit={handleSubmit} className="w-full flex flex-col gap-3">
           {overrideMode && (
             <div className="flex flex-col gap-1">
@@ -192,28 +165,56 @@ export default function CashierLockOverlay({
             </div>
           )}
 
-          <div className="flex flex-col gap-1">
-            <label htmlFor="lock-pin-input" className="sr-only">
-              PIN atau password
-            </label>
-            <input
-              ref={inputRef}
-              id="lock-pin-input"
-              type="password"
-              autoComplete="current-password"
-              value={pin}
-              onChange={e => {
-                setPin(e.target.value.slice(0, MAX_PIN_LENGTH));
-                setError(null);
-              }}
-              disabled={busy}
-              placeholder={overrideMode ? 'Password / PIN Owner' : 'Masukkan PIN / Password'}
-              className="min-h-[44px] w-full rounded-lg border border-outline-variant bg-surface-dim px-3.5 py-2 text-center font-mono text-base tracking-widest text-on-surface focus:border-primary outline-none"
-            />
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="lock-pin-input" className="text-xs font-medium text-on-surface-variant">
+                {overrideMode ? 'Password / PIN Owner' : 'Password / PIN Akun'}
+              </label>
+              <span className="font-mono text-[11px] tabular-nums text-on-surface-variant">
+                {pin.length}/{MAX_PIN_LENGTH}
+              </span>
+            </div>
+            <p id="lock-pin-hint" className="text-[11px] text-on-surface-variant leading-snug">
+              Gunakan keyboard untuk huruf &amp; angka (min. 6 karakter; PIN lama min. 4 karakter).
+            </p>
+            <div className="relative">
+              <input
+                ref={inputRef}
+                id="lock-pin-input"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                maxLength={MAX_PIN_LENGTH}
+                aria-describedby={error ? 'lock-pin-hint lock-pin-error' : 'lock-pin-hint'}
+                aria-invalid={error ? 'true' : 'false'}
+                value={pin}
+                onChange={e => {
+                  setPin(e.target.value.slice(0, MAX_PIN_LENGTH));
+                  setError(null);
+                }}
+                onKeyDown={e => {
+                  if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
+                    if (e.key === 'Enter') e.preventDefault();
+                  }
+                }}
+                disabled={busy}
+                placeholder={overrideMode ? 'Password / PIN Owner' : 'Ketik PIN atau Password'}
+                className="min-h-[44px] w-full rounded-lg border border-outline-variant bg-surface-dim pl-3.5 pr-11 py-2 font-mono text-sm text-on-surface focus:border-primary outline-none"
+              />
+              <button
+                type="button"
+                aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                aria-pressed={showPassword}
+                onClick={() => setShowPassword(prev => !prev)}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[34px] min-h-[34px] rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high flex items-center justify-center cursor-pointer"
+              >
+                {showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+              </button>
+            </div>
           </div>
 
           {error && (
             <div
+              id="lock-pin-error"
               role="alert"
               className="rounded-lg border border-error/30 bg-error-container px-3 py-2 text-xs text-on-error-container text-center"
             >
@@ -221,52 +222,9 @@ export default function CashierLockOverlay({
             </div>
           )}
 
-          {/* Touch-friendly 3×4 Keypad */}
-          <div className="grid grid-cols-3 gap-2 pt-1" role="group" aria-label="Keypad PIN">
-            {KEYPAD_DIGITS.map(digit => (
-              <button
-                key={digit}
-                type="button"
-                disabled={busy}
-                onClick={() => appendDigit(digit)}
-                className="min-h-[48px] rounded-xl border border-outline-variant bg-surface-container-low hover:bg-surface-container-high font-mono text-base font-semibold text-on-surface active:scale-95 transition cursor-pointer"
-              >
-                {digit}
-              </button>
-            ))}
-            <button
-              type="button"
-              disabled={busy || pin.length === 0}
-              onClick={() => {
-                setPin('');
-                setError(null);
-              }}
-              className="min-h-[48px] rounded-xl border border-outline-variant bg-surface-dim hover:bg-surface-container-high text-xs font-semibold text-on-surface-variant disabled:opacity-40 cursor-pointer"
-            >
-              C
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => appendDigit('0')}
-              className="min-h-[48px] rounded-xl border border-outline-variant bg-surface-container-low hover:bg-surface-container-high font-mono text-base font-semibold text-on-surface active:scale-95 transition cursor-pointer"
-            >
-              0
-            </button>
-            <button
-              type="button"
-              disabled={busy || pin.length === 0}
-              onClick={backspace}
-              aria-label="Hapus satu angka"
-              className="min-h-[48px] rounded-xl border border-outline-variant bg-surface-dim hover:bg-surface-container-high flex items-center justify-center text-on-surface-variant disabled:opacity-40 cursor-pointer"
-            >
-              <Delete size={18} aria-hidden="true" />
-            </button>
-          </div>
-
           <button
             type="submit"
-            disabled={busy || pin.length < 4}
+            disabled={busy || pin.length < MIN_PIN_LENGTH}
             className="min-h-[46px] w-full rounded-xl bg-primary hover:bg-primary-hover text-on-primary text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer transition-colors mt-1"
           >
             <ShieldCheck size={16} aria-hidden="true" />

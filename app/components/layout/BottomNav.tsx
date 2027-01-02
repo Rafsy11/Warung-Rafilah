@@ -205,7 +205,7 @@ export default function BottomNav({
               <button
                 type="button"
                 onClick={() => {
-                  if (onRefreshData && mode === 'warung') {
+                  if (onRefreshData) {
                     onRefreshData();
                     setShowMenu(false);
                   } else {
@@ -215,8 +215,8 @@ export default function BottomNav({
                 className="flex flex-col items-center justify-center p-3 rounded-lg bg-surface-dim border border-outline-variant text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer"
               >
                 <RefreshCw size={18} className="mb-1 text-on-surface-variant" aria-hidden="true" />
-                <span className="text-[0.6875rem] font-medium">
-                  {onRefreshData && mode === 'warung' ? 'Sinkron Stok' : 'Muat Ulang'}
+                <span className="text-[0.6875rem] font-medium text-center leading-tight">
+                  {onRefreshData ? 'Sinkronkan Data & Antrean' : 'Muat Ulang'}
                 </span>
               </button>
 

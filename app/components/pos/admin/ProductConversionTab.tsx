@@ -337,10 +337,10 @@ export default function ProductConversionTab({
             onClear={() => setSelectedDestProduct(null)}
           />
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-end">
             <div className="flex flex-col gap-1.5">
               <label htmlFor="conv-source-qty" className="text-xs font-medium text-on-surface-variant">
-                Jumlah bungkus *
+                Jumlah bungkus{'\u00A0'}<span className="text-error whitespace-nowrap">*</span>
               </label>
               <input
                 id="conv-source-qty"
@@ -360,7 +360,7 @@ export default function ProductConversionTab({
             </div>
             <div className="flex flex-col gap-1.5">
               <label htmlFor="conv-ratio" className="text-xs font-medium text-on-surface-variant">
-                Rasio (isi per kemasan) *
+                Rasio{' '}<span className="whitespace-nowrap">(isi per kemasan){'\u00A0'}<span className="text-error">*</span></span>
               </label>
               <input
                 id="conv-ratio"
@@ -483,7 +483,7 @@ export default function ProductConversionTab({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
             <div className="flex flex-col gap-1.5 sm:col-span-2 text-left">
               <label htmlFor="map-conversion-ratio" className="text-xs font-medium text-on-surface-variant">
-                Rasio konversi (1 kemasan = N satuan) *
+                Rasio konversi{' '}<span className="whitespace-nowrap">(1 kemasan = N satuan){'\u00A0'}<span className="text-error">*</span></span>
               </label>
               <input
                 id="map-conversion-ratio"

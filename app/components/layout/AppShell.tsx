@@ -70,6 +70,8 @@ type AppShellProps = {
   onOpenCashDrawerStatus?: () => void;
   onCancel?: () => void;
   onRefreshData?: () => void;
+  onOpenStockTrends?: () => void;
+  pendingOutboxCount?: number;
   refreshingData?: boolean;
   onOpenOfflinePos?: () => void;
   onLockScreen?: () => void;
@@ -113,6 +115,8 @@ export default function AppShell({
   onOpenCashDrawerStatus,
   onCancel,
   onRefreshData,
+  onOpenStockTrends,
+  pendingOutboxCount = 0,
   refreshingData = false,
   onOpenOfflinePos,
   onLockScreen,
@@ -140,6 +144,8 @@ export default function AppShell({
     message: string;
     approval_status: 'info' | 'pending' | 'approved' | 'rejected';
     is_read: boolean;
+    outlet_name?: string | null;
+    metadata?: Record<string, unknown> | null;
     created_at: string;
   }>>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -913,22 +919,27 @@ export default function AppShell({
             </button>
           )}
 
-          {/* Direct Control: Compact Soft-Sync Refresh in Kasir & Admin Mode (outside Alat dropdown) */}
-          {(mode === 'warung' || mode === 'admin') && onRefreshData && userRole !== 'warehouse' && (
+          {/* Direct Control: Direct Online Sync across Kasir, Admin & Gudang (`QA2-09`) */}
+          {onRefreshData && (
             <button
-              id={mode === 'admin' ? 'btn-admin-refresh-data' : 'btn-kasir-refresh-data'}
+              id={mode === 'admin' ? 'btn-admin-refresh-data' : mode === 'warehouse' ? 'btn-warehouse-refresh-data' : 'btn-kasir-refresh-data'}
               type="button"
               onClick={onRefreshData}
               disabled={refreshingData}
-              title={mode === 'admin' ? 'Muat ulang data admin' : 'Sinkronkan stok & katalog kasir'}
-              aria-label={mode === 'admin' ? 'Muat ulang data admin' : 'Sinkronkan stok dan katalog kasir'}
-              className="flex items-center justify-center p-2 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high border border-transparent hover:border-outline-variant transition-colors cursor-pointer disabled:opacity-50"
+              title="Sinkronkan Data & Antrean"
+              aria-label={`Sinkronkan Data & Antrean${pendingOutboxCount > 0 ? ` (${pendingOutboxCount} tertunda)` : ''}`}
+              className="relative flex items-center justify-center p-2 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high border border-transparent hover:border-outline-variant transition-colors cursor-pointer disabled:opacity-50"
             >
               <RefreshCw
                 size={15}
                 className={refreshingData ? 'animate-spin' : ''}
                 aria-hidden="true"
               />
+              {pendingOutboxCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-warning text-on-primary text-[0.625rem] font-bold flex items-center justify-center tabular-nums">
+                  {Math.min(99, pendingOutboxCount)}
+                </span>
+              )}
             </button>
           )}
 
@@ -1119,6 +1130,30 @@ export default function AppShell({
                     <kbd aria-hidden="true" className="px-1.5 py-0.5 text-[0.6875rem] font-mono rounded bg-surface-container-high text-on-surface-variant">
                       Alt+C
                     </kbd>
+                  </button>
+                )}
+
+                {onRefreshData && (
+                  <button
+                    id="btn-sync-online-data"
+                    type="button"
+                    role="menuitem"
+                    disabled={refreshingData}
+                    onClick={() => {
+                      closeMenus();
+                      onRefreshData();
+                    }}
+                    className="w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-left text-sm text-on-surface hover:bg-surface-container-low transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <RefreshCw size={15} className={refreshingData ? 'animate-spin text-signal-teal' : 'text-on-surface-variant'} aria-hidden="true" />
+                      <span>Sinkronkan Data &amp; Antrean</span>
+                    </span>
+                    {pendingOutboxCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-warning-container text-on-warning-container text-[0.625rem] font-bold tabular-nums">
+                        {pendingOutboxCount}
+                      </span>
+                    )}
                   </button>
                 )}
 
@@ -1545,7 +1580,7 @@ export default function AppShell({
           id="owner-notifications-dialog"
           open={showNotifications}
           onClose={() => setShowNotifications(false)}
-          title="Notifikasi & Persetujuan Gudang"
+          title="Notifikasi & Aktivitas Toko"
           subtitle={
             pendingApprovals > 0
               ? `${pendingApprovals} pengajuan diskon menunggu persetujuan`
@@ -1605,6 +1640,18 @@ export default function AppShell({
                               Tutup Lebih Awal
                             </span>
                           )}
+                          {(n.category === 'stock_trend_weekly' || n.category === 'stock_trend_monthly') && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-primary-container text-on-primary-container border border-signal-teal/30 text-[0.625rem] font-semibold">
+                              <Sparkles size={10} aria-hidden="true" />
+                              {n.category === 'stock_trend_monthly' ? 'Tren Bulanan' : 'Tren Mingguan'}
+                            </span>
+                          )}
+                          {n.outlet_name && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface-variant border border-outline-variant text-[0.625rem] font-medium">
+                              <Building2 size={10} aria-hidden="true" />
+                              {n.outlet_name}
+                            </span>
+                          )}
                           <span className="text-xs font-semibold text-on-surface break-words">{n.title}</span>
                           {isPending && (
                             <span className="px-1.5 py-0.5 rounded bg-warning-container text-on-warning-container border border-warning/30 text-[0.625rem] font-semibold">
@@ -1632,6 +1679,19 @@ export default function AppShell({
                     </div>
 
                     <div className="flex flex-wrap items-center justify-end gap-2">
+                      {(n.category === 'stock_trend_weekly' || n.category === 'stock_trend_monthly') && onOpenStockTrends && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowNotifications(false);
+                            onOpenStockTrends();
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary-container text-on-primary-container border border-signal-teal/30 text-[0.6875rem] font-semibold cursor-pointer hover:opacity-90"
+                        >
+                          <BarChart3 size={12} aria-hidden="true" />
+                          <span>Buka Laporan</span>
+                        </button>
+                      )}
                       {isPending ? (
                         <>
                           <button

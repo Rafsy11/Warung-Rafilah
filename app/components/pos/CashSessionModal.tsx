@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from 'react';
-import { Wallet, AlertCircle, CheckCircle2, Loader2, LogOut } from 'lucide-react';
+import { Wallet, AlertCircle, AlertTriangle, CheckCircle2, Loader2, LogOut } from 'lucide-react';
 import ModalDialog from '@/components/ui/ModalDialog';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import { sanitizeNumericFieldInput } from '@/lib/pos/product-input-validation';
@@ -27,6 +27,11 @@ interface ClosedSessionSummary {
   expectedCash: number;
   actualCash: number;
   cashDifference: number;
+  earlyCloseAlert?: {
+    title?: string;
+    message: string;
+    minutes_early?: number;
+  } | null;
 }
 
 interface CashSessionModalProps {
@@ -114,6 +119,7 @@ export default function CashSessionModal({
             expectedCash: Number(data.session?.expected_cash ?? 0),
             actualCash: Number(data.session?.actual_cash ?? val),
             cashDifference: Number(data.session?.cash_difference ?? 0),
+            earlyCloseAlert: data.early_close_alert ?? null,
           });
         }
       } else if (res.status === 401) {
@@ -299,6 +305,23 @@ export default function CashSessionModal({
             <CheckCircle2 size={16} className="shrink-0" aria-hidden="true" />
             <span>Shift kasir berhasil ditutup dan tercatat.</span>
           </div>
+
+          {closedSummary.earlyCloseAlert && (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-xl border border-warning/40 bg-warning-container/70 px-3.5 py-2.5 text-xs text-on-warning-container"
+            >
+              <AlertTriangle size={16} className="shrink-0 mt-0.5" aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="font-semibold">
+                  {closedSummary.earlyCloseAlert.title || 'Notifikasi Tutup Shift Lebih Awal'}
+                </p>
+                <p className="text-[0.6875rem] leading-snug mt-0.5">
+                  {closedSummary.earlyCloseAlert.message}
+                </p>
+              </div>
+            </div>
+          )}
 
           <dl className="flex flex-col gap-2 rounded-xl border border-outline-variant bg-surface-dim p-4 text-xs">
             <div className="flex items-center justify-between gap-4">

@@ -1640,7 +1640,7 @@ export default function StoreSettingsTab({
             >
               <span className="flex flex-col min-w-0">
                 <span className="text-xs font-semibold text-on-surface">
-                  Pembayaran Gabungan (Tunai + QRIS)
+                  Pembayaran Split (Tunai + QRIS)
                 </span>
                 <span className="text-[0.6875rem] text-on-surface-variant mt-0.5">
                   Izinkan kasir membagi satu transaksi ke sebagian Tunai dan sebagian QRIS.
@@ -2558,7 +2558,7 @@ export default function StoreSettingsTab({
                 </div>
               </div>
               <span className="text-[0.6875rem] text-on-surface-variant">
-                Jika staf menutup shift melebihi toleransi sebelum jam tutup jadwal (atau kurang dari durasi minimal), Owner otomatis menerima peringatan di kotak notifikasi.
+                Jika staf menutup shift melebihi toleransi sebelum jam tutup jadwal (atau kurang dari durasi minimal), Owner dan Admin Toko otomatis menerima peringatan di kotak notifikasi. Pastikan Jam Tutup Shift Jadwal atau Durasi Minimal Shift sudah diisi agar peringatan aktif.
               </span>
             </div>
           </fieldset>
@@ -3452,7 +3452,7 @@ export default function StoreSettingsTab({
       >
         <form id="close-account-form" onSubmit={handleCloseAccount} className="flex flex-col gap-3.5">
           <p className="text-xs text-on-surface-variant leading-relaxed">
-            Disarankan untuk mengunduh snapshot data toko (JSON) terlebih dahulu sebelum melanjutkan.
+            Data usaha akan tetap dicadangkan (backup) selama minimal <strong>60 hari kalender</strong> sebelum dapat dihapus permanen. Disarankan untuk mengunduh snapshot data toko (JSON) terlebih dahulu sebelum melanjutkan.
           </p>
 
           {closeAccountError && (

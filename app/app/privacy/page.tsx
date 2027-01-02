@@ -145,7 +145,7 @@ export default function PrivacyPage() {
               5. Retensi Data &amp; Perubahan Kebijakan
             </h2>
             <p className="text-sm text-on-surface-variant leading-relaxed">
-              Data usaha disimpan selama akun aktif atau selama diperlukan untuk pemenuhan kewajiban pencatatan, audit keamanan, dan penanganan sengketa sesuai ketentuan hukum yang berlaku. Kami dapat memperbarui Kebijakan Privasi ini dengan menaikkan nomor versi dan tanggal berlaku pada halaman ini.
+              Data usaha disimpan selama akun aktif atau selama diperlukan untuk pemenuhan kewajiban pencatatan, audit keamanan, dan penanganan sengketa sesuai ketentuan hukum yang berlaku. Apabila Pengguna menonaktifkan atau mengarsipkan akun usaha, data tetap dicadangkan secara aman selama minimal <strong>60 hari kalender</strong> sebelum dapat dihapus secara permanen agar Pengguna dapat memulihkan layanan bila diperlukan. Kami dapat memperbarui Kebijakan Privasi ini dengan menaikkan nomor versi dan tanggal berlaku pada halaman ini.
             </p>
           </section>
 

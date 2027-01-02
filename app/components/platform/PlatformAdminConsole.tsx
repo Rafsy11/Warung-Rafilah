@@ -18,7 +18,13 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import { getPlanLimits, type PlanTier, type SubscriptionState, type TenantSubscriptionSummary } from '@/lib/saas/plans';
+import {
+  getPlanLimits,
+  type PlanTier,
+  type SubscriptionState,
+  type TenantRetentionSummary,
+  type TenantSubscriptionSummary,
+} from '@/lib/saas/plans';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
 import ThemeToggleControl from '@/components/ui/ThemeToggleControl';
 
@@ -40,6 +46,8 @@ interface PlatformTenantRow {
   terms_accepted_at: string | null;
   terms_version: string | null;
   created_at: string;
+  deleted_at?: string | null;
+  retention?: TenantRetentionSummary;
   owner_name: string | null;
   owner_email: string | null;
   owner_username: string | null;
@@ -268,6 +276,7 @@ export function PlatformAdminConsole() {
     nextPlan: PlanTier;
   } | null>(null);
   const [pendingResetTenant, setPendingResetTenant] = useState<PlatformTenantRow | null>(null);
+  const [pendingRestoreTenant, setPendingRestoreTenant] = useState<PlatformTenantRow | null>(null);
   const [pendingUndo, setPendingUndo] = useState<UndoActionState | null>(null);
   const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -1078,9 +1087,27 @@ export function PlatformAdminConsole() {
                         <div className="mt-1 text-xs text-[var(--on-surface-variant)] tabular-nums">
                           Batas: {formatDateId(tenant.subscription.expires_at)}
                         </div>
-                        {tenant.subscription.days_remaining !== null && (
+                        {tenant.subscription.days_remaining !== null && tenant.status !== 'archived' && (
                           <div className="text-xs text-[var(--on-surface-variant)] tabular-nums">
                             Sisa {tenant.subscription.days_remaining} hari
+                          </div>
+                        )}
+                        {tenant.status === 'archived' && tenant.retention && (
+                          <div
+                            className={`mt-1 inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium tabular-nums ${
+                              tenant.retention.can_permanent_delete
+                                ? 'border-[var(--error)]/40 bg-[var(--error-container)] text-[var(--on-error-container)]'
+                                : 'border-[var(--warning)]/40 bg-[var(--warning-container)] text-[var(--on-warning-container)]'
+                            }`}
+                          >
+                            {tenant.retention.can_permanent_delete
+                              ? 'Siap dihapus permanen'
+                              : `Backup wajib: ${tenant.retention.days_remaining} hari tersisa`}
+                          </div>
+                        )}
+                        {tenant.status === 'archived' && tenant.retention?.retention_ends_at && (
+                          <div className="text-[11px] text-[var(--on-surface-variant)] tabular-nums">
+                            Batas backup: {formatDateId(tenant.retention.retention_ends_at)}
                           </div>
                         )}
                       </td>
@@ -1162,13 +1189,33 @@ export function PlatformAdminConsole() {
                             <KeyRound className="h-3 w-3" aria-hidden="true" />
                             Reset Password Owner
                           </button>
+                          {tenant.status === 'archived' && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setPendingRestoreTenant(tenant)}
+                              className="inline-flex items-center gap-1 rounded-md border border-[var(--success)]/40 bg-[var(--success-container)]/60 px-2.5 py-1 text-xs font-medium text-[var(--on-success-container)] hover:bg-[var(--success-container)] disabled:opacity-50 cursor-pointer"
+                            >
+                              <Undo2 className="h-3 w-3" aria-hidden="true" />
+                              Pulihkan
+                            </button>
+                          )}
                           <button
                             type="button"
-                            disabled={isBusy || isDefaultTenant}
+                            disabled={
+                              isBusy ||
+                              isDefaultTenant ||
+                              tenant.status !== 'archived' ||
+                              !tenant.retention?.can_permanent_delete
+                            }
                             title={
                               isDefaultTenant
                                 ? 'Tenant default sistem tidak dapat dihapus.'
-                                : `Hapus permanen toko ${tenant.name}`
+                                : tenant.status !== 'archived'
+                                  ? 'Arsipkan toko terlebih dahulu (retensi backup 60 hari wajib).'
+                                  : !tenant.retention?.can_permanent_delete
+                                    ? `Masih dalam masa backup wajib (${tenant.retention?.days_remaining ?? 60} hari tersisa).`
+                                    : `Hapus permanen toko ${tenant.name}`
                             }
                             onClick={() => {
                               setDeleteModalTenant(tenant);
@@ -1604,6 +1651,26 @@ export function PlatformAdminConsole() {
           await handleUndoLast(target);
         }}
         onCancel={() => setPendingUndo(null)}
+      />
+
+      <ConfirmDialog
+        id="platform-restore-tenant-confirm-dialog"
+        open={Boolean(pendingRestoreTenant)}
+        title="Pulihkan Toko dari Arsip?"
+        description={
+          pendingRestoreTenant
+            ? `Pulihkan akun toko ${pendingRestoreTenant.name} kembali ke status Aktif? Data cadangan toko akan tetap utuh dan timer retensi 60 hari akan dibatalkan.`
+            : ''
+        }
+        confirmLabel="Ya, Pulihkan Toko"
+        busy={Boolean(pendingRestoreTenant && busyTenantId === pendingRestoreTenant.id)}
+        onConfirm={async () => {
+          if (!pendingRestoreTenant) return;
+          const target = pendingRestoreTenant;
+          setPendingRestoreTenant(null);
+          await patchTenant(target, { status: 'active' }, 'Toko berhasil dipulihkan ke status Aktif.');
+        }}
+        onCancel={() => setPendingRestoreTenant(null)}
       />
 
       <ConfirmDialog

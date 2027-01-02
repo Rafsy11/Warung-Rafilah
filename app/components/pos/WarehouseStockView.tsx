@@ -8,7 +8,6 @@ import {
   CalendarClock,
   Camera,
   Clock,
-  ImagePlus,
   Layers,
   Loader2,
   Package,
@@ -20,7 +19,6 @@ import {
   RefreshCw,
   Search,
   Tag,
-  Trash2,
   TrendingDown,
   X,
 } from 'lucide-react';
@@ -32,6 +30,7 @@ import { compressProofImage } from '@/lib/pos/compress-proof-image';
 import { extractHttpResponseError } from '@/lib/api/client';
 import ExpiryAlertModal, { type ExpiringProductItem } from '@/components/pos/ExpiryAlertModal';
 import ProductBatchesModal from '@/components/pos/ProductBatchesModal';
+import ProofPhotoField, { type ProofPhotoState } from '@/components/pos/ProofPhotoField';
 import LowStockAlertModal from '@/components/pos/LowStockAlertModal';
 import ModalDialog from '@/components/ui/ModalDialog';
 import ProductSearchCombobox from '@/components/ui/ProductSearchCombobox';
@@ -122,108 +121,6 @@ function formatValidityShort(startsAt?: string | null, expiresAt?: string | null
   if (startsAt && expiresAt) return `${fmt(startsAt)} – ${fmt(expiresAt)}`;
   if (expiresAt) return `s/d ${fmt(expiresAt)}`;
   return `Mulai ${fmt(startsAt!)}`;
-}
-
-interface ProofPhotoState {
-  dataUrl: string;
-  byteSize: number;
-}
-
-interface ProofPhotoFieldProps {
-  id: string;
-  value: ProofPhotoState | null;
-  compressing: boolean;
-  disabled?: boolean;
-  onChange: (file: File | null) => void;
-  onClear: () => void;
-}
-
-function ProofPhotoField({
-  id,
-  value,
-  compressing,
-  disabled = false,
-  onChange,
-  onClear,
-}: ProofPhotoFieldProps) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-xs font-semibold text-on-surface">
-        Foto Bukti Penerimaan (Nota / Fisik Barang) <span className="text-error">*</span>
-      </label>
-      <input
-        ref={inputRef}
-        id={id}
-        type="file"
-        accept="image/jpeg,image/png,image/webp"
-        capture="environment"
-        disabled={disabled || compressing}
-        onChange={e => {
-          const file = e.target.files?.[0] ?? null;
-          e.target.value = '';
-          onChange(file);
-        }}
-        className="sr-only"
-      />
-      {value ? (
-        <div className="rounded-lg border border-outline-variant bg-surface-dim p-2.5 flex items-center gap-3">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={value.dataUrl}
-            alt="Pratinjau foto bukti penerimaan"
-            className="w-16 h-16 rounded-md object-cover border border-outline-variant shrink-0"
-          />
-          <div className="min-w-0 flex-1 text-xs">
-            <div className="font-semibold text-on-surface">Foto bukti siap dikirim</div>
-            <div className="text-[0.6875rem] text-on-surface-variant font-mono tabular-nums mt-0.5">
-              {Math.max(1, Math.round(value.byteSize / 1024))} KB (JPG terkompresi)
-            </div>
-            <div className="flex flex-wrap items-center gap-2 mt-1.5">
-              <button
-                type="button"
-                disabled={disabled || compressing}
-                onClick={() => inputRef.current?.click()}
-                className="text-[0.6875rem] font-semibold text-primary dark:text-signal-teal hover:underline cursor-pointer"
-              >
-                Ganti Foto
-              </button>
-              <button
-                type="button"
-                disabled={disabled || compressing}
-                onClick={onClear}
-                className="inline-flex items-center gap-1 text-[0.6875rem] font-semibold text-error hover:underline cursor-pointer"
-              >
-                <Trash2 size={11} aria-hidden="true" />
-                <span>Hapus</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : (
-        <button
-          type="button"
-          disabled={disabled || compressing}
-          onClick={() => inputRef.current?.click()}
-          className="w-full rounded-lg border border-dashed border-outline-variant bg-surface-dim hover:bg-surface-container-high px-3 py-3 text-xs text-on-surface-variant flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
-        >
-          {compressing ? (
-            <>
-              <Loader2 size={15} className="animate-spin" aria-hidden="true" />
-              <span>Mengompres foto bukti...</span>
-            </>
-          ) : (
-            <>
-              <ImagePlus size={16} className="text-signal-teal shrink-0" aria-hidden="true" />
-              <span className="font-medium text-on-surface">
-                Ambil Foto Kamera / Pilih Gambar (Maks. 450 KB setelah kompres)
-              </span>
-            </>
-          )}
-        </button>
-      )}
-    </div>
-  );
 }
 
 function getDaysUntilExpiry(expiryDate?: string | null): number | null {
@@ -1666,6 +1563,7 @@ export default function WarehouseStockView({ outletId, outletName, scannedBarcod
         productUnit={batchesTarget?.unit}
         canAdjust={false}
         canSeeCost={false}
+        requireProof
         onClose={() => setBatchesTarget(null)}
         onChanged={() => void loadInventory()}
         onToast={showToast}

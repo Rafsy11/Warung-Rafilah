@@ -5,6 +5,8 @@ import type { CartItem } from '@/types/pos';
 import type { HeldCart } from '@/lib/pos/held-carts';
 import type { PosLayoutMode } from '@/lib/store-settings-types';
 import { resolveProductStock } from '@/lib/pos/cart-stock';
+import { formatDiscountBadgeText } from '@/lib/pos/discounts';
+import CartQtyInput from '@/components/pos/CartQtyInput';
 import {
   getAllCachedProducts,
   refreshProductCache,
@@ -26,88 +28,6 @@ const CameraScannerModal = dynamic(() => import('@/components/pos/CameraScannerM
 
 const KASIR_DROPDOWN_LIMIT = 15;
 const KASIR_SEARCH_MIN_CHARS = 2;
-
-function CartQtyInput({
-  itemId,
-  itemName,
-  qty,
-  maxStock,
-  describedById,
-  onChangeQty,
-  onWarning,
-}: {
-  itemId: string;
-  itemName: string;
-  qty: number;
-  maxStock?: number;
-  describedById?: string;
-  onChangeQty: (id: string, newQty: number) => void;
-  onWarning?: (msg: string) => void;
-}) {
-  const [draft, setDraft] = useState<{ baseQty: number; text: string } | null>(null);
-  const displayValue = draft && draft.baseQty === qty ? draft.text : String(qty);
-  const isInvalid = typeof maxStock === 'number' && (maxStock <= 0 || qty > maxStock);
-
-  return (
-    <input
-      id={`input-qty-${itemId}`}
-      type="text"
-      inputMode="numeric"
-      value={displayValue}
-      aria-label={`Kuantitas ${itemName}`}
-      aria-describedby={describedById}
-      aria-invalid={isInvalid ? 'true' : 'false'}
-      onChange={e => {
-        const res = sanitizeNumericFieldInput(e.target.value, {
-          kind: 'quantity',
-          previousValue: displayValue,
-        });
-        if (res.warning) {
-          onWarning?.(res.warning);
-          return;
-        }
-        const raw = res.digits;
-        if (raw === '') {
-          setDraft({ baseQty: qty, text: '' });
-          return;
-        }
-        const parsed = parseInt(raw, 10);
-        if (!Number.isFinite(parsed) || parsed < 1) {
-          setDraft({ baseQty: qty, text: raw });
-          return;
-        }
-        if (typeof maxStock === 'number' && parsed > maxStock) {
-          onChangeQty(itemId, parsed);
-          setDraft(null);
-          return;
-        }
-        setDraft({ baseQty: parsed, text: raw });
-        onChangeQty(itemId, parsed);
-      }}
-      onBlur={() => {
-        if (!draft) return;
-        const parsed = parseInt(draft.text, 10);
-        setDraft(null);
-        if (Number.isFinite(parsed) && parsed >= 1 && parsed !== qty) {
-          onChangeQty(itemId, parsed);
-        }
-      }}
-      onKeyDown={e => {
-        if (e.nativeEvent.isComposing) return;
-        if (e.key === 'Enter') {
-          e.currentTarget.blur();
-        } else if (e.key === 'ArrowUp') {
-          e.preventDefault();
-          onChangeQty(itemId, qty + 1);
-        } else if (e.key === 'ArrowDown') {
-          e.preventDefault();
-          if (qty > 1) onChangeQty(itemId, qty - 1);
-        }
-      }}
-      className="w-10 text-center font-mono font-bold text-xs bg-transparent text-on-surface focus:outline-none"
-    />
-  );
-}
 
 export default function CartTable({
   items,
@@ -891,6 +811,14 @@ export default function CartTable({
                             <span className="truncate">{item.appliedTierName}</span>
                           </span>
                         )}
+                        {item.activeDiscount && (
+                          <span
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-error-container/70 text-on-error-container border border-error/25 text-[0.625rem] font-semibold max-w-[14rem]"
+                            title={formatDiscountBadgeText(item.activeDiscount)}
+                          >
+                            <span className="truncate">{formatDiscountBadgeText(item.activeDiscount)}</span>
+                          </span>
+                        )}
                       </div>
                       <div className="flex items-center gap-1.5 flex-wrap mt-0.5 min-w-0">
                         <span className="font-mono text-xs text-on-surface-variant truncate max-w-[11rem]" title={item.barcode}>
@@ -941,7 +869,17 @@ export default function CartTable({
                           >
                             <Minus size={15} />
                           </button>
-                          <span className="min-w-8 text-center font-mono font-semibold text-sm text-on-surface tabular-nums">{item.qty}</span>
+                          <CartQtyInput
+                            id={`input-qty-compact-${item.id}`}
+                            itemId={item.id}
+                            itemName={item.name}
+                            qty={item.qty}
+                            maxStock={maxStock}
+                            describedById={stockHintId}
+                            size="touch"
+                            onChangeQty={onChangeQty}
+                            onWarning={msg => showToast(msg, 'warning')}
+                          />
                           <button
                             type="button"
                             aria-disabled={isAtMax}
@@ -1006,6 +944,14 @@ export default function CartTable({
                         <span className="inline-flex items-center gap-1 text-xs text-success font-medium max-w-[9rem]" title={item.appliedTierName}>
                           <Tag size={11} className="shrink-0" aria-hidden="true" />
                           <span className="truncate">{item.appliedTierName}</span>
+                        </span>
+                      )}
+                      {item.activeDiscount && (
+                        <span
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-error-container/70 text-on-error-container border border-error/25 text-[0.625rem] font-semibold max-w-[16rem]"
+                          title={formatDiscountBadgeText(item.activeDiscount)}
+                        >
+                          <span className="truncate">{formatDiscountBadgeText(item.activeDiscount)}</span>
                         </span>
                       )}
                       {stockHintText && (

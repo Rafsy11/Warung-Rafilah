@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useCallback } from 'react';
-import { ReceiptText, Printer, RefreshCw, Loader2, AlertCircle, MessageSquare, RotateCcw } from 'lucide-react';
+import { ReceiptText, Printer, RefreshCw, Loader2, AlertCircle, MessageSquare, RotateCcw, Eye, Layers } from 'lucide-react';
 import ModalDialog from '@/components/ui/ModalDialog';
 import WhatsAppReceiptActions from '@/components/pos/WhatsAppReceiptActions';
 import { useDeferredEffect } from '@/lib/useDeferredEffect';
@@ -10,6 +10,30 @@ import { extractHttpResponseError } from '@/lib/api/client';
 import { printReceipt, type WarungReceiptData } from '@/lib/print/receipt';
 import { readDevicePreferences, resolveEffectivePrintSettings } from '@/lib/device/device-preferences';
 import { isManagementRole } from '@/lib/roles';
+
+interface SaleBatchAllocation {
+  batch_id: string;
+  batch_code: string;
+  expiry_date: string | null;
+  qty: number;
+}
+
+interface SaleDetailItem {
+  id: number;
+  product_id: string | null;
+  name: string;
+  qty: number;
+  unit_price: number;
+  subtotal: number;
+  batches?: SaleBatchAllocation[];
+}
+
+interface SaleDetailState {
+  saleId: string;
+  transaction_code: string;
+  items: SaleDetailItem[];
+  total: number;
+}
 
 interface ShiftSaleRow {
   id: string;
@@ -68,6 +92,8 @@ export default function ShiftSalesModal({
   const [printingId, setPrintingId] = useState<string | null>(null);
   const [waLoadingId, setWaLoadingId] = useState<string | null>(null);
   const [selectedWaReceipt, setSelectedWaReceipt] = useState<WarungReceiptData | null>(null);
+  const [detailLoadingId, setDetailLoadingId] = useState<string | null>(null);
+  const [saleDetail, setSaleDetail] = useState<SaleDetailState | null>(null);
   const [voidTarget, setVoidTarget] = useState<ShiftSaleRow | null>(null);
   const [voidReason, setVoidReason] = useState('');
   const [ownerUsername, setOwnerUsername] = useState('');
@@ -99,6 +125,7 @@ export default function ShiftSalesModal({
   useDeferredEffect(() => {
     if (!open) {
       setSelectedWaReceipt(null);
+      setSaleDetail(null);
       setVoidTarget(null);
       setVoidReason('');
       setOwnerUsername('');
@@ -152,6 +179,32 @@ export default function ShiftSalesModal({
       setVoidError('Koneksi ke server terputus. Periksa jaringan Anda.');
     } finally {
       setVoiding(false);
+    }
+  };
+
+  const handleOpenDetailRow = async (saleId: string, code: string) => {
+    if (saleDetail?.saleId === saleId) {
+      setSaleDetail(null);
+      return;
+    }
+    setDetailLoadingId(saleId);
+    try {
+      const res = await fetch(`/api/sales/${saleId}`, { cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        onToast(extractHttpResponseError(res, data, `Gagal memuat detail transaksi ${code}.`).message, 'error');
+        return;
+      }
+      setSaleDetail({
+        saleId,
+        transaction_code: code,
+        items: Array.isArray(data.items) ? (data.items as SaleDetailItem[]) : [],
+        total: Number(data.receipt?.total ?? 0),
+      });
+    } catch {
+      onToast('Koneksi ke server terputus. Periksa jaringan Anda.', 'error');
+    } finally {
+      setDetailLoadingId(null);
     }
   };
 
@@ -237,6 +290,59 @@ export default function ShiftSalesModal({
             compact
             onToast={onToast}
           />
+        )}
+
+        {saleDetail && (
+          <div
+            id="shift-sale-detail-panel"
+            className="rounded-xl border border-outline-variant bg-surface-container-low p-3.5 flex flex-col gap-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-on-surface">
+                <Layers size={14} className="text-signal-teal shrink-0" aria-hidden="true" />
+                <span>Detail Item &amp; Asal Batch — <span className="font-mono">{saleDetail.transaction_code}</span></span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSaleDetail(null)}
+                className="text-[0.6875rem] font-semibold text-on-surface-variant hover:text-on-surface cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+            <ul className="divide-y divide-outline-variant/50 text-xs">
+              {saleDetail.items.map((item, idx) => (
+                <li key={`${item.id}-${idx}`} className="py-2 flex flex-col gap-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-on-surface truncate">
+                      {item.name} <span className="font-mono font-normal text-on-surface-variant">× {item.qty}</span>
+                    </span>
+                    <span className="font-mono font-semibold tabular-nums text-on-surface shrink-0">
+                      Rp {Number(item.subtotal).toLocaleString('id-ID')}
+                    </span>
+                  </div>
+                  {Array.isArray(item.batches) && item.batches.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {item.batches.map(b => (
+                        <span
+                          key={`${item.id}-${b.batch_id}`}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant font-mono text-[0.625rem] text-on-surface-variant"
+                        >
+                          <strong className="text-on-surface">{b.batch_code}</strong>
+                          <span>· {b.qty} unit</span>
+                          {b.expiry_date && <span>· Exp {b.expiry_date}</span>}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="text-[0.625rem] text-on-surface-variant">
+                      Stok tanpa catatan batch terpisah
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
 
         {voidTarget && (
@@ -395,6 +501,20 @@ export default function ShiftSalesModal({
                       <span className="hidden sm:inline">Void</span>
                     </button>
                   )}
+                  <button
+                    type="button"
+                    disabled={detailLoadingId === row.id}
+                    onClick={() => void handleOpenDetailRow(row.id, row.transaction_code)}
+                    className="px-2 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container-high text-on-surface border border-outline-variant text-xs font-medium flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50"
+                    title="Lihat detail item dan batch FEFO transaksi ini"
+                  >
+                    {detailLoadingId === row.id ? (
+                      <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Eye size={13} className="text-on-surface-variant" aria-hidden="true" />
+                    )}
+                    <span className="hidden sm:inline">Detail</span>
+                  </button>
                   <button
                     type="button"
                     disabled={waLoadingId === row.id}

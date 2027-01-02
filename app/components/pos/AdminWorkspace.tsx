@@ -24,6 +24,7 @@ import {
   Receipt,
   LayoutGrid,
   ShieldCheck,
+  Flame,
 } from 'lucide-react';
 import type { PricingTier } from '@/types/api';
 import { extractHttpResponseError } from '@/lib/api/client';
@@ -110,6 +111,10 @@ const AuditTrailTab = dynamic(() => import('./admin/AuditTrailTab'), {
   ssr: false,
   loading: () => <TabLoader label="Memuat log audit..." />,
 });
+const StockTrendsTab = dynamic(() => import('./admin/StockTrendsTab'), {
+  ssr: false,
+  loading: () => <TabLoader label="Memuat laporan tren stok..." />,
+});
 
 export interface Product {
   id: string;
@@ -146,6 +151,7 @@ type AdminTab =
   | 'consignment'
   | 'procurement'
   | 'discounts'
+  | 'stock-trends'
   | 'accounting'
   | 'expenses'
   | 'loyalty'
@@ -159,7 +165,7 @@ const OWNER_ONLY_TABS: ReadonlySet<AdminTab> = new Set(['accounting', 'staff', '
 interface AdminWorkspaceProps {
   onToast: (msg: string, type: 'success' | 'error' | 'info' | 'warning') => void;
   scannedBarcode?: { code: string; timestamp: number } | null;
-  initialTab?: 'products' | 'settings' | 'staff' | 'procurement';
+  initialTab?: 'products' | 'settings' | 'staff' | 'procurement' | 'stock-trends';
   userRole?: string;
   tenantId?: string;
   outletId?: string;
@@ -504,6 +510,7 @@ export default function AdminWorkspace({
   ];
 
   const financeTeamNav: NavItem[] = [
+    { id: 'stock-trends', label: 'Tren & Performa Stok', icon: <Flame size={16} />, buttonId: 'btn-admin-tab-stock-trends' },
     ...(isOwner
       ? [{ id: 'accounting' as const, label: 'Laba Rugi & Neraca', icon: <TrendingUp size={16} /> }]
       : []),
@@ -738,6 +745,10 @@ export default function AdminWorkspace({
             handleOpenTiersModal={handleOpenTiersModal}
             scannedBarcode={scannedBarcode}
           />
+        )}
+
+        {activeTab === 'stock-trends' && (
+          <StockTrendsTab isOwner={isOwner} onToast={onToast} />
         )}
 
         {activeTab === 'accounting' && isOwner && (
